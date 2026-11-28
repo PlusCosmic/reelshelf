@@ -2,7 +2,7 @@ import { Query } from "@effect/ui";
 import { HtmlLocator, HtmlPlay } from "@effect/ui/html/testing";
 import { Locator, TestHost } from "@effect/ui/testing";
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Layer, Stream } from "effect";
+import { Deferred, Effect, Layer, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { ActivityClipPicker } from "./ActivityClipPicker";
 import type { ActivityClip, ActivityGame } from "./domain";
@@ -191,5 +191,59 @@ describe("ActivityClipPicker (Effect UI)", () => {
         ),
       );
     },
+  );
+
+  it.effect(
+    "does not show the loading spinner under an existing list while replacing with new filter results",
+    () =>
+      Effect.gen(function* () {
+        const pendingOldest = yield* Deferred.make<{
+          readonly clips: ReadonlyArray<ActivityClip>;
+          readonly hasMore: boolean;
+        }>();
+
+        const backend = Layer.succeed(
+          ActivityBackend,
+          ActivityBackend.of({
+            connect: Effect.fail("unused"),
+            fetchGames: Effect.succeed([]),
+            fetchClips: (opts) =>
+              opts.order === "oldest"
+                ? Deferred.await(pendingOldest)
+                : Effect.succeed({
+                    clips: [makeClip("newest-1", "Newest clip")],
+                    hasMore: true,
+                  }),
+            roomEvents: () => Stream.empty,
+            invoke: () => Effect.void,
+            retryConnection: Effect.void,
+            clockOffsetMs: Effect.succeed(0),
+          }),
+        );
+
+        const layer = Layer.mergeAll(backend, Query.layer(), TestHost.layer());
+
+        yield* Effect.gen(function* () {
+          const play = yield* HtmlPlay.make(ActivityClipPicker, {
+            queuedClipIds: [],
+            disabled: false,
+          });
+
+          yield* play.expect(Locator.text("Newest clip")).toExist();
+
+          // Switching order starts a replace while keeping the existing list dimmed.
+          yield* play.click(HtmlLocator.role("button", { name: "Oldest" }));
+          yield* play.expect(Locator.text("Newest clip")).toExist();
+          yield* play
+            .expect(Locator.attr("aria-label", "Loading clips"))
+            .toBeAbsent();
+
+          yield* Deferred.succeed(pendingOldest, {
+            clips: [makeClip("oldest-1", "Oldest clip")],
+            hasMore: false,
+          });
+          yield* play.expect(Locator.text("Oldest clip")).toExist();
+        }).pipe(Effect.provide(layer));
+      }),
   );
 });

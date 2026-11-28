@@ -51,6 +51,8 @@ export const AttachActivityVideo = Mount.makeStream(
       Effect.fnUntraced(function* (queue) {
         const backend = yield* ActivityBackend;
         let current = initialArgs;
+        let hasAppliedVolume = false;
+        let pendingAutoplayMute = false;
         let loadedItemId: string | null = null;
         let loadedStreamKey: string | null = null;
         let detachCurrentStream: (() => void) | null = null;
@@ -69,6 +71,8 @@ export const AttachActivityVideo = Mount.makeStream(
           const startingItemId = current.playback.itemId;
           video.play().catch(() => {
             // This viewer hasn't clicked anything yet, so the browser refuses sound: play muted and offer sound.
+            // Mark the forced mute synchronously so the resulting `volumechange` isn't saved as user preference.
+            pendingAutoplayMute = true;
             video.muted = true;
             emit(VideoMountEvent.MutedForAutoplay());
             video.play().catch(() => {
@@ -202,7 +206,13 @@ export const AttachActivityVideo = Mount.makeStream(
           }
         };
         const onVolumeChange = () => {
-          if (!current.isHost || current.mutedForAutoplay) return;
+          if (!current.isHost) return;
+          if (pendingAutoplayMute && video.muted) {
+            pendingAutoplayMute = false;
+            return;
+          }
+          if (current.mutedForAutoplay && video.muted) return;
+          pendingAutoplayMute = false;
           emit(
             VideoMountEvent.ReportedVolume({
               volume: video.volume,
@@ -240,10 +250,19 @@ export const AttachActivityVideo = Mount.makeStream(
         // React to every prop/volume change from the component.
         yield* Stream.runForEach(changes, (next) =>
           Effect.sync(() => {
-            const wasHost = current.isHost;
+            const previous = current;
             current = next;
-            applyVolume(next);
-            if (!next.isHost && wasHost) {
+            const volumeChanged =
+              !hasAppliedVolume ||
+              next.volume !== previous.volume ||
+              next.muted !== previous.muted ||
+              next.mutedForAutoplay !== previous.mutedForAutoplay;
+            if (volumeChanged) {
+              hasAppliedVolume = true;
+              if (!next.mutedForAutoplay) pendingAutoplayMute = false;
+              applyVolume(next);
+            }
+            if (next.isHost !== previous.isHost) {
               video.playbackRate = 1;
             }
             attachIfNeeded(next);
@@ -334,9 +353,11 @@ export const ActivityPlayer = Html.component({
     FailedPlayback: ($, { itemId }) => $.evolve({ failedItemId: itemId }),
     MutedForAutoplay: ($) => $.evolve({ mutedForAutoplay: true }),
     ReportedHostVolume: ($, { volume, muted }) =>
-      $.evolve({ volume, muted }).run(
-        SaveActivityVolume.make({ volume, muted }),
-      ),
+      $.evolve({
+        volume,
+        muted,
+        mutedForAutoplay: (current) => (muted ? current : false),
+      }).run(SaveActivityVolume.make({ volume, muted })),
     ReportedHostPlay: ($, { positionSeconds }) =>
       $.emit(ActivityPlayerEvents.RequestedPlay({ positionSeconds })),
     ReportedHostPause: ($, { positionSeconds }) =>

@@ -309,7 +309,7 @@ export const ActivityClipPickerNoDeps = Html.component({
               ),
           ),
         ),
-      loadingMore || (replacing && clips.length === 0)
+      (loadingMore && !replacing) || (replacing && clips.length === 0)
         ? h.span
             .class("rs-spinner")
             .attr("aria-label", activityCopy.picker.loading)

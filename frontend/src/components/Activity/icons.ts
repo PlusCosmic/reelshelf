@@ -3,6 +3,14 @@ import { Html } from "@effect/ui/html";
 import { Schema } from "effect";
 import { commonCopy } from "@/copy/common";
 import { defaultCloth } from "@/shared/utils/bookStyle";
+import {
+  brandLogoRects,
+  brandLogoShelfRect,
+  brandLogoTiltedRects,
+  brandLogoTiltedTransform,
+  brandLogoViewBox,
+  type BrandLogoRect,
+} from "@/shared/utils/brandLogoMark";
 import { activityImageUrl } from "./domain";
 
 const strokeIcon = <M>(
@@ -87,7 +95,16 @@ export const VolumeOffIcon = <M>(h: Html.H<M>, size = 18) =>
     "M3 3l18 18",
   ]);
 
-/** The Reelshelf tile beside the wordmark, matching `BrandLogo.tsx`. */
+const svgRect = <M>(h: Html.H<M>, rect: BrandLogoRect) =>
+  h.rect.class(rect.className).attrs({
+    x: rect.x,
+    y: rect.y,
+    width: rect.width,
+    height: rect.height,
+    rx: rect.rx,
+  });
+
+/** The Reelshelf tile beside the wordmark, sharing geometry with `BrandLogo.tsx`. */
 export const BrandLogo = <M>(h: Html.H<M>, wordmark = true) =>
   h.span
     .class("rs-brand-logo")
@@ -95,63 +112,13 @@ export const BrandLogo = <M>(h: Html.H<M>, wordmark = true) =>
     .children(
       h.svg
         .class("rs-brand-logo-mark")
-        .attr("viewBox", "0 0 512 512")
+        .attr("viewBox", brandLogoViewBox)
         .children(
-          h.rect.class("tile").attrs({ width: "512", height: "512", rx: "44" }),
-          h.rect.class("book-dark").attrs({
-            x: "98",
-            y: "156",
-            width: "92",
-            height: "228",
-            rx: "12",
-          }),
-          h.rect
-            .class("band")
-            .attrs({ x: "98", y: "188", width: "92", height: "8" }),
-          h.rect
-            .class("band")
-            .attrs({ x: "98", y: "216", width: "92", height: "8" }),
-          h.rect
-            .class("band")
-            .attrs({ x: "98", y: "350", width: "92", height: "8" }),
-          h.rect.class("book-light").attrs({
-            x: "206",
-            y: "108",
-            width: "92",
-            height: "276",
-            rx: "12",
-          }),
-          h.rect
-            .class("band")
-            .attrs({ x: "206", y: "140", width: "92", height: "8" }),
-          h.rect
-            .class("band")
-            .attrs({ x: "206", y: "168", width: "92", height: "8" }),
-          h.rect
-            .class("band")
-            .attrs({ x: "206", y: "350", width: "92", height: "8" }),
-          h.g.attr("transform", "translate(373 271) rotate(-11.3)").children(
-            h.rect.class("book-dark").attrs({
-              x: "-40",
-              y: "-106",
-              width: "80",
-              height: "212",
-              rx: "12",
-            }),
-            h.rect
-              .class("band")
-              .attrs({ x: "-40", y: "-70", width: "80", height: "8" }),
-            h.rect
-              .class("band")
-              .attrs({ x: "-40", y: "-42", width: "80", height: "8" }),
-          ),
-          h.rect.class("shelf").attrs({
-            x: "58",
-            y: "394",
-            width: "394",
-            height: "34",
-            rx: "17",
-          }),
+          ...brandLogoRects.map((rect) => svgRect(h, rect)),
+          h.g
+            .attr("transform", brandLogoTiltedTransform)
+            .children(...brandLogoTiltedRects.map((rect) => svgRect(h, rect))),
+          svgRect(h, brandLogoShelfRect),
         ),
       wordmark && h.span.class("rs-brand-logo-word").children(commonCopy.brand),
     );
@@ -174,7 +141,7 @@ function initialsFor(name: string): string {
     .slice(0, 2)
     .map((part) => part[0]?.toUpperCase() ?? "")
     .join("");
-  return letters || "?";
+  return letters || commonCopy.defaultInitial;
 }
 
 /** Discord picture when there is one and it loads, else their initials on their cloth colour. */
