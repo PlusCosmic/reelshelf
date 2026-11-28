@@ -17,23 +17,6 @@ export type {
   ActivitySessionResponse,
 };
 
-/**
- * Discord's CSP only lets the Activity load from its proxy origin, so Discord CDN images go through the
- * `/discord-cdn` URL Mapping (→ cdn.discordapp.com) set on the Discord application.
- */
-export function activityImageUrl(
-  url: string | null | undefined,
-): string | null {
-  if (!url) return null;
-  return url.replace(/^https:\/\/cdn\.discordapp\.com\//, "/discord-cdn/");
-}
-
-/** Each video host's media reaches the Activity through its own URL Mapping; see `clipMediaUrls.ts`. */
-export {
-  activityStreamSource,
-  activityThumbnailUrl,
-} from "@/shared/utils/clipMediaUrls";
-
 /** `ClipSortOrder` on the API: the generated client only knows it as a number. */
 const sortOrder = { newest: 0, oldest: 1 } as const;
 

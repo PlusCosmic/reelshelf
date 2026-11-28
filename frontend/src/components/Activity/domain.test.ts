@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { correctDrift, expectedPosition, type RoomPlayback } from "./watchRoom";
+import {
+  activityImageUrl,
+  correctDrift,
+  expectedPosition,
+  type RoomPlayback,
+} from "./domain";
 
 const playback = (overrides: Partial<RoomPlayback> = {}): RoomPlayback => ({
   itemId: "i",
@@ -71,5 +76,14 @@ describe("correctDrift", () => {
 
   it("seeks when too far out to catch up smoothly", () => {
     expect(correctDrift(4, 10)).toEqual({ kind: "seek", to: 10 });
+  });
+});
+
+describe("activityImageUrl", () => {
+  it("rewrites Discord CDN URLs through the Activity URL mapping", () => {
+    expect(
+      activityImageUrl("https://cdn.discordapp.com/avatars/1/abc.png"),
+    ).toBe("/discord-cdn/avatars/1/abc.png");
+    expect(activityImageUrl(null)).toBeNull();
   });
 });

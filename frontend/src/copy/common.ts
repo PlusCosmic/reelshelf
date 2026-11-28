@@ -3,6 +3,7 @@ import { plural } from "./plural";
 /** Words used across the app. Area-specific copy lives in its own module beside this one. */
 export const commonCopy = {
   brand: "Reelshelf",
+  defaultInitial: "?",
   loading: "Loading…",
   cancel: "Cancel",
   close: "Close",
