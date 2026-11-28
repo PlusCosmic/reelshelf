@@ -1,4 +1,4 @@
-import { StrictMode, Suspense, lazy } from "react";
+import { StrictMode } from "react";
 import ReactDOM from "react-dom/client";
 import { RouterProvider, createRouter } from "@tanstack/react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -16,14 +16,13 @@ import "./styles/reelshelf.css";
 // After a deploy, a chunk this tab hasn't loaded yet is gone; reload into the new build instead of failing.
 reloadOnStaleChunk();
 
-// Inside Discord (served from its proxy origin) the app is the watch room only; the SDK stays out of the
-// regular bundle.
+// Inside Discord (served from its proxy origin) the app is the watch room only; the SDK, SignalR and
+// Effect UI runtime stay out of the regular bundle. In dev, `?activity-demo` mounts the same Effect UI
+// Activity against in-memory Layers so it (and Effect UI DevTools) can be exercised outside Discord.
 const isDiscordActivity = window.location.hostname.endsWith(".discordsays.com");
-const ActivityApp = lazy(() =>
-  import("./components/Activity/ActivityApp").then((module) => ({
-    default: module.ActivityApp,
-  })),
-);
+const isActivityDemo =
+  import.meta.env.DEV &&
+  new URLSearchParams(window.location.search).has("activity-demo");
 
 // Create a new router instance
 const router = createRouter({
@@ -55,18 +54,25 @@ const queryClient = new QueryClient({
 // Render the app
 const rootElement = document.getElementById("app");
 if (rootElement && !rootElement.innerHTML) {
-  const root = ReactDOM.createRoot(rootElement);
-  if (isDiscordActivity) {
+  if (isDiscordActivity || isActivityDemo) {
     // Discord's client is dark, and the stored site preference lives on another origin anyway.
     document.documentElement.dataset.theme = "dark";
-    root.render(
-      <StrictMode>
-        <Suspense fallback={null}>
-          <ActivityApp />
-        </Suspense>
-      </StrictMode>,
-    );
+    void (async () => {
+      const { mountActivity } =
+        await import("./components/Activity/mountActivity");
+      if (isActivityDemo) {
+        await mountActivity(rootElement, { mode: "demo" });
+        return;
+      }
+      const { createLiveActivityBridge } =
+        await import("./shared/services/activityBridge");
+      await mountActivity(rootElement, {
+        mode: "live",
+        bridge: createLiveActivityBridge(),
+      });
+    })();
   } else {
+    const root = ReactDOM.createRoot(rootElement);
     root.render(
       <StrictMode>
         <QueryClientProvider client={queryClient}>

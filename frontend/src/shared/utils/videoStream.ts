@@ -1,4 +1,8 @@
-import type { PlaybackSource } from "@/api-client";
+export type StreamSource = {
+  readonly url: string;
+  readonly type: string;
+  readonly height?: number | null | undefined;
+};
 
 /**
  * The size a progressive source is checked at when the API gives no height: the 1080p the pipeline encodes, at
@@ -14,7 +18,7 @@ const assumedBitrate = 8_000_000;
  */
 export async function canPlayProgressive(
   video: HTMLVideoElement,
-  source: PlaybackSource,
+  source: StreamSource,
 ): Promise<boolean> {
   const capabilities =
     typeof navigator === "undefined" ? undefined : navigator.mediaCapabilities;
@@ -89,7 +93,7 @@ export type StreamCallbacks = {
  */
 export function attachStream(
   video: HTMLVideoElement,
-  sources: readonly PlaybackSource[],
+  sources: readonly StreamSource[],
   { onFatal, onUnsupported }: StreamCallbacks,
 ): () => void {
   let detached = false;

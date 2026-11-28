@@ -1,0 +1,9 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.activity.tsbuildinfo",
+    "exactOptionalPropertyTypes": true
+  },
+  "include": ["src/components/Activity"],
+  "exclude": ["node_modules"]
+}

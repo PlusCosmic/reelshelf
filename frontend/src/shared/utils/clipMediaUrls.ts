@@ -1,4 +1,4 @@
-import type { PlaybackSource } from "@/api-client";
+import type { StreamSource } from "@/shared/utils/videoStream";
 
 /**
  * The one place the frontend builds a clip's media URLs itself. Everywhere else uses the URLs the API hands out
@@ -32,7 +32,7 @@ export type ActivityMediaRef = {
  */
 export function activityStreamSource(
   media: Pick<ActivityMediaRef, "host" | "path" | "type">,
-): PlaybackSource | null {
+): StreamSource | null {
   if (media.type === null) return null;
   switch (media.host) {
     case "r2":
