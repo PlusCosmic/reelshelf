@@ -1,7 +1,7 @@
+# syntax=docker/dockerfile:1
 # The transcode worker (reelshelf-docs/video-pipeline/workers-and-jobs.md). Build from the repository root:
 #   docker build -f workers/Reelshelf.Worker/Dockerfile -t reelshelf-worker .
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
-ARG BUILD_CONFIGURATION=Release
 WORKDIR /src
 
 COPY ["workers/Reelshelf.Worker/Reelshelf.Worker.csproj", "workers/Reelshelf.Worker/"]
@@ -11,7 +11,8 @@ COPY ["workers/Reelshelf.Worker/", "workers/Reelshelf.Worker/"]
 # Self-contained, so the final stage can be plain Debian: Microsoft's .NET 10 runtime images are Ubuntu 24.04
 # (there is no stable Debian 13 tag), and Ubuntu's SVT-AV1 is the 1.7 that crashes on the dev server. The worker
 # formats everything with the invariant culture, so it needs no ICU.
-RUN dotnet publish "workers/Reelshelf.Worker/Reelshelf.Worker.csproj" -c $BUILD_CONFIGURATION -o /app/publish \
+ARG BUILD_CONFIGURATION=Release
+RUN dotnet publish "workers/Reelshelf.Worker/Reelshelf.Worker.csproj" -c "$BUILD_CONFIGURATION" -o /app/publish \
     -r linux-x64 --self-contained --no-restore /p:InvariantGlobalization=true
 
 # Debian 13 (trixie): its ffmpeg 7.1 has SVT-AV1 2.3. Ubuntu 24.04's SVT-AV1 1.7.0 segfaulted inside
@@ -43,6 +44,6 @@ USER app
 ENV Worker__WorkDirectory=/work \
     DOTNET_EnableDiagnostics=0
 WORKDIR /app
-COPY --from=build /app/publish .
+COPY --link --from=build /app/publish .
 
 ENTRYPOINT ["./Reelshelf.Worker"]
