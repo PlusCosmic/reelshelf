@@ -10,8 +10,10 @@ on:
       - 'migrations/**'
       - 'workers/**'
       - 'Dockerfile'
+      - '.dockerignore'
       - 'package.json'
       - 'bun.lock'
+      - 'bunfig.toml'
       - '.github/workflows/publish-app-images.yml'
   workflow_dispatch:
     inputs:
@@ -108,8 +110,8 @@ jobs:
             fi
           }
 
-          clips="$(needs_build reelshelf '^(api/|frontend/|migrations/|Dockerfile|package.json|bun.lock|\.github/workflows/publish-app-images\.yml)')"
-          migrations="$(needs_build reelshelf-migrations '^(migrations/|package.json|\.github/workflows/publish-app-images\.yml)')"
+          clips="$(needs_build reelshelf '^(api/|frontend/|Dockerfile|\.dockerignore|package\.json|bun\.lock|bunfig\.toml|\.github/workflows/publish-app-images\.yml)')"
+          migrations="$(needs_build reelshelf-migrations '^(migrations/|\.dockerignore|\.github/workflows/publish-app-images\.yml)')"
 
           # The worker is deployed by its own compose files (services/reelshelf-worker-dev.yml, and one per
           # environment as they are added): every services/*.yml whose image is the worker's, or that hands it to the
@@ -127,7 +129,7 @@ jobs:
               grep -qE "(image:[[:space:]]*|Overflow__(Batch|Ecs|Ec2)__WorkerImage=)['\"]?ghcr\.io/pluscosmic/reelshelf-worker:" <<< "$text" || continue
               found=true
               echo "::notice::reelshelf-worker: deployed by ${path}" >&2
-              if [[ "$(needs_build reelshelf-worker '^(workers/|\.github/workflows/publish-app-images\.yml)' "$text")" == "true" ]]; then
+              if [[ "$(needs_build reelshelf-worker '^(workers/|\.dockerignore|\.github/workflows/publish-app-images\.yml)' "$text")" == "true" ]]; then
                 result=true
               fi
             done <<< "$files"
