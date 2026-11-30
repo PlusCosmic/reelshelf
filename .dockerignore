@@ -1,7 +1,16 @@
 .git
+.github
 .cache
 .idea
 .agents
+.windlass
+.infisical.yaml
+
+# Directories not used by any container image
+desktop
+docs
+tests
+tools
 
 node_modules
 frontend/node_modules
@@ -10,10 +19,25 @@ frontend/dist
 frontend/.turbo
 frontend/.tanstack
 
+# Non-runtime frontend files (keep out of COPY frontend/ so edits don't bust Vite builds)
+frontend/eslint.config.js
+frontend/openapitools.json
+frontend/src/**/*.test.ts
+frontend/src/**/*.test.tsx
+frontend/src/api-client/Reelshelf.json
+frontend/src/api-client/.openapi-generator
+frontend/src/api-client/.openapi-generator-ignore
+frontend/src/api-client/openapitools.json
+
 **/bin
 **/obj
 **/*.user
 **/*.cache
+**/Dockerfile
+**/README.md
+AGENTS.md
+CLAUDE.md
+CONTEXT.md
 
 dist
 *.log
