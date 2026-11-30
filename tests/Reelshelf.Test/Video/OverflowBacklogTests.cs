@@ -83,9 +83,11 @@ public class OverflowBacklogTests
         // A table this small is cheapest to scan whole, so keep the planner off that to see which index it can use.
         await test.Connection.ExecuteAsync("SET enable_seqscan = off");
 
+        // Ask for more than just 'transcode' so Postgres doesn't prefer the smaller transcode_run_active_transcode_key
+        // partial index over transcode_run_pending_idx on this tiny seeded table.
         string plan = string.Join('\n', await test.Connection.QueryAsync<string>(
             $"EXPLAIN {OverflowBacklogStatements.Sql}",
-            new { MaxAttempts, JobTypes = new[] { TranscodeRunTypes.Transcode } }));
+            new { MaxAttempts, JobTypes = new[] { TranscodeRunTypes.Transcode, TranscodeRunTypes.Trim } }));
 
         Assert.Contains("transcode_run_pending_idx", plan);
     }
