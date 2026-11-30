@@ -502,6 +502,80 @@ public class TranscodeQueueTests
         Assert.Equal("encode_failed", (await test.ClipStateAsync(clipId)).State);
     }
 
+    [PostgresFact]
+    public async Task StreamTranscode_IsClaimedOnlyByStreamingWorkers_AndBehindCompletedTranscodes()
+    {
+        await using TestQueue test = await TestQueue.CreateAsync();
+        Guid streamingClip = await test.AddClipAsync("awaiting_upload");
+        Guid completedClip = await test.AddClipAsync("uploaded");
+        await test.Queue.EnqueueAsync(streamingClip, TranscodeRunTypes.StreamTranscode,
+            new TranscodeRunInput("uploads/s", UploadId: "up-1", PartSize: 8_388_608, PartCount: 5, DeclaredSize: 36_000_000));
+        await test.Queue.EnqueueAsync(completedClip, TranscodeRunTypes.Transcode, new TranscodeRunInput("uploads/c"));
+
+        // Non-streaming worker takes the completed transcode and then sees nothing left.
+        ClaimedTranscodeRun first = Assert.IsType<ClaimedTranscodeRun>(await test.Queue.ClaimAsync(supportsStreaming: false));
+        Assert.Equal(TranscodeRunTypes.Transcode, first.Type);
+        Assert.Null(await test.Queue.ClaimAsync(supportsStreaming: false));
+
+        // Streaming-capable worker claims the streaming job and can presign GetPart URLs under its lease.
+        ClaimedTranscodeRun second = Assert.IsType<ClaimedTranscodeRun>(await test.Queue.ClaimAsync(supportsStreaming: true));
+        Assert.Equal(TranscodeRunTypes.StreamTranscode, second.Type);
+
+        PresignedSourcePartsResult parts = await test.Queue.PresignSourcePartsAsync(second.RunId, second.LeaseId, [1, 5]);
+        Assert.Equal(TranscodeReportOutcome.Applied, parts.Outcome);
+        Assert.Null(parts.BadRequest);
+        Assert.Equal([1, 5], parts.Parts!.Select(p => p.PartNumber).ToList());
+
+        PresignedSourcePartsResult wrongLease = await test.Queue.PresignSourcePartsAsync(second.RunId, Guid.NewGuid(), [1]);
+        Assert.Equal(TranscodeReportOutcome.LeaseLost, wrongLease.Outcome);
+    }
+
+    [PostgresFact]
+    public async Task StreamTranscode_FailureAfterUploadCompleted_QueuesNormalTranscodeFallback()
+    {
+        await using TestQueue test = await TestQueue.CreateAsync();
+        Guid clipId = await test.AddClipAsync("uploaded");
+        await test.Queue.EnqueueAsync(clipId, TranscodeRunTypes.StreamTranscode,
+            new TranscodeRunInput("uploads/s", UploadId: "up-1", PartSize: 8_388_608, PartCount: 5, DeclaredSize: 36_000_000));
+
+        ClaimedTranscodeRun job = Assert.IsType<ClaimedTranscodeRun>(await test.Queue.ClaimAsync(supportsStreaming: true));
+        Assert.Equal(TranscodeReportOutcome.Applied,
+            await test.Queue.ReportProgressAsync(job.RunId, job.LeaseId, 40, thumbnailsReady: false, coverReady: true));
+        Assert.Equal(("processing", 40), await test.ClipStateAsync(clipId));
+
+        // Streaming failure never marks the clip encode_failed; it resets to uploaded and queues a normal transcode.
+        Assert.Equal(TranscodeReportOutcome.Applied,
+            await test.Queue.FailAsync(job.RunId, job.LeaseId, "Timed out waiting for part 3", retryable: false));
+        Assert.Equal("failed", await test.RunStatusAsync(job.RunId));
+        Assert.Equal(("uploaded", 0), await test.ClipStateAsync(clipId));
+
+        ClaimedTranscodeRun fallback = Assert.IsType<ClaimedTranscodeRun>(await test.Queue.ClaimAsync(supportsStreaming: false));
+        Assert.Equal(TranscodeRunTypes.Transcode, fallback.Type);
+        Assert.Equal(clipId, fallback.ClipId);
+    }
+
+    [PostgresFact]
+    public async Task StreamTranscode_CoverReady_SetsCoverWithoutSettingThumbnailsReady()
+    {
+        await using TestQueue test = await TestQueue.CreateAsync();
+        Guid clipId = await test.AddClipAsync("awaiting_upload");
+        await test.Queue.EnqueueAsync(clipId, TranscodeRunTypes.StreamTranscode,
+            new TranscodeRunInput("uploads/s", UploadId: "up-1", PartSize: 8_388_608, PartCount: 5, DeclaredSize: 36_000_000));
+
+        ClaimedTranscodeRun job = Assert.IsType<ClaimedTranscodeRun>(await test.Queue.ClaimAsync(supportsStreaming: true));
+        Assert.Equal(TranscodeReportOutcome.Applied,
+            await test.Queue.ReportProgressAsync(job.RunId, job.LeaseId, 0, thumbnailsReady: false, coverReady: true));
+
+        // Clip stays awaiting_upload while uploading, cover_ready is true, thumbnails_ready stays false.
+        Assert.Equal("awaiting_upload", (await test.ClipStateAsync(clipId)).State);
+        (bool coverReady, bool thumbnailsReady) = await test.Connection.QuerySingleAsync<(bool, bool)>($"""
+            SELECT {ClipVideoColumns.CoverReadySql("c")}, {ClipVideoColumns.ThumbnailsReadySql("c")}
+            FROM clip c WHERE c.id = @ClipId
+            """, new { ClipId = clipId });
+        Assert.True(coverReady);
+        Assert.False(thumbnailsReady);
+    }
+
     private sealed class RunAfter
     {
         public string Status { get; set; } = "";
@@ -533,6 +607,9 @@ public class TranscodeQueueTests
         public TranscodeJobUrls UrlsFor(Guid clipId, string jobType, int videoVersion, int currentVersion, TimeSpan lifetime) =>
             new($"get {jobType} {clipId} v{videoVersion} from v{currentVersion} for {lifetime}",
                 new Dictionary<string, string> { ["av1.mp4"] = "put av1.mp4" });
+
+        public string PresignGetPart(Guid clipId, string uploadId, int partNumber, TimeSpan lifetime) =>
+            $"getpart {clipId} {uploadId} part {partNumber} for {lifetime}";
 
         public Task DeleteSourceAsync(Guid clipId)
         {

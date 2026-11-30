@@ -40,12 +40,41 @@ public class R2StorageTests
     public void EachJobType_WritesItsOwnFiles()
     {
         Assert.Equal(["av1.mp4", .. Thumbnails, "preview.mp4"], R2ObjectKeys.OutputsFor(TranscodeRunTypes.Transcode));
+        Assert.Equal(["av1.mp4", .. Thumbnails, "preview.mp4"], R2ObjectKeys.OutputsFor(TranscodeRunTypes.StreamTranscode));
         Assert.Equal(Thumbnails, R2ObjectKeys.OutputsFor(TranscodeRunTypes.Thumbnails));
         Assert.Equal(["av1.mp4", .. Thumbnails], R2ObjectKeys.OutputsFor(TranscodeRunTypes.Trim));
         Assert.Equal(["av1.mp4", .. Thumbnails], R2ObjectKeys.OutputsFor(TranscodeRunTypes.Audio));
         Assert.Empty(R2ObjectKeys.OutputsFor(TranscodeRunTypes.Fallback));
         Assert.Equal("video/mp4", R2ObjectKeys.ContentType("preview.mp4"));
         Assert.Equal("image/jpeg", R2ObjectKeys.ContentType("thumbnail_3.jpg"));
+    }
+
+    [Fact]
+    public void PresignGetPart_SignsUploadIdAndPartNumberForGet()
+    {
+        using R2Storage storage = new(Options, NullLogger<R2Storage>.Instance);
+
+        Uri url = new(storage.PresignGetPart(R2ObjectKeys.Upload(ClipId), "upload-xyz", 3, TimeSpan.FromMinutes(30)));
+
+        Assert.Equal("https", url.Scheme);
+        Assert.Equal($"/reelshelf-dev/uploads/{ClipId}", url.AbsolutePath);
+        var query = HttpUtility.ParseQueryString(url.Query);
+        Assert.Equal("upload-xyz", query["uploadId"]);
+        Assert.Equal("3", query["partNumber"]);
+        Assert.Equal("1800", query["X-Amz-Expires"]);
+        Assert.False(string.IsNullOrEmpty(query["X-Amz-Signature"]));
+        Assert.DoesNotContain("test-secret-key", url.ToString());
+    }
+
+    [Fact]
+    public void AStreamTranscode_GetsFallbackSourceUrl_AndEveryOutputOfItsVersion()
+    {
+        using R2Storage storage = new(Options, NullLogger<R2Storage>.Instance);
+
+        TranscodeJobUrls urls = storage.UrlsFor(ClipId, TranscodeRunTypes.StreamTranscode, 1, 1, TimeSpan.FromHours(2));
+
+        Assert.Equal($"/reelshelf-dev/uploads/{ClipId}", new Uri(urls.SourceUrl!).AbsolutePath);
+        Assert.Equal(Sorted(["av1.mp4", .. Thumbnails, "preview.mp4"]), Sorted(urls.UploadUrls!.Keys));
     }
 
     [Fact]

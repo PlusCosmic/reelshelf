@@ -103,6 +103,7 @@ public class OverflowBacklogTests
         await AddRunAsync(connection, "transcode", "failed", MaxAttempts, created: 500, available: 500);
         await AddRunAsync(connection, "trim", "pending", 0, created: 45, available: 45); // claimable
         await AddRunAsync(connection, "fallback", "pending", 0, created: 180, available: 30); // released by a worker
+        await AddRunAsync(connection, "stream_transcode", "pending", 0, created: 90, available: 90); // excluded from overflow
     }
 
     private static async Task AddRunAsync(
@@ -159,6 +160,9 @@ public class OverflowBacklogTests
                 """);
             await connection.ExecuteAsync(await File.ReadAllTextAsync(MigrationPath("V40__transcode_run.sql")));
             await connection.ExecuteAsync(await File.ReadAllTextAsync(MigrationPath("V44__bunny_migration.sql")));
+            await connection.ExecuteAsync(await File.ReadAllTextAsync(MigrationPath("V62__bunny_removed.sql")));
+            await connection.ExecuteAsync(await File.ReadAllTextAsync(MigrationPath("V66__transcode_run_audio.sql")));
+            await connection.ExecuteAsync(await File.ReadAllTextAsync(MigrationPath("V70__transcode_run_stream_transcode.sql")));
             return new TestSchema(dataSource, connection, schema);
         }
 

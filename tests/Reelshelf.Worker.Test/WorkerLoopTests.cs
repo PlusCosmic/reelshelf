@@ -477,6 +477,156 @@ public sealed partial class WorkerLoopTests : IAsyncLifetime
         Assert.Equal("complete", events[^1]);
     }
 
+    [SvtAv1Fact]
+    public async Task StreamTranscode_EncodesNonFaststartMp4_WhileMiddlePartsArrive_AndReportsCoverEarly()
+    {
+        // Non-faststart MP4: moov sits at the very end (part 5), matching ShadowPlay / OBS recordings.
+        string source = await GenerateAsync("non-faststart.mp4", "testsrc2=size=640x360:rate=30:duration=4", audio: true,
+            "-c:v", "libx264", "-b:v", "1500k", "-pix_fmt", "yuv420p", "-c:a", "aac");
+        byte[] allBytes = await File.ReadAllBytesAsync(source);
+        int partCount = 5;
+        long partSize = (allBytes.Length + partCount - 1) / partCount;
+        // Ensure every part except possibly the last is exactly partSize.
+        byte[][] chunks = Enumerable.Range(0, partCount).Select(i =>
+        {
+            int offset = (int)(i * partSize);
+            int len = (int)Math.Min(partSize, allBytes.Length - offset);
+            return allBytes[offset..(offset + len)];
+        }).ToArray();
+
+        // Start with ONLY part 1 and part 5 (ftyp + start of mdat + trailing moov) uploaded.
+        api.StreamParts[1] = chunks[0];
+        api.StreamParts[partCount] = chunks[partCount - 1];
+
+        api.EnqueueStreaming(partSize, partCount, allBytes.Length, TranscodeOutputs, maxDurationSeconds: 60);
+        await services.DisposeAsync();
+        services = BuildServices(new Dictionary<string, string?>
+        {
+            ["Worker:StreamingPartWaitTimeout"] = "00:00:15",
+            ["Worker:StreamingPartPollInterval"] = "00:00:00.050"
+        });
+
+        // Release middle parts 2..4 ONLY AFTER cover_ready has been reported from part 1 + part 5!
+        Task<bool> runTask = RunOnceAsync();
+        await api.CoverReported.Task.WaitAsync(TimeSpan.FromSeconds(15));
+
+        Assert.True(api.Uploads.ContainsKey(OutputFiles.Thumbnail), "thumbnail.jpg should be uploaded before middle parts arrive");
+        Assert.False(api.Uploads.ContainsKey(OutputFiles.Video), "av1.mp4 cannot finish before middle parts arrive");
+        Assert.Contains(api.Progress, report =>
+            report.GetProperty("cover_ready").GetBoolean() && !report.GetProperty("thumbnails_ready").GetBoolean());
+
+        for (int p = 2; p < partCount; p++)
+        {
+            await Task.Delay(50);
+            api.StreamParts[p] = chunks[p - 1];
+        }
+
+        Assert.True(await runTask);
+        Assert.Null(api.Failure);
+        Assert.Equal(JobTypes.StreamTranscode, api.LastClaimCapabilities);
+
+        JsonElement completion = Assert.IsType<JsonElement>(api.Completion);
+        Assert.InRange(completion.GetProperty("length_seconds").GetDouble(), 3.8, 4.2);
+        Assert.Equal(api.Uploads[OutputFiles.Video].Length, completion.GetProperty("size_bytes").GetInt64());
+        foreach (string expected in TranscodeOutputs)
+        {
+            Assert.True(api.Uploads.ContainsKey(expected), $"missing output {expected}");
+        }
+
+        Assert.Contains(api.Progress, report => report.GetProperty("thumbnails_ready").GetBoolean());
+        MediaInfo encoded = await ProbeAsync(api.Uploads[OutputFiles.Video].Path);
+        Assert.Equal("av1", encoded.Video!.Codec);
+    }
+
+    [SvtAv1Fact]
+    public async Task StreamTranscode_TimesOutWaitingForMissingPart_AndFailsCleanly()
+    {
+        string source = await GenerateAsync("stalled.mp4", "testsrc2=size=320x240:rate=30:duration=4", audio: false,
+            "-c:v", "libx264", "-b:v", "1200k", "-pix_fmt", "yuv420p");
+        byte[] allBytes = await File.ReadAllBytesAsync(source);
+        int partCount = 4;
+        long partSize = (allBytes.Length + partCount - 1) / partCount;
+
+        // Upload part 1 and part 4, never upload parts 2..3.
+        api.StreamParts[1] = allBytes[..(int)partSize];
+        int lastStart = (int)((partCount - 1) * partSize);
+        api.StreamParts[partCount] = allBytes[lastStart..];
+
+        api.EnqueueStreaming(partSize, partCount, allBytes.Length, TranscodeOutputs);
+        await services.DisposeAsync();
+        services = BuildServices(new Dictionary<string, string?>
+        {
+            ["Worker:StreamingPartWaitTimeout"] = "00:00:00.400",
+            ["Worker:StreamingPartPollInterval"] = "00:00:00.050"
+        });
+
+        Assert.True(await RunOnceAsync());
+        Assert.Null(api.Completion);
+        JsonElement failure = Assert.IsType<JsonElement>(api.Failure);
+        Assert.False(failure.GetProperty("retryable").GetBoolean());
+        Assert.Contains("Timed out waiting", failure.GetProperty("error").GetString());
+    }
+
+    [SvtAv1Fact]
+    public async Task StreamTranscode_FallsBackToCompletedSource_WhenGetPartReturnsNoSuchUpload()
+    {
+        string source = await GenerateAsync("completed-midstream.mp4", "testsrc2=size=320x240:rate=30:duration=2", audio: false,
+            "-c:v", "libx264", "-b:v", "800k", "-pix_fmt", "yuv420p");
+        byte[] allBytes = await File.ReadAllBytesAsync(source);
+        int partCount = 4;
+        long partSize = (allBytes.Length + partCount - 1) / partCount;
+
+        // Only part 1 & 4 exist in StreamParts; missing parts return NoSuchUpload, while /storage/source has the
+        // completed object (simulating CompleteMultipartUpload finishing mid-encode).
+        api.StreamParts[1] = allBytes[..(int)partSize];
+        api.StreamParts[partCount] = allBytes[(int)((partCount - 1) * partSize)..];
+        api.SimulateNoSuchUploadForMissingParts = true;
+
+        api.EnqueueStreaming(partSize, partCount, allBytes.Length, TranscodeOutputs, completeSourcePath: source);
+
+        Assert.True(await RunOnceAsync());
+        Assert.Null(api.Failure);
+        Assert.NotNull(api.Completion);
+        Assert.True(api.Uploads.ContainsKey(OutputFiles.Video));
+    }
+
+    [SvtAv1Fact]
+    public async Task StreamTranscode_RejectsSourceOverMaxDuration_WithoutEncoding()
+    {
+        string source = await GenerateAsync("too-long.mp4", "testsrc2=size=320x240:rate=30:duration=4", audio: false,
+            "-c:v", "libx264", "-pix_fmt", "yuv420p");
+        byte[] allBytes = await File.ReadAllBytesAsync(source);
+        int partCount = 4;
+        long partSize = (allBytes.Length + partCount - 1) / partCount;
+        for (int p = 1; p <= partCount; p++)
+        {
+            int offset = (int)((p - 1) * partSize);
+            int len = (int)Math.Min(partSize, allBytes.Length - offset);
+            api.StreamParts[p] = allBytes[offset..(offset + len)];
+        }
+
+        api.EnqueueStreaming(partSize, partCount, allBytes.Length, TranscodeOutputs, maxDurationSeconds: 2);
+
+        Assert.True(await RunOnceAsync());
+        Assert.Null(api.Completion);
+        Assert.False(api.Uploads.ContainsKey(OutputFiles.Video));
+        JsonElement failure = Assert.IsType<JsonElement>(api.Failure);
+        Assert.Contains("exceeds the plan limit", failure.GetProperty("error").GetString());
+    }
+
+    [Fact]
+    public async Task OverflowWorker_DoesNotAdvertiseStreamingCapability()
+    {
+        await services.DisposeAsync();
+        services = BuildServices(new Dictionary<string, string?>
+        {
+            ["Worker:ExitWhenIdleAfter"] = "00:01:00"
+        });
+
+        Assert.False(await RunOnceAsync());
+        Assert.Null(api.LastClaimCapabilities);
+    }
+
     private async Task<string> Av1SourceAsync() =>
         await GenerateAsync("av1.mp4", "testsrc2=size=640x360:rate=30:duration=4", audio: true,
             "-c:v", "libsvtav1", "-preset", "12", "-g", "30", "-pix_fmt", "yuv420p", "-c:a", "libopus",

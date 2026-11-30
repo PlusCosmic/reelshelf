@@ -4,6 +4,7 @@ using Reelshelf.Auth;
 using Reelshelf.Billing;
 using Reelshelf.Core;
 using Reelshelf.Exceptions;
+using Reelshelf.FeatureFlags;
 using Reelshelf.Plans;
 
 namespace Reelshelf.Video;
@@ -34,6 +35,11 @@ public static class MultipartUploadEndpoints
             .RequireAuthorization()
             .RequireAuthorization(AuthorizationPolicies.CookieOrDevice)
             .RequirePermission(Permissions.ClipsCreate);
+        group.MapPost("stream", StartStreamingUpload).WithName("StartStreamingUpload")
+            .RequireAuthorization()
+            .RequireAuthorization(AuthorizationPolicies.CookieOrDevice)
+            .RequirePermission(Permissions.ClipsCreate)
+            .RequireFeature(FeatureFlagKeys.StreamingTranscode);
         // Completing runs ffprobe, so it shares preparation's budget.
         group.MapPost("complete", CompleteUpload).WithName("CompleteUpload")
             .RequireAuthorization()
@@ -63,6 +69,20 @@ public static class MultipartUploadEndpoints
     {
         (ClipsStatements.ClipRow clip, IMultipartUploadHost host) = await FindAsync(clipsStatements, videoHosts, clipId, user.Id);
         return TypedResults.Ok(new UploadedParts(await host.ListPartsAsync(clip, uploadId, cancellationToken)));
+    }
+
+    private static async Task<Ok<StartedStreamingUpload>> StartStreamingUpload(
+        ClipsStatements clipsStatements,
+        ClipVideoHosts videoHosts,
+        AccountTierService tiers,
+        AuthenticatedUser user,
+        Guid clipId,
+        StartStreamingUploadRequest request,
+        CancellationToken cancellationToken)
+    {
+        (ClipsStatements.ClipRow clip, IMultipartUploadHost host) = await FindAsync(clipsStatements, videoHosts, clipId, user.Id);
+        TierLimits limits = TierLimits.For(await tiers.GetTier(user));
+        return TypedResults.Ok(await host.StartStreamingAsync(clip, request.UploadId, limits, cancellationToken));
     }
 
     private static async Task<Ok<CompletedUpload>> CompleteUpload(

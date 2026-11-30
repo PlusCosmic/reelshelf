@@ -14,6 +14,8 @@ export const featureFlagKeys = [
   "clip-search",
   /** The monitor app's operations endpoints (/api/admin/ops/), for Admins only; nothing in the site checks it. */
   "ops-monitor",
+  /** Streaming transcode: upload container header parts first and start encoding before remaining parts finish. */
+  "streaming-transcode",
 ] as const;
 
 export type FeatureFlagKey = (typeof featureFlagKeys)[number];

@@ -15,6 +15,7 @@ import {
   type BulkUploadRejectedFile,
 } from "@/hooks/bulkUploadQueue";
 import { planQueryKey } from "@/hooks/auth.queries";
+import { useFeature } from "@/hooks/featureFlags.queries";
 import { fetchPlan } from "@/shared/services/plans";
 import { clipLengthProblem, readVideoDuration } from "@/utils/clipLength";
 import { invalidateClipCollections } from "@/hooks/clips.queries";
@@ -74,6 +75,7 @@ export function useUploads() {
  */
 export function UploadsProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
+  const streamingTranscode = useFeature("streaming-transcode");
   const [items, setItems] = useState<UploadItem[]>([]);
   const [paused, setPaused] = useState(false);
   // S3 multipart uploads, which pause with abort and carry on with start. An upload is here from the moment it starts (or would, but for a pause) until it succeeds or fails.
@@ -284,6 +286,7 @@ export function UploadsProvider({ children }: { children: ReactNode }) {
               file: item.file,
               response,
               resumeKey,
+              streaming: streamingTranscode,
               ...callbacks,
             }),
           );
@@ -300,7 +303,13 @@ export function UploadsProvider({ children }: { children: ReactNode }) {
         }
       })();
     },
-    [forgetDuplicateKey, patch, queryClient, releasePreparedClip],
+    [
+      forgetDuplicateKey,
+      patch,
+      queryClient,
+      releasePreparedClip,
+      streamingTranscode,
+    ],
   );
 
   // Hash a few files at once, each in its own worker, whether or not the upload slots are free.

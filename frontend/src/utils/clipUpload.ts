@@ -19,6 +19,8 @@ export type S3ClipUploadOptions = {
   onError: (error: Error) => void;
   /** Where its progress is kept for a reload; see `multipartResumeKey`. */
   resumeKey: string;
+  /** Whether to upload container header parts first and trigger streaming transcode. */
+  streaming?: boolean;
 };
 
 export async function createPreparedClipUpload({
@@ -60,6 +62,7 @@ export function createS3ClipUpload({
   onSuccess,
   response,
   resumeKey,
+  streaming,
 }: S3ClipUploadOptions) {
   const { upload } = response;
   if (upload.protocol !== "s3-multipart" || !upload.multipart) {
@@ -75,5 +78,6 @@ export function createS3ClipUpload({
     onProgress,
     onSuccess,
     onError,
+    streaming,
   });
 }

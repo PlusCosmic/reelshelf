@@ -42,6 +42,7 @@ public sealed class OverflowBacklogStatements(NpgsqlDataSource dataSource) : IOv
         WHERE status = 'pending'
           AND attempts < @MaxAttempts
           AND available_at <= now()
+          AND type <> 'stream_transcode'
           AND (cardinality(@JobTypes) = 0 OR type = ANY(@JobTypes))
         """;
 

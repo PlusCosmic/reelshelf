@@ -25,10 +25,13 @@ public sealed class WorkerApiClient(IHttpClientFactory httpClientFactory, ILogge
     /// <summary>The delay before retry <paramref name="attempt"/> (1-based); tests shorten it.</summary>
     internal Func<int, TimeSpan> RetryDelay { get; init; } = attempt => TimeSpan.FromSeconds(2 << (attempt - 1));
 
+    public const string CapabilitiesHeader = "X-Reelshelf-Worker-Capabilities";
+
     /// <summary>The next job, or null when the queue has nothing for this worker.</summary>
-    public async Task<WorkerJob?> ClaimAsync(CancellationToken cancellationToken)
+    public async Task<WorkerJob?> ClaimAsync(CancellationToken cancellationToken, bool supportsStreaming = false)
     {
-        using HttpResponseMessage response = await SendAsync("api/worker/claim", null, cancellationToken);
+        using HttpResponseMessage response = await SendAsync("api/worker/claim", null, cancellationToken,
+            capabilities: supportsStreaming ? JobTypes.StreamTranscode : null);
         if (response.StatusCode == HttpStatusCode.NoContent)
         {
             return null;
@@ -43,10 +46,25 @@ public sealed class WorkerApiClient(IHttpClientFactory httpClientFactory, ILogge
                ?? throw new WorkerApiException("Claim returned an empty job");
     }
 
-    public async Task ReportProgressAsync(WorkerJob job, int percent, bool thumbnailsReady, CancellationToken cancellationToken)
+    /// <summary>Asks the API for presigned S3 <c>GetPart</c> URLs for a running <c>stream_transcode</c> job.</summary>
+    public async Task<PresignedSourcePartsResponse> PresignSourcePartsAsync(
+        WorkerJob job,
+        IReadOnlyList<int> partNumbers,
+        CancellationToken cancellationToken)
+    {
+        using HttpResponseMessage response = await SendAsync($"api/worker/{job.RunId}/source-parts",
+            new { lease_id = job.LeaseId, part_numbers = partNumbers }, cancellationToken);
+        EnsureReported(job, response, "SourceParts");
+        return await response.Content.ReadFromJsonAsync<PresignedSourcePartsResponse>(JsonOptions, cancellationToken)
+               ?? throw new WorkerApiException($"SourceParts for job {job.RunId} returned an empty response");
+    }
+
+    public async Task ReportProgressAsync(WorkerJob job, int percent, bool thumbnailsReady,
+        CancellationToken cancellationToken, bool coverReady = false)
     {
         using HttpResponseMessage response = await SendAsync($"api/worker/{job.RunId}/progress",
-            new { lease_id = job.LeaseId, percent, thumbnails_ready = thumbnailsReady }, cancellationToken);
+            new { lease_id = job.LeaseId, percent, thumbnails_ready = thumbnailsReady, cover_ready = coverReady },
+            cancellationToken);
         EnsureReported(job, response, "Progress");
     }
 
@@ -91,14 +109,24 @@ public sealed class WorkerApiClient(IHttpClientFactory httpClientFactory, ILogge
         }
     }
 
-    private async Task<HttpResponseMessage> SendAsync(string path, object? body, CancellationToken cancellationToken)
+    private async Task<HttpResponseMessage> SendAsync(string path, object? body, CancellationToken cancellationToken,
+        string? capabilities = null)
     {
         HttpClient client = httpClientFactory.CreateClient(HttpClientName);
         try
         {
-            return body is null
-                ? await client.PostAsync(path, null, cancellationToken)
-                : await client.PostAsJsonAsync(path, body, JsonOptions, cancellationToken);
+            using HttpRequestMessage request = new(HttpMethod.Post, path);
+            if (!string.IsNullOrWhiteSpace(capabilities))
+            {
+                request.Headers.TryAddWithoutValidation(CapabilitiesHeader, capabilities);
+            }
+
+            if (body is not null)
+            {
+                request.Content = JsonContent.Create(body, options: JsonOptions);
+            }
+
+            return await client.SendAsync(request, cancellationToken);
         }
         catch (HttpRequestException exception)
         {

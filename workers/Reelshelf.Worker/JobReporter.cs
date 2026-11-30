@@ -27,6 +27,7 @@ public sealed class JobReporter : IAsyncDisposable
     private int disposed;
     private int encoding;
     private int percent;
+    private bool coverReady;
     private bool thumbnailsReady;
     private int sentPercent = -1;
     private DateTimeOffset sentAt;
@@ -64,11 +65,23 @@ public sealed class JobReporter : IAsyncDisposable
     }
 
     /// <summary>
-    /// Tells the API the six frames are uploaded, before any encode progress. Every later report repeats it, so one
-    /// that doesn't get through is made up by the next. Throws <see cref="LeaseLostException"/> when the job is gone.
+    /// Tells the API the cover thumbnail (<c>thumbnail.jpg</c>) is uploaded so library cards can display it while
+    /// a streaming transcode encodes the rest of the clip.
+    /// </summary>
+    public async Task CoverReadyAsync(CancellationToken cancellationToken)
+    {
+        coverReady = true;
+        await SendAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Tells the API the six frames are uploaded, before any encode progress (or after encoding for a streaming job).
+    /// Every later report repeats it, so one that doesn't get through is made up by the next. Throws
+    /// <see cref="LeaseLostException"/> when the job is gone.
     /// </summary>
     public async Task ThumbnailsReadyAsync(CancellationToken cancellationToken)
     {
+        coverReady = true;
         thumbnailsReady = true;
         await SendAsync(cancellationToken);
     }
@@ -101,7 +114,7 @@ public sealed class JobReporter : IAsyncDisposable
         try
         {
             int current = Volatile.Read(ref percent);
-            await api.ReportProgressAsync(job, current, thumbnailsReady, cancellationToken);
+            await api.ReportProgressAsync(job, current, thumbnailsReady, cancellationToken, coverReady);
             sentPercent = current;
             sentAt = time.GetUtcNow();
         }

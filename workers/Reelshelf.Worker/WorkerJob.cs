@@ -24,6 +24,7 @@ public sealed record WorkerJob(
 public static class JobTypes
 {
     public const string Transcode = "transcode";
+    public const string StreamTranscode = "stream_transcode";
     public const string Thumbnails = "thumbnails";
     public const string Trim = "trim";
 
@@ -49,11 +50,23 @@ public static class OutputFiles
 }
 
 /// <summary>
-/// What a job's <c>input</c> asks for. Trim points are seconds into the job's source; unknown keys are ignored.
+/// What a job's <c>input</c> asks for. Trim points are seconds into the job's source; streaming fields describe the
+/// in-progress S3 multipart upload for <see cref="JobTypes.StreamTranscode"/>; unknown keys are ignored.
 /// </summary>
-public sealed record JobInput(double? TrimStartSeconds, double? TrimEndSeconds, bool FrameAccurate)
+public sealed record JobInput(
+    double? TrimStartSeconds,
+    double? TrimEndSeconds,
+    bool FrameAccurate,
+    string? UploadId = null,
+    long? PartSize = null,
+    int? PartCount = null,
+    long? DeclaredSize = null,
+    int? MaxDurationSeconds = null)
 {
     public bool HasTrim => TrimStartSeconds is not null || TrimEndSeconds is not null;
+
+    public bool HasStreamingSource =>
+        !string.IsNullOrWhiteSpace(UploadId) && PartSize > 0 && PartCount > 0 && DeclaredSize > 0;
 
     public static JobInput Parse(JsonElement input)
     {
@@ -65,7 +78,12 @@ public sealed record JobInput(double? TrimStartSeconds, double? TrimEndSeconds, 
         return new JobInput(
             Number(input, "trim_start_seconds"),
             Number(input, "trim_end_seconds"),
-            input.TryGetProperty("frame_accurate", out JsonElement accurate) && accurate.ValueKind == JsonValueKind.True);
+            input.TryGetProperty("frame_accurate", out JsonElement accurate) && accurate.ValueKind == JsonValueKind.True,
+            String(input, "upload_id"),
+            Int64(input, "part_size"),
+            Int32(input, "part_count"),
+            Int64(input, "declared_size"),
+            Int32(input, "max_duration_seconds"));
     }
 
     /// <summary>
@@ -90,7 +108,27 @@ public sealed record JobInput(double? TrimStartSeconds, double? TrimEndSeconds, 
         input.TryGetProperty(name, out JsonElement value) && value.ValueKind == JsonValueKind.Number
             ? value.GetDouble()
             : null;
+
+    private static long? Int64(JsonElement input, string name) =>
+        input.TryGetProperty(name, out JsonElement value) && value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out long parsed)
+            ? parsed
+            : null;
+
+    private static int? Int32(JsonElement input, string name) =>
+        input.TryGetProperty(name, out JsonElement value) && value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out int parsed)
+            ? parsed
+            : null;
+
+    private static string? String(JsonElement input, string name) =>
+        input.TryGetProperty(name, out JsonElement value) && value.ValueKind == JsonValueKind.String
+            ? value.GetString()
+            : null;
 }
+
+/// <summary>One presigned S3 <c>GetPart</c> URL returned by <c>POST /api/worker/{runId}/source-parts</c>.</summary>
+public sealed record PresignedSourcePart(int PartNumber, string Url);
+
+public sealed record PresignedSourcePartsResponse(List<PresignedSourcePart> Parts, DateTimeOffset ExpiresAt);
 
 /// <summary>The kept part of a source. <see cref="IsCut"/> is false when it is the whole source.</summary>
 public sealed record TrimRange(double StartSeconds, double LengthSeconds, bool IsCut)

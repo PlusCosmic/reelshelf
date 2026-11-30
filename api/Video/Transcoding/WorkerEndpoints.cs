@@ -23,7 +23,12 @@ public sealed record WorkerJobResponse(
     string? SourceUrl,
     IReadOnlyDictionary<string, string>? UploadUrls);
 
-public sealed record WorkerProgressRequest(Guid LeaseId, int Percent, bool ThumbnailsReady = false);
+public sealed record WorkerProgressRequest(Guid LeaseId, int Percent, bool ThumbnailsReady = false, bool CoverReady = false);
+
+/// <summary>What a streaming worker sends to presign S3 <c>GetPart</c> URLs for parts of an active upload.</summary>
+public sealed record WorkerSourcePartsRequest(Guid LeaseId, List<int>? PartNumbers);
+
+public sealed record WorkerSourcePartsResponse(List<PresignedUploadPart> Parts, DateTimeOffset ExpiresAt);
 
 /// <summary>What a finished job produced: its output keys (free-form, by name), the video's length and its size.</summary>
 public sealed record WorkerCompleteRequest(Guid LeaseId, JsonElement? Outputs, double LengthSeconds, long SizeBytes);
@@ -41,6 +46,12 @@ public sealed record WorkerReleaseRequest(Guid LeaseId);
 /// </summary>
 public static class WorkerEndpoints
 {
+    /// <summary>
+    /// Optional header workers send on <c>POST /api/worker/claim</c> naming comma-separated capabilities they handle
+    /// (e.g. <c>stream_transcode</c>); workers that omit it never receive streaming jobs.
+    /// </summary>
+    public const string CapabilitiesHeader = "X-Reelshelf-Worker-Capabilities";
+
     /// <summary>The largest <c>outputs</c> object a completion may carry once serialized.</summary>
     public const int MaxOutputsBytes = 64 * 1024;
 
@@ -50,6 +61,9 @@ public static class WorkerEndpoints
         group.ExcludeFromDescription();
 
         group.MapPost("/claim", Claim)
+            .RequireAuthorization(WorkerAuthentication.Policy)
+            .RequireRateLimiting(RateLimitPolicies.Worker);
+        group.MapPost("/{runId:guid}/source-parts", PresignSourceParts)
             .RequireAuthorization(WorkerAuthentication.Policy)
             .RequireRateLimiting(RateLimitPolicies.Worker);
         group.MapPost("/{runId:guid}/progress", ReportProgress)
@@ -67,9 +81,13 @@ public static class WorkerEndpoints
     }
 
     /// <summary>The next job, or 204 when there is none and the worker should poll again later.</summary>
-    private static async Task<Results<Ok<WorkerJobResponse>, NoContent>> Claim(TranscodeQueue queue, ClaimsPrincipal user)
+    private static async Task<Results<Ok<WorkerJobResponse>, NoContent>> Claim(
+        HttpRequest request,
+        TranscodeQueue queue,
+        ClaimsPrincipal user)
     {
-        ClaimedTranscodeRun? run = await queue.ClaimAsync(WorkerAuthentication.WorkerName(user));
+        bool supportsStreaming = HasCapability(request, TranscodeRunTypes.StreamTranscode);
+        ClaimedTranscodeRun? run = await queue.ClaimAsync(WorkerAuthentication.WorkerName(user), supportsStreaming);
         if (run is null)
         {
             return TypedResults.NoContent();
@@ -77,6 +95,42 @@ public static class WorkerEndpoints
 
         return TypedResults.Ok(new WorkerJobResponse(run.RunId, run.LeaseId, run.ClipId, run.Type, run.VideoVersion,
             run.Attempt, run.Input, run.SourceUrl, run.UploadUrls));
+    }
+
+    private static bool HasCapability(HttpRequest request, string capability) =>
+        request.Headers.TryGetValue(CapabilitiesHeader, out var values) &&
+        values.Any(header => (header ?? "")
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Contains(capability, StringComparer.OrdinalIgnoreCase));
+
+    private static async Task<Results<Ok<WorkerSourcePartsResponse>, BadRequest<string>, NotFound, Conflict<string>>> PresignSourceParts(
+        Guid runId,
+        WorkerSourcePartsRequest request,
+        TranscodeQueue queue)
+    {
+        if (request.LeaseId == Guid.Empty)
+        {
+            return TypedResults.BadRequest("lease_id is required");
+        }
+
+        PresignedSourcePartsResult result =
+            await queue.PresignSourcePartsAsync(runId, request.LeaseId, request.PartNumbers ?? []);
+        if (result.Outcome == TranscodeReportOutcome.NotFound)
+        {
+            return TypedResults.NotFound();
+        }
+
+        if (result.Outcome == TranscodeReportOutcome.LeaseLost)
+        {
+            return TypedResults.Conflict("This job is no longer running under your lease");
+        }
+
+        if (result.BadRequest is not null)
+        {
+            return TypedResults.BadRequest(result.BadRequest);
+        }
+
+        return TypedResults.Ok(new WorkerSourcePartsResponse(result.Parts!, result.ExpiresAt!.Value));
     }
 
     private static async Task<Results<NoContent, BadRequest<string>, NotFound, Conflict<string>>> ReportProgress(
@@ -94,7 +148,8 @@ public static class WorkerEndpoints
             return TypedResults.BadRequest("percent must be between 0 and 100");
         }
 
-        return ToResult(await queue.ReportProgressAsync(runId, request.LeaseId, request.Percent, request.ThumbnailsReady));
+        return ToResult(await queue.ReportProgressAsync(runId, request.LeaseId, request.Percent,
+            request.ThumbnailsReady, request.CoverReady));
     }
 
     private static async Task<Results<NoContent, BadRequest<string>, NotFound, Conflict<string>>> Complete(

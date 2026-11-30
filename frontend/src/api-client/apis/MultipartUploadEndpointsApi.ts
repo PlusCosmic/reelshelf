@@ -18,6 +18,8 @@ import type {
   CompletedUpload,
   PresignUploadPartsRequest,
   PresignedUploadParts,
+  StartStreamingUploadRequest,
+  StartedStreamingUpload,
   UploadedParts,
 } from "../models/index";
 import {
@@ -29,6 +31,10 @@ import {
   PresignUploadPartsRequestToJSON,
   PresignedUploadPartsFromJSON,
   PresignedUploadPartsToJSON,
+  StartStreamingUploadRequestFromJSON,
+  StartStreamingUploadRequestToJSON,
+  StartedStreamingUploadFromJSON,
+  StartedStreamingUploadToJSON,
   UploadedPartsFromJSON,
   UploadedPartsToJSON,
 } from "../models/index";
@@ -46,6 +52,11 @@ export interface ListUploadPartsRequest {
 export interface PresignUploadPartsOperationRequest {
   clipId: string;
   presignUploadPartsRequest: PresignUploadPartsRequest;
+}
+
+export interface StartStreamingUploadOperationRequest {
+  clipId: string;
+  startStreamingUploadRequest: StartStreamingUploadRequest;
 }
 
 /**
@@ -234,6 +245,69 @@ export class MultipartUploadEndpointsApi extends runtime.BaseAPI {
     initOverrides?: RequestInit | runtime.InitOverrideFunction,
   ): Promise<PresignedUploadParts> {
     const response = await this.presignUploadPartsRaw(
+      requestParameters,
+      initOverrides,
+    );
+    return await response.value();
+  }
+
+  /**
+   */
+  async startStreamingUploadRaw(
+    requestParameters: StartStreamingUploadOperationRequest,
+    initOverrides?: RequestInit | runtime.InitOverrideFunction,
+  ): Promise<runtime.ApiResponse<StartedStreamingUpload>> {
+    if (requestParameters["clipId"] == null) {
+      throw new runtime.RequiredError(
+        "clipId",
+        'Required parameter "clipId" was null or undefined when calling startStreamingUpload().',
+      );
+    }
+
+    if (requestParameters["startStreamingUploadRequest"] == null) {
+      throw new runtime.RequiredError(
+        "startStreamingUploadRequest",
+        'Required parameter "startStreamingUploadRequest" was null or undefined when calling startStreamingUpload().',
+      );
+    }
+
+    const queryParameters: any = {};
+
+    const headerParameters: runtime.HTTPHeaders = {};
+
+    headerParameters["Content-Type"] = "application/json";
+
+    let urlPath = `/api/clips/videos/{clipId}/upload/stream`;
+    urlPath = urlPath.replace(
+      `{${"clipId"}}`,
+      encodeURIComponent(String(requestParameters["clipId"])),
+    );
+
+    const response = await this.request(
+      {
+        path: urlPath,
+        method: "POST",
+        headers: headerParameters,
+        query: queryParameters,
+        body: StartStreamingUploadRequestToJSON(
+          requestParameters["startStreamingUploadRequest"],
+        ),
+      },
+      initOverrides,
+    );
+
+    return new runtime.JSONApiResponse(response, (jsonValue) =>
+      StartedStreamingUploadFromJSON(jsonValue),
+    );
+  }
+
+  /**
+   */
+  async startStreamingUpload(
+    requestParameters: StartStreamingUploadOperationRequest,
+    initOverrides?: RequestInit | runtime.InitOverrideFunction,
+  ): Promise<StartedStreamingUpload> {
+    const response = await this.startStreamingUploadRaw(
       requestParameters,
       initOverrides,
     );

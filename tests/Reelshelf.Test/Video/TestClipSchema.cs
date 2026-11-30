@@ -42,6 +42,7 @@ internal static class TestClipSchema
         await connection.ExecuteAsync(await File.ReadAllTextAsync(MigrationPath("V60__clip_filed_category.sql")));
         await connection.ExecuteAsync(await File.ReadAllTextAsync(MigrationPath("V62__bunny_removed.sql")));
         await connection.ExecuteAsync(await File.ReadAllTextAsync(MigrationPath("V66__transcode_run_audio.sql")));
+        await connection.ExecuteAsync(await File.ReadAllTextAsync(MigrationPath("V70__transcode_run_stream_transcode.sql")));
         if (!beforeV67)
         {
             await connection.ExecuteAsync(

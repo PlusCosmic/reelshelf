@@ -3,7 +3,9 @@ import type { UploadedPart } from "@/api-client";
 import { uploadCopy } from "@/copy/upload";
 import { ApiError } from "@/shared/services/api-error";
 import {
+  findStreamingPriorityParts,
   localResumeStore,
+  MIN_STREAMING_PARTS,
   multipartResumeKey,
   resumeSavedMultipartUpload,
   S3MultipartUpload,
@@ -541,5 +543,200 @@ describe("localResumeStore", () => {
     ).not.toThrow();
     expect(localResumeStore.load(resumeKey)).toBeNull();
     expect(() => localResumeStore.remove(resumeKey)).not.toThrow();
+  });
+});
+
+function mp4Box(type: string, payloadBytes: number): Uint8Array<ArrayBuffer> {
+  const size = 8 + payloadBytes;
+  const buf = new Uint8Array(new ArrayBuffer(size));
+  const view = new DataView(buf.buffer);
+  view.setUint32(0, size);
+  for (let i = 0; i < 4; i++) buf[4 + i] = type.charCodeAt(i);
+  return buf;
+}
+
+describe("findStreamingPriorityParts", () => {
+  it("picks part 1 and the trailing moov part for a non-faststart MP4", async () => {
+    // 5 parts of 100 bytes = 500 bytes: ftyp (20B) + mdat (440B) + moov (40B at bytes 460..500 -> part 5)
+    const blob = new Blob([
+      mp4Box("ftyp", 12),
+      mp4Box("mdat", 432),
+      mp4Box("moov", 32),
+    ]);
+    expect(blob.size).toBe(500);
+
+    await expect(findStreamingPriorityParts(blob, 100, 5)).resolves.toEqual([
+      1, 5,
+    ]);
+  });
+
+  it("includes both parts when moov straddles the last two parts", async () => {
+    // 5 parts of 100 bytes: ftyp (20B) + mdat (360B) + moov (120B at bytes 380..500 -> parts 4 & 5)
+    const blob = new Blob([
+      mp4Box("ftyp", 12),
+      mp4Box("mdat", 352),
+      mp4Box("moov", 112),
+    ]);
+    expect(blob.size).toBe(500);
+
+    await expect(findStreamingPriorityParts(blob, 100, 5)).resolves.toEqual([
+      1, 4, 5,
+    ]);
+  });
+
+  it("picks only part 1 for a faststart MP4 whose moov is at the beginning", async () => {
+    const blob = new Blob([
+      mp4Box("ftyp", 12),
+      mp4Box("moov", 32),
+      mp4Box("mdat", 432),
+    ]);
+    await expect(findStreamingPriorityParts(blob, 100, 5)).resolves.toEqual([
+      1,
+    ]);
+  });
+
+  it("picks only part 1 for non-MP4 containers like MKV/WebM", async () => {
+    const mkv = new Uint8Array(500);
+    mkv.set([0x1a, 0x45, 0xdf, 0xa3], 0); // EBML header
+    await expect(
+      findStreamingPriorityParts(new Blob([mkv]), 100, 5),
+    ).resolves.toEqual([1]);
+  });
+});
+
+describe("S3MultipartUpload streaming", () => {
+  it("uploads header and moov parts first, triggers startStreaming, then uploads remaining parts in order", async () => {
+    const partSize = 100;
+    const partCount = 5;
+    expect(partCount).toBeGreaterThanOrEqual(MIN_STREAMING_PARTS);
+    const file = new File(
+      [mp4Box("ftyp", 12), mp4Box("mdat", 432), mp4Box("moov", 32)],
+      "clip.mp4",
+    );
+
+    const events: string[] = [];
+    const api: MultipartUploadApi = {
+      ...fakeApi(),
+      startStreaming: vi.fn(async () => {
+        events.push("startStreaming");
+      }),
+      complete: vi.fn(async () => {
+        events.push("complete");
+      }),
+    };
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const partNumber = Number(
+        new URL(String(input)).searchParams.get("partNumber"),
+      );
+      events.push(`put:${partNumber}`);
+      return new Response(null, {
+        status: 200,
+        headers: { ETag: `"etag-${partNumber}"` },
+      });
+    });
+
+    const store = memoryStore();
+    const finished = new Promise<Error | null>((resolve) => {
+      const upload = new S3MultipartUpload({
+        file,
+        clipId: "clip-1",
+        multipart: { uploadId: "upload-stream", partSize, partCount },
+        resumeKey,
+        streaming: true,
+        concurrency: 1,
+        api,
+        store,
+        fetch: fetchMock,
+        now: () => NOW,
+        sleep: async () => undefined,
+        onProgress: () => undefined,
+        onSuccess: () => resolve(null),
+        onError: (err) => resolve(err),
+      });
+      upload.start();
+    });
+
+    expect(await finished).toBeNull();
+    expect(events).toEqual([
+      "put:1",
+      "put:5",
+      "startStreaming",
+      "put:2",
+      "put:3",
+      "put:4",
+      "complete",
+    ]);
+    expect(api.startStreaming).toHaveBeenCalledWith("clip-1", "upload-stream");
+  });
+
+  it("ignores startStreaming failures and still completes the upload", async () => {
+    const file = new File([new Uint8Array(500)], "clip.mkv");
+    const api: MultipartUploadApi = {
+      ...fakeApi(),
+      startStreaming: vi.fn(async () => {
+        throw new ApiError("Flag off", 404, "not-found");
+      }),
+    };
+    const storage = fakeStorage();
+
+    const finished = new Promise<Error | null>((resolve) => {
+      const upload = new S3MultipartUpload({
+        file,
+        clipId: "clip-1",
+        multipart: { uploadId: "upload-stream", partSize: 100, partCount: 5 },
+        resumeKey,
+        streaming: true,
+        api,
+        store: memoryStore(),
+        fetch: storage.fetch,
+        now: () => NOW,
+        sleep: async () => undefined,
+        onProgress: () => undefined,
+        onSuccess: () => resolve(null),
+        onError: (err) => resolve(err),
+      });
+      upload.start();
+    });
+
+    expect(await finished).toBeNull();
+    expect(api.startStreaming).toHaveBeenCalledTimes(1);
+    expect(api.complete).toHaveBeenCalledTimes(1);
+  });
+
+  it("skips streaming when partCount is below MIN_STREAMING_PARTS", async () => {
+    const api: MultipartUploadApi = {
+      ...fakeApi(),
+      startStreaming: vi.fn(async () => undefined),
+    };
+    const storage = fakeStorage();
+    const { upload, finished } = run({
+      api,
+      store: memoryStore(),
+      fetch: storage.fetch,
+    });
+    // Override with streaming: true on a 3-part upload (< MIN_STREAMING_PARTS).
+    void upload;
+    const smallDone = new Promise<Error | null>((resolve) => {
+      const small = new S3MultipartUpload({
+        file: new File([new Uint8Array(FILE_SIZE)], "small.mp4"),
+        clipId: "clip-1",
+        multipart,
+        resumeKey,
+        streaming: true,
+        api,
+        store: memoryStore(),
+        fetch: storage.fetch,
+        now: () => NOW,
+        sleep: async () => undefined,
+        onProgress: () => undefined,
+        onSuccess: () => resolve(null),
+        onError: (err) => resolve(err),
+      });
+      small.start();
+    });
+    void finished;
+
+    expect(await smallDone).toBeNull();
+    expect(api.startStreaming).not.toHaveBeenCalled();
   });
 });

@@ -34,8 +34,14 @@ public static class FeatureFlagKeys
     /// </summary>
     public const string OpsMonitor = "ops-monitor";
 
+    /// <summary>
+    /// Streaming transcode: web uploads send container header parts first and kick off an in-progress transcode via
+    /// S3 <c>GetPart</c> before the remaining parts finish uploading.
+    /// </summary>
+    public const string StreamingTranscode = "streaming-transcode";
+
     /// <summary>The flags <c>GET /api/me/features</c> answers about; a key PostHog has but this list lacks is ignored.</summary>
-    public static readonly IReadOnlyList<string> All = [PaidPlans, DesktopUploader, ClipSearch, OpsMonitor];
+    public static readonly IReadOnlyList<string> All = [PaidPlans, DesktopUploader, ClipSearch, OpsMonitor, StreamingTranscode];
 
     public static bool IsKnown(string key)
     {

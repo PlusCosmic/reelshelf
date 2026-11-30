@@ -126,13 +126,52 @@ public sealed class R2VideoHost(
                ?? throw new NotFoundException("This upload is no longer open");
     }
 
+    public async Task<StartedStreamingUpload> StartStreamingAsync(ClipsStatements.ClipRow clip, string uploadId,
+        Plans.TierLimits limits, CancellationToken cancellationToken)
+    {
+        RequireUploadId(uploadId);
+        if (clip.VideoStatus != ClipVideoStatus.AwaitingUpload)
+        {
+            return new StartedStreamingUpload(clip.Id, false);
+        }
+
+        long declaredSize = DeclaredSize(clip);
+        long partSize = MultipartUploadParts.PartSizeFor(declaredSize);
+        int partCount = MultipartUploadParts.PartCountFor(declaredSize);
+        if (partCount < MultipartUploadParts.MinStreamingParts)
+        {
+            return new StartedStreamingUpload(clip.Id, false);
+        }
+
+        // Verify the multipart upload actually exists for this clip before enqueuing a worker job against it.
+        List<UploadedPart>? uploadedParts = await storage.ListPartsAsync(R2ObjectKeys.Upload(clip.Id), uploadId, cancellationToken);
+        if (uploadedParts is null || uploadedParts.Count == 0)
+        {
+            return new StartedStreamingUpload(clip.Id, false);
+        }
+
+        await queue.EnqueueAsync(
+            clip.Id,
+            TranscodeRunTypes.StreamTranscode,
+            new TranscodeRunInput(
+                SourceKey: R2ObjectKeys.Upload(clip.Id),
+                UploadId: uploadId,
+                PartSize: partSize,
+                PartCount: partCount,
+                DeclaredSize: declaredSize,
+                MaxDurationSeconds: limits.MaxClipSeconds));
+        return new StartedStreamingUpload(clip.Id, true);
+    }
+
     /// <summary>
     /// Joins the parts, then checks the object before anything is queued: its size must be the one the clip
     /// reserved (so the quota holds), and a quick ffprobe over a presigned GET must find a video with a size and a
     /// length no longer than the owner's plan keeps. A file that fails is deleted and the clip marked
     /// <c>upload_failed</c> (422). HDR and variable frame
     /// rate are the worker's to handle. A probe that couldn't finish fails with 503 and leaves the clip waiting, and
-    /// completing again picks up the joined object rather than the upload, which is gone by then.
+    /// completing again picks up the joined object rather than the upload, which is gone by then. If a streaming
+    /// transcode is already running for this clip, it carries on instead of queueing a second transcode; if it already
+    /// finished, this returns Ready immediately.
     /// </summary>
     public async Task<CompletedUpload> CompleteUploadAsync(ClipsStatements.ClipRow clip, string uploadId,
         IReadOnlyList<CompletedUploadPart> parts, Plans.TierLimits limits, CancellationToken cancellationToken)
@@ -158,8 +197,20 @@ public sealed class R2VideoHost(
             throw new BadRequestException($"The parts don't match the upload ({error.ErrorCode}); list them and try again");
         }
 
-        long uploadedSize = await storage.GetObjectSizeAsync(key, cancellationToken)
-                            ?? throw new NotFoundException("This upload is no longer open");
+        long? uploadedSizeOrNull = await storage.GetObjectSizeAsync(key, cancellationToken);
+        if (uploadedSizeOrNull is null)
+        {
+            // A streaming transcode may have finished and cleaned up the upload right before this request arrived.
+            ClipsStatements.ClipRow? refreshed = await clips.GetClipById(clip.Id);
+            if (refreshed is not null && refreshed.VideoStatus.IsUploaded())
+            {
+                return new CompletedUpload(clip.Id, refreshed.VideoStatus);
+            }
+
+            throw new NotFoundException("This upload is no longer open");
+        }
+
+        long uploadedSize = uploadedSizeOrNull.Value;
 
         string? problem = UploadValidation.SizeProblem(declaredSize, uploadedSize);
         if (problem is null)
@@ -188,8 +239,8 @@ public sealed class R2VideoHost(
             throw new UnprocessableContentException(problem);
         }
 
-        await QueueTranscodeAsync(clip.Id);
-        return new CompletedUpload(clip.Id, ClipVideoStatus.Uploaded);
+        ClipVideoStatus status = await FinishBrowserUploadAsync(clip.Id);
+        return new CompletedUpload(clip.Id, status);
     }
 
     /// <summary>
@@ -243,11 +294,64 @@ public sealed class R2VideoHost(
         }
     }
 
-    /// <summary>Marks the clip <c>upload_failed</c> and deletes the file, which never counts toward anything.</summary>
+    /// <summary>
+    /// Marks a completed browser upload as uploaded (or processing when a streaming transcode is already underway).
+    /// An unclaimed streaming job is cancelled so a normal <c>transcode</c> runs instead; a running streaming job
+    /// keeps going, and if it later fails <see cref="TranscodeQueue"/> queues the normal fallback automatically.
+    /// </summary>
+    private async Task<ClipVideoStatus> FinishBrowserUploadAsync(Guid clipId)
+    {
+        ClipVideoStatus? status = await transcodeStatements.InTransactionAsync<ClipVideoStatus?>(async () =>
+        {
+            await transcodeStatements.CancelPendingStreamTranscodeAsync(clipId);
+            TranscodeStatements.RunningStreamRow? running =
+                await transcodeStatements.GetRunningStreamTranscodeAsync(clipId);
+            if (!await clips.SetSourceUploaded(clipId))
+            {
+                return null;
+            }
+
+            if (running is not null)
+            {
+                if (running.Progress is > 0)
+                {
+                    await clips.SetTranscodeProgress(clipId, running.Progress.Value);
+                    return ClipVideoStatus.Processing;
+                }
+
+                return ClipVideoStatus.Uploaded;
+            }
+
+            await queue.EnqueueAsync(clipId, TranscodeRunTypes.Transcode,
+                new TranscodeRunInput(SourceKey: R2ObjectKeys.Upload(clipId)));
+            return ClipVideoStatus.Uploaded;
+        });
+
+        if (status is { } resolved)
+        {
+            return resolved;
+        }
+
+        ClipsStatements.ClipRow? current = await clips.GetClipById(clipId);
+        if (current is not null && current.VideoStatus.IsUploaded())
+        {
+            return current.VideoStatus;
+        }
+
+        logger.LogWarning("Clip {ClipId} was not waiting for its upload; no transcode was queued", clipId);
+        return ClipVideoStatus.Uploaded;
+    }
+
+    /// <summary>Marks the clip <c>upload_failed</c>, stops any streaming transcode and deletes the file.</summary>
     private async Task RejectUploadAsync(Guid clipId, string key, string problem)
     {
         logger.LogInformation("Rejected the upload for clip {ClipId}: {Problem}", clipId, problem);
-        await clips.SetUploadFailed(clipId);
+        await transcodeStatements.InTransactionAsync(async () =>
+        {
+            await clips.SetUploadFailed(clipId);
+            await transcodeStatements.CancelActiveStreamTranscodeAsync(clipId, $"Upload rejected: {problem}");
+            return 0;
+        });
         try
         {
             await storage.DeleteObjectsAsync([key]);

@@ -99,7 +99,8 @@ public class ClipsStatements(NpgsqlConnection connection)
                     c.video_height,
                     c.encode_progress,
                     c.binned_at,
-                    {ClipVideoColumns.ThumbnailsReadySql("c")}
+                    {ClipVideoColumns.ThumbnailsReadySql("c")},
+                    {ClipVideoColumns.CoverReadySql("c")}
                 FROM clip c
                 WHERE {where}
                 ORDER BY {orderBy}
@@ -646,6 +647,7 @@ public class ClipsStatements(NpgsqlConnection connection)
                 c.video_height,
                 c.encode_progress,
                 {ClipVideoColumns.ThumbnailsReadySql("c")},
+                {ClipVideoColumns.CoverReadySql("c")},
                 {PlayerLegendSql("c")} AS player_legend,
                 c.binned_at,
                 STRING_AGG(t.name, ',') as tag_names
@@ -864,6 +866,7 @@ public class ClipsStatements(NpgsqlConnection connection)
                 c.video_codecs,
                 c.video_height,
                 {ClipVideoColumns.ThumbnailsReadySql("c")},
+                {ClipVideoColumns.CoverReadySql("c")},
                 gc.name as game_name
             FROM clip_share cs
             INNER JOIN clip c ON c.id = cs.clip_id
@@ -907,6 +910,7 @@ public class ClipsStatements(NpgsqlConnection connection)
                 c.video_height,
                 c.encode_progress,
                 {ClipVideoColumns.ThumbnailsReadySql("c")},
+                {ClipVideoColumns.CoverReadySql("c")},
                 {PlayerLegendSql("c")} AS player_legend,
                 c.binned_at,
                 STRING_AGG(t.name, ',') as tag_names
@@ -1057,6 +1061,7 @@ public class ClipsStatements(NpgsqlConnection connection)
         const string sql = """
             UPDATE clip
             SET video_state = 'ready',
+                date_uploaded = COALESCE(date_uploaded, now()),
                 encode_progress = 100,
                 length = @lengthSeconds,
                 storage_size = @storageSize,
@@ -1067,6 +1072,7 @@ public class ClipsStatements(NpgsqlConnection connection)
             FROM (SELECT id, video_version FROM clip WHERE id = @clipId FOR UPDATE) old_clip
             WHERE clip.id = old_clip.id
               AND clip.video_host = 'r2'
+              AND clip.video_state <> 'upload_failed'
               AND clip.video_version <= @videoVersion
             RETURNING old_clip.video_version
             """;
@@ -1243,6 +1249,7 @@ public class ClipsStatements(NpgsqlConnection connection)
         public string? VideoCodecs { get; set; }
         public int? VideoHeight { get; set; }
         public bool ThumbnailsReady { get; set; }
+        public bool CoverReady { get; set; }
         public string GameName { get; set; } = string.Empty;
     }
 
@@ -1272,6 +1279,7 @@ public class ClipsStatements(NpgsqlConnection connection)
         public string? VideoCodecs { get; set; }
         public int? VideoHeight { get; set; }
         public bool ThumbnailsReady { get; set; }
+        public bool CoverReady { get; set; }
         public int? EncodeProgress { get; set; }
 
         /// <summary>The owner's legend in an Apex Legends clip (<see cref="PlayerLegendSql"/>); null otherwise.</summary>

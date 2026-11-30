@@ -180,7 +180,7 @@ public sealed class WorkerLoop(
 
         // The claim isn't cancelled by shutdown: a job the API has already handed over is better run (or handed
         // back) than left to go stale. HttpClient's timeout bounds it.
-        WorkerJob? job = await api.ClaimAsync(CancellationToken.None);
+        WorkerJob? job = await api.ClaimAsync(CancellationToken.None, settings.EffectiveEnableStreaming);
         if (job is null)
         {
             return false;

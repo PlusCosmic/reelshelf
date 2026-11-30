@@ -236,6 +236,23 @@ public sealed partial class StorageCheckRunner
             return string.Join(", ", parts.Select(part => $"part {part.PartNumber} {part.Size} bytes"));
         });
 
+        await NoteAsync("browser.get-part", "read in-progress part 1 via presigned S3 GetPart (streaming-transcode)", async () =>
+        {
+            string getPartUrl = _media.PresignGetPart(key, info.UploadId, 1, TimeSpan.FromMinutes(10));
+            Fetched response = await SendAsync(_raw, new HttpRequestMessage(HttpMethod.Get, getPartUrl));
+            if (response.Status == HttpStatusCode.OK)
+            {
+                (long start, long length) = PartRange(info, 1, source.Length);
+                bool matches = response.Body.Length == length &&
+                               response.Body.AsSpan().SequenceEqual(source.AsSpan((int)start, (int)length));
+                return matches
+                    ? $"200, {Mib(length)} verified (s3:GetIncompleteUpload works; streaming-transcode is ready)"
+                    : $"200, but body ({response.Body.Length} bytes) did not match part 1 ({length} bytes)";
+            }
+
+            return $"refused ({response.Describe()}); grant s3:GetIncompleteUpload on the bucket policy to enable streaming-transcode";
+        });
+
         bool completed = await Check("browser.complete", "complete it with the ETags (CompleteMultipartUploadAsync)", async () =>
         {
             List<CompletedUploadPart> parts = etags.OrderBy(pair => pair.Key)
