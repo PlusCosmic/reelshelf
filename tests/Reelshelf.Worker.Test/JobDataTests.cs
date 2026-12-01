@@ -165,6 +165,61 @@ public class JobDataTests
         Assert.InRange(backoff.Next().TotalSeconds, 4, 6);
     }
 
+    [Fact]
+    public void StreamingSourceProxy_ParsesHttpRanges()
+    {
+        Assert.True(StreamingSourceProxy.TryParseRange(null, 100, out long s, out long e, out bool partial));
+        Assert.Equal((0, 99, false), (s, e, partial));
+
+        Assert.True(StreamingSourceProxy.TryParseRange("bytes=0-", 100, out s, out e, out partial));
+        Assert.Equal((0, 99, true), (s, e, partial));
+
+        Assert.True(StreamingSourceProxy.TryParseRange("bytes=10-25", 100, out s, out e, out partial));
+        Assert.Equal((10, 25, true), (s, e, partial));
+
+        Assert.True(StreamingSourceProxy.TryParseRange("bytes=90-999", 100, out s, out e, out partial));
+        Assert.Equal((90, 99, true), (s, e, partial));
+
+        Assert.True(StreamingSourceProxy.TryParseRange("bytes=-16", 100, out s, out e, out partial));
+        Assert.Equal((84, 99, true), (s, e, partial));
+
+        Assert.False(StreamingSourceProxy.TryParseRange("bytes=100-", 100, out _, out _, out _));
+        Assert.False(StreamingSourceProxy.TryParseRange("bytes=30-20", 100, out _, out _, out _));
+        Assert.False(StreamingSourceProxy.TryParseRange("items=0-1", 100, out _, out _, out _));
+    }
+
+    [Fact]
+    public void WorkerSettings_EnablesStreamingOnlyOnAlwaysOnWorkersByDefault()
+    {
+        WorkerSettings alwaysOn = new() { ApiBaseUrl = "https://x", Secret = new string('s', 32) };
+        Assert.True(alwaysOn.EffectiveEnableStreaming);
+
+        WorkerSettings overflow = new()
+        {
+            ApiBaseUrl = "https://x",
+            Secret = new string('s', 32),
+            ExitWhenIdleAfter = TimeSpan.FromMinutes(2)
+        };
+        Assert.False(overflow.EffectiveEnableStreaming);
+
+        overflow.EnableStreaming = true;
+        Assert.True(overflow.EffectiveEnableStreaming);
+    }
+
+    [Fact]
+    public void JobInput_ParsesStreamingMetadata()
+    {
+        JobInput input = JobInput.Parse(Json(
+            """{"upload_id": "up-1", "part_size": 8388608, "part_count": 5, "declared_size": 36000000, "max_duration_seconds": 60}"""));
+
+        Assert.True(input.HasStreamingSource);
+        Assert.Equal("up-1", input.UploadId);
+        Assert.Equal(8_388_608, input.PartSize);
+        Assert.Equal(5, input.PartCount);
+        Assert.Equal(36_000_000, input.DeclaredSize);
+        Assert.Equal(60, input.MaxDurationSeconds);
+    }
+
     private static JsonElement Json(string json)
     {
         using JsonDocument document = JsonDocument.Parse(json);

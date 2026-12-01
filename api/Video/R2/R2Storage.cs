@@ -118,7 +118,7 @@ public sealed class R2Storage : ITranscodeStorage, IDisposable
     {
         string? sourceKey = jobType switch
         {
-            TranscodeRunTypes.Transcode => R2ObjectKeys.Upload(clipId),
+            TranscodeRunTypes.Transcode or TranscodeRunTypes.StreamTranscode => R2ObjectKeys.Upload(clipId),
             TranscodeRunTypes.Thumbnails => R2ObjectKeys.Output(clipId, videoVersion, R2ObjectKeys.Av1),
             TranscodeRunTypes.Trim or TranscodeRunTypes.Audio => R2ObjectKeys.Output(clipId, currentVersion, R2ObjectKeys.Av1),
             _ => null
@@ -253,6 +253,28 @@ public sealed class R2Storage : ITranscodeStorage, IDisposable
             Expires = ExpiresAt(lifetime)
         });
     }
+
+    /// <summary>
+    /// An S3 <c>GetPart</c> GET for part <paramref name="partNumber"/> of upload <paramref name="uploadId"/>, readable
+    /// both while the upload is in progress (requiring <c>s3:GetIncompleteUpload</c> alongside <c>s3:GetObject</c>)
+    /// and after it completes.
+    /// </summary>
+    public string PresignGetPart(string key, string uploadId, int partNumber, TimeSpan lifetime)
+    {
+        return _client.GetPreSignedURL(new GetPreSignedUrlRequest
+        {
+            BucketName = _options.Bucket,
+            Key = key,
+            Verb = HttpVerb.GET,
+            Protocol = Protocol.HTTPS,
+            UploadId = uploadId,
+            PartNumber = partNumber,
+            Expires = ExpiresAt(lifetime)
+        });
+    }
+
+    string ITranscodeStorage.PresignGetPart(Guid clipId, string uploadId, int partNumber, TimeSpan lifetime) =>
+        PresignGetPart(R2ObjectKeys.Upload(clipId), uploadId, partNumber, lifetime);
 
     /// <summary>The parts uploaded so far, in order, or null when there is no such upload (completed or aborted).</summary>
     public async Task<List<UploadedPart>?> ListPartsAsync(string key, string uploadId, CancellationToken cancellationToken)
@@ -466,6 +488,8 @@ public sealed class R2Storage : ITranscodeStorage, IDisposable
             continuationToken = page.IsTruncated == true ? page.NextContinuationToken : null;
         } while (continuationToken is not null);
     }
+
+    public Task AbortSourceUploadAsync(Guid clipId) => AbortMultipartUploadsAsync(R2ObjectKeys.Upload(clipId));
 
     public Task DeleteSourceAsync(Guid clipId) => DeleteObjectsAsync([R2ObjectKeys.Upload(clipId)]);
 

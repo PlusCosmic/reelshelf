@@ -109,6 +109,7 @@ public class ClipSearchStatements(NpgsqlConnection connection)
                     c.encode_progress,
                     c.binned_at,
                     {ClipVideoColumns.ThumbnailsReadySql("c")},
+                    {ClipVideoColumns.CoverReadySql("c")},
                     {distance} AS distance
                 FROM clip c
                 LEFT JOIN LATERAL (

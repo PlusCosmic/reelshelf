@@ -11,9 +11,13 @@ namespace Reelshelf.Worker;
 public sealed class JobRunner(
     FfmpegRunner ffmpeg,
     MediaTransfer transfer,
+    WorkerApiClient api,
+    IHttpClientFactory httpClientFactory,
     IOptions<WorkerSettings> options,
     ILogger<JobRunner> logger)
 {
+    private const double DurationLimitToleranceSeconds = 1.0;
+
     private readonly WorkerSettings settings = options.Value;
 
     public async Task<JobResult> RunAsync(
@@ -23,7 +27,7 @@ public sealed class JobRunner(
         JobReporter reporter,
         CancellationToken cancellationToken)
     {
-        if (job.Type is not (JobTypes.Transcode or JobTypes.Thumbnails or JobTypes.Trim or JobTypes.Audio))
+        if (job.Type is not (JobTypes.Transcode or JobTypes.StreamTranscode or JobTypes.Thumbnails or JobTypes.Trim or JobTypes.Audio))
         {
             throw new JobFailedException($"This worker doesn't run {job.Type} jobs", retryable: false);
         }
@@ -34,6 +38,11 @@ public sealed class JobRunner(
         }
 
         JobInput input = JobInput.Parse(job.Input);
+        if (job.Type == JobTypes.StreamTranscode)
+        {
+            return await StreamTranscodeAsync(job, input, capabilities, reporter, workDirectory, cancellationToken);
+        }
+
         string source = Path.Combine(workDirectory, "source");
         long sourceBytes = await transfer.DownloadAsync(job.SourceUrl, source, settings.MaxSourceBytes, cancellationToken);
         MediaInfo media = await ProbeInputAsync(source, cancellationToken);
@@ -88,6 +97,147 @@ public sealed class JobRunner(
         }
 
         return await FinishVideoAsync(job, video, files, toneMap ? true : null, cancellationToken);
+    }
+
+    /// <summary>
+    /// Encodes an in-progress multipart upload by serving its S3 parts through <see cref="StreamingSourceProxy"/>:
+    /// probes once header parts land, extracts and uploads the cover thumbnail (<c>thumbnail.jpg</c>) right away so
+    /// library cards get an image while the clip is still uploading, streams the AV1 encode as middle parts arrive,
+    /// then extracts the remaining five detection frames and preview from the locally cached parts.
+    /// </summary>
+    private async Task<JobResult> StreamTranscodeAsync(
+        WorkerJob job,
+        JobInput input,
+        FfmpegCapabilities capabilities,
+        JobReporter reporter,
+        string workDirectory,
+        CancellationToken cancellationToken)
+    {
+        if (!input.HasStreamingSource)
+        {
+            throw new JobFailedException("A stream_transcode job needs upload_id, part_size, part_count and declared_size",
+                retryable: false);
+        }
+
+        long declaredSize = input.DeclaredSize!.Value;
+        if (declaredSize > settings.MaxSourceBytes)
+        {
+            throw new JobFailedException(
+                $"The source is larger than the {settings.MaxSourceBytes}-byte limit (Worker:MaxSourceBytes)",
+                retryable: false);
+        }
+
+        await using StreamingSourceProxy proxy = new(
+            job,
+            input.PartSize!.Value,
+            input.PartCount!.Value,
+            declaredSize,
+            workDirectory,
+            api,
+            httpClientFactory,
+            settings.StreamingPartWaitTimeout,
+            settings.StreamingPartPollInterval,
+            logger,
+            cancellationToken);
+
+        try
+        {
+            MediaInfo media = await ProbeInputAsync(proxy.Url, proxy.Token);
+            logger.LogInformation(
+                "Job {RunId}: stream_transcode of a {Duration:0.##}s {Width}x{Height} {Codec} source ({Bytes} bytes, {Parts} parts), encoding at {FrameRate} fps",
+                job.RunId, media.DurationSeconds, media.Video!.Width, media.Video.Height, media.Video.Codec, declaredSize,
+                input.PartCount!.Value, media.Video.TargetFrameRate);
+
+            if (input.MaxDurationSeconds is { } maxSeconds &&
+                media.DurationSeconds > maxSeconds + DurationLimitToleranceSeconds)
+            {
+                throw new JobFailedException(
+                    $"The source ({media.DurationSeconds:0.##}s) exceeds the plan limit of {maxSeconds}s",
+                    retryable: false);
+            }
+
+            bool toneMap = media.Video.IsHdr;
+            if (toneMap && !capabilities.CanToneMap)
+            {
+                throw new JobFailedException("The source is HDR and this worker's ffmpeg can't tone-map it (no zscale)",
+                    retryable: false);
+            }
+
+            TrimRange trim = input.Resolve(media.DurationSeconds);
+            IReadOnlyList<double> times = FrameTimings.For(trim.LengthSeconds);
+            List<string> files = [];
+
+            // Extract frame 0 immediately (lives in part 1, already uploaded) so the library card gets a cover image.
+            await ExtractAndUploadFrameAsync(job, proxy.Url, OutputFiles.Frames[0], trim.StartSeconds + times[0],
+                trim.StartSeconds, toneMap, workDirectory, proxy.Token);
+            files.Add(OutputFiles.Frames[0]);
+            await reporter.CoverReadyAsync(proxy.Token);
+
+            // Stream-encode av1.mp4 while middle parts arrive.
+            string video = Path.Combine(workDirectory, OutputFiles.Video);
+            reporter.EncodeStarting();
+            await ffmpeg.RunFfmpegAsync(
+                EncodeArguments.Transcode(proxy.Url, video, settings, trim, toneMap, media.Video.TargetFrameRate),
+                proxy.Token,
+                trim.LengthSeconds,
+                share => reporter.Report((int)(share * 100)));
+
+            // By now all parts read during encoding are cached on local disk; extract the remaining 5 detection frames.
+            for (int index = 1; index < OutputFiles.Frames.Count; index++)
+            {
+                string name = OutputFiles.Frames[index];
+                await ExtractAndUploadFrameAsync(job, proxy.Url, name, trim.StartSeconds + times[index],
+                    trim.StartSeconds, toneMap, workDirectory, proxy.Token);
+                files.Add(name);
+            }
+
+            await reporter.ThumbnailsReadyAsync(proxy.Token);
+
+            if (job.UploadUrls!.TryGetValue(OutputFiles.Preview, out string? previewUrl))
+            {
+                string preview = Path.Combine(workDirectory, OutputFiles.Preview);
+                double start = trim.StartSeconds + FrameTimings.PreviewStart(trim.LengthSeconds, EncodeArguments.PreviewSeconds);
+                await ffmpeg.RunFfmpegAsync(
+                    EncodeArguments.Preview(proxy.Url, preview, start, trim.LengthSeconds, toneMap), proxy.Token);
+                await transfer.UploadAsync(previewUrl, preview, OutputFiles.ContentType(OutputFiles.Preview), proxy.Token);
+                files.Add(OutputFiles.Preview);
+            }
+
+            return await FinishVideoAsync(job, video, files, toneMap ? true : null, proxy.Token);
+        }
+        catch (Exception) when (proxy.FatalError is { } fatal)
+        {
+            throw fatal;
+        }
+    }
+
+    private async Task ExtractAndUploadFrameAsync(
+        WorkerJob job,
+        string input,
+        string name,
+        double seconds,
+        double fallbackSeconds,
+        bool toneMap,
+        string workDirectory,
+        CancellationToken cancellationToken)
+    {
+        if (!job.UploadUrls!.TryGetValue(name, out string? url))
+        {
+            throw new JobFailedException($"The job has no upload URL for {name}", retryable: false);
+        }
+
+        string path = Path.Combine(workDirectory, name);
+        await ffmpeg.RunFfmpegAsync(EncodeArguments.Frame(input, path, seconds, toneMap), cancellationToken);
+        if (!HasContent(path))
+        {
+            await ffmpeg.RunFfmpegAsync(EncodeArguments.Frame(input, path, fallbackSeconds, toneMap), cancellationToken);
+            if (!HasContent(path))
+            {
+                throw new JobFailedException("No frame could be decoded from the video", retryable: false);
+            }
+        }
+
+        await transfer.UploadAsync(url, path, OutputFiles.ContentType(name), cancellationToken);
     }
 
     /// <summary>New frames from an existing output, which stays as it is.</summary>

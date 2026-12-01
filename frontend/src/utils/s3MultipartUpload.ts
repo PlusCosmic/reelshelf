@@ -17,6 +17,7 @@ export type MultipartUploadApi = {
     partNumbers: number[],
   ) => Promise<PresignedUploadParts>;
   listParts: (clipId: string, uploadId: string) => Promise<UploadedPart[]>;
+  startStreaming?: (clipId: string, uploadId: string) => Promise<void>;
   complete: (
     clipId: string,
     uploadId: string,
@@ -59,9 +60,19 @@ export type S3MultipartUploadOptions = {
   concurrency?: number;
   /** Waits between attempts of one part, or of an API call that may pass on a second try. */
   retryDelays?: number[];
+  /**
+   * When true (gated on `streaming-transcode`) and the upload has at least `MIN_STREAMING_PARTS` parts, upload the
+   * container header parts first and notify the API so a worker can start transcoding while the middle parts upload.
+   */
+  streaming?: boolean;
 };
 
+/** Smallest multipart upload worth streaming; matches `MultipartUploadParts.MinStreamingParts`. */
+export const MIN_STREAMING_PARTS = 4;
 const PART_URL_BATCH = 10;
+/** A tail part smaller than this may split an MP4 `moov` box across the last two parts. */
+const TAIL_MOOV_SAFETY_BYTES = 2 * 1024 * 1024;
+const MAX_MP4_BOX_WALK = 64;
 /** A part URL this close to expiring is asked for again rather than risked. */
 const PART_URL_MARGIN_MS = 5 * 60 * 1000;
 /** The bucket's lifecycle rule aborts unfinished uploads after a day; give up on one a little before that. */
@@ -112,6 +123,12 @@ export const defaultMultipartUploadApi: MultipartUploadApi = {
   listParts: async (clipId, uploadId) =>
     (await createMultipartUploadApi().listUploadParts({ clipId, uploadId }))
       .parts,
+  startStreaming: async (clipId, uploadId) => {
+    await createMultipartUploadApi().startStreamingUpload({
+      clipId,
+      startStreamingUploadRequest: { uploadId },
+    });
+  },
   complete: async (clipId, uploadId, parts) => {
     await createMultipartUploadApi().completeUpload({
       clipId,
@@ -202,6 +219,95 @@ export async function resumeSavedMultipartUpload({
 }
 
 /**
+ * Picks the 1-based parts that hold container headers so a worker can probe and decode from byte 0 while middle parts
+ * are still uploading. For MP4/MOV files (`ftyp`), walks top-level ISO BMFF boxes (reading only 16-byte box headers)
+ * to locate the `moov` box; if `moov` sits at the end (common for ShadowPlay/OBS recordings), returns part 1 plus the
+ * exact `moov` part(s). For MKV/WebM (headers at byte 0), part 1 alone is enough.
+ */
+export async function findStreamingPriorityParts(
+  file: Blob,
+  partSize: number,
+  partCount: number,
+): Promise<number[]> {
+  if (partCount <= 1 || partSize <= 0 || file.size <= 0) return [1];
+
+  const priority = new Set<number>([1]);
+  const addTailFallback = () => {
+    priority.add(partCount);
+    const lastPartSize = file.size - (partCount - 1) * partSize;
+    if (lastPartSize < TAIL_MOOV_SAFETY_BYTES && partCount >= 3) {
+      priority.add(partCount - 1);
+    }
+  };
+
+  try {
+    let pos = 0;
+    let isIsoBmff = false;
+    for (
+      let step = 0;
+      step < MAX_MP4_BOX_WALK && pos + 8 <= file.size;
+      step++
+    ) {
+      const header = new DataView(
+        await file.slice(pos, Math.min(pos + 16, file.size)).arrayBuffer(),
+      );
+      if (header.byteLength < 8) break;
+      let size = header.getUint32(0);
+      const type = String.fromCharCode(
+        header.getUint8(4),
+        header.getUint8(5),
+        header.getUint8(6),
+        header.getUint8(7),
+      );
+      let headerSize = 8;
+      if (size === 1) {
+        if (header.byteLength < 16) break;
+        const high = header.getUint32(8);
+        const low = header.getUint32(12);
+        size = high * 0x1_0000_0000 + low;
+        headerSize = 16;
+      } else if (size === 0) {
+        size = file.size - pos;
+      }
+
+      if (step === 0) {
+        // Non-MP4 containers (e.g. MKV/WebM) keep headers at the start, so part 1 alone suffices.
+        if (type !== "ftyp") return [1];
+        isIsoBmff = true;
+      }
+
+      if (size < headerSize || pos + size > file.size) {
+        if (isIsoBmff) addTailFallback();
+        break;
+      }
+
+      if (type === "moov") {
+        const firstPart = Math.floor(pos / partSize) + 1;
+        const lastPart = Math.min(
+          partCount,
+          Math.floor((pos + size - 1) / partSize) + 1,
+        );
+        if (lastPart - firstPart + 1 <= 3) {
+          for (let p = firstPart; p <= lastPart; p++) priority.add(p);
+        } else {
+          addTailFallback();
+        }
+        return [...priority].sort((a, b) => a - b);
+      }
+
+      pos += size;
+    }
+
+    if (isIsoBmff) addTailFallback();
+  } catch {
+    // If reading headers fails for any reason, upload part 1 and the last part first as a safe default.
+    addTailFallback();
+  }
+
+  return [...priority].sort((a, b) => a - b);
+}
+
+/**
  * A presigned S3 multipart upload straight to storage: the file is cut into the API's part size, a few parts go
  * up at once to URLs the API presigns in small batches, each part is retried with backoff, and the API joins and
  * checks the file at the end. Finished parts and their ETags are kept under `resumeKey`, so after a reload the
@@ -231,6 +337,7 @@ export class S3MultipartUpload {
       now: Date.now,
       concurrency: 4,
       retryDelays: [1000, 3000, 5000, 10000, 20000],
+      streaming: false,
       ...options,
     };
   }
@@ -296,6 +403,32 @@ export class S3MultipartUpload {
         this.reconciled = true;
       }
       this.reportProgress();
+
+      const useStreaming =
+        this.options.streaming &&
+        this.options.multipart.partCount >= MIN_STREAMING_PARTS &&
+        typeof this.options.api.startStreaming === "function";
+
+      if (useStreaming) {
+        const priority = await findStreamingPriorityParts(
+          this.options.file,
+          this.options.multipart.partSize,
+          this.options.multipart.partCount,
+        );
+        if (signal.aborted) return;
+
+        const pendingPriority = priority.filter((n) => !this.done.has(n));
+        if (pendingPriority.length > 0) {
+          await this.uploadParts(pendingPriority, signal);
+          if (signal.aborted) return;
+        }
+
+        // Streaming is best-effort: never fail or stall the upload if triggering it fails.
+        void this.options.api.startStreaming!(
+          this.options.clipId,
+          this.uploadId,
+        ).catch(() => undefined);
+      }
 
       const pending: number[] = [];
       for (let n = 1; n <= this.options.multipart.partCount; n++) {

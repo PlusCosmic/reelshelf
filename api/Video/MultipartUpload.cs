@@ -14,6 +14,12 @@ public static class MultipartUploadParts
     /// <summary>S3's limit on parts per upload.</summary>
     public const int MaxParts = 10_000;
 
+    /// <summary>
+    /// The smallest multipart upload worth starting a streaming transcode for (4 × 8 MiB = 24–32 MiB): smaller files
+    /// finish uploading before a worker's streaming overhead pays off.
+    /// </summary>
+    public const int MinStreamingParts = 4;
+
     /// <summary>R2 wants every part but the last the same size and at least 5 MiB; 8 MiB keeps retries cheap.</summary>
     public const long MinPartSize = 8L * 1024 * 1024;
 
@@ -65,6 +71,12 @@ public sealed record CompleteUploadRequest(string UploadId, List<CompletedUpload
 /// <summary>The clip once its upload is complete: <c>uploaded</c> (or further along), with its transcode queued.</summary>
 public sealed record CompletedUpload(Guid ClipId, ClipVideoStatus Status);
 
+/// <summary>Asks the API to start a streaming transcode once container header parts have landed.</summary>
+public sealed record StartStreamingUploadRequest(string UploadId);
+
+/// <summary>Whether a streaming transcode was queued (or already active) for the upload.</summary>
+public sealed record StartedStreamingUpload(Guid ClipId, bool Started);
+
 /// <summary>
 /// A host whose browser uploads are presigned multipart uploads (<see cref="UploadTarget.S3Multipart"/>). The
 /// endpoints in <see cref="MultipartUploadEndpoints"/> check that the caller owns the clip and hand the rest to it.
@@ -78,6 +90,15 @@ public interface IMultipartUploadHost
     /// <summary>The parts uploaded so far, for resuming; 404 when the upload is gone.</summary>
     Task<List<UploadedPart>> ListPartsAsync(ClipsStatements.ClipRow clip, string uploadId,
         CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Queues a streaming transcode for an in-progress multipart upload once its container header parts have landed.
+    /// Idempotent and best-effort: returns <c>Started = false</c> for uploads smaller than
+    /// <see cref="MultipartUploadParts.MinStreamingParts"/> or already moved on.
+    /// </summary>
+    Task<StartedStreamingUpload> StartStreamingAsync(ClipsStatements.ClipRow clip, string uploadId,
+        Plans.TierLimits limits, CancellationToken cancellationToken) =>
+        Task.FromResult(new StartedStreamingUpload(clip.Id, false));
 
     /// <summary>
     /// Joins the parts, checks the file and queues its transcode. A file that is clearly not a usable video, or is

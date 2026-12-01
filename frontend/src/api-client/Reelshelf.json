@@ -990,6 +990,47 @@
         }
       }
     },
+    "/api/clips/videos/{clipId}/upload/stream": {
+      "post": {
+        "tags": [
+          "MultipartUploadEndpoints"
+        ],
+        "operationId": "StartStreamingUpload",
+        "parameters": [
+          {
+            "name": "clipId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartStreamingUploadRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StartedStreamingUpload"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/clips/videos/{clipId}/upload/complete": {
       "post": {
         "tags": [
@@ -10172,6 +10213,33 @@
         "type": "object",
         "properties": {
           "lookup_key": {
+            "type": "string"
+          }
+        }
+      },
+      "StartedStreamingUpload": {
+        "required": [
+          "clip_id",
+          "started"
+        ],
+        "type": "object",
+        "properties": {
+          "clip_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "started": {
+            "type": "boolean"
+          }
+        }
+      },
+      "StartStreamingUploadRequest": {
+        "required": [
+          "upload_id"
+        ],
+        "type": "object",
+        "properties": {
+          "upload_id": {
             "type": "string"
           }
         }

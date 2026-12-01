@@ -78,6 +78,18 @@ public class ClipMediaUrlsTests
     }
 
     [Fact]
+    public void CoverReady_ExposesThumbnailBeforeAllDetectionFramesExist()
+    {
+        ClipMediaUrls urls = Create();
+        ClipVideoRef video = new(VideoHostNames.R2, VideoId, Status: ClipVideoStatus.AwaitingUpload,
+            ThumbnailsReady: false, CoverReady: true);
+
+        Assert.Empty(urls.Sources(video));
+        Assert.Equal($"https://media.example/clips/{VideoId}/v1/thumbnail.jpg", urls.Thumbnail(video));
+        Assert.Empty(urls.DetectionFrames(video));
+    }
+
+    [Fact]
     public void AnUnregisteredHost_Throws()
     {
         ClipMediaUrls urls = Create();

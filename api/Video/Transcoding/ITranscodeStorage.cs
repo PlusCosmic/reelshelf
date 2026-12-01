@@ -21,6 +21,15 @@ public interface ITranscodeStorage
     /// <param name="currentVersion">The clip's current version, which a trim reads from.</param>
     TranscodeJobUrls UrlsFor(Guid clipId, string jobType, int videoVersion, int currentVersion, TimeSpan lifetime);
 
+    /// <summary>
+    /// A presigned S3 <c>GetPart</c> URL for reading one part of an in-progress (or completed) multipart upload of
+    /// <paramref name="clipId"/>'s source, valid for <paramref name="lifetime"/>; null when storage is not configured.
+    /// </summary>
+    string? PresignGetPart(Guid clipId, string uploadId, int partNumber, TimeSpan lifetime) => null;
+
+    /// <summary>Aborts any open multipart uploads of the clip's source. Idempotent.</summary>
+    Task AbortSourceUploadAsync(Guid clipId) => Task.CompletedTask;
+
     /// <summary>Deletes the clip's uploaded source. Idempotent.</summary>
     Task DeleteSourceAsync(Guid clipId);
 

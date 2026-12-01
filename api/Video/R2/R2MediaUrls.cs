@@ -30,7 +30,7 @@ public class R2MediaUrls(R2Options options) : IClipVideoMediaUrls
 
     public string? Thumbnail(ClipVideoRef video)
     {
-        return ThumbnailsExist(video) ? File(video, R2ObjectKeys.Thumbnail) : null;
+        return CoverExists(video) ? File(video, R2ObjectKeys.Thumbnail) : null;
     }
 
     /// <summary>The worker writes six frames: the main thumbnail and five more through the video.</summary>
@@ -45,6 +45,9 @@ public class R2MediaUrls(R2Options options) : IClipVideoMediaUrls
     {
         return R2ObjectKeys.VersionFolder(video.VideoId, video.VideoVersion);
     }
+
+    private static bool CoverExists(ClipVideoRef video) =>
+        video.Status.IsPlayable() || video.ThumbnailsReady || video.CoverReady;
 
     private static bool ThumbnailsExist(ClipVideoRef video) => video.Status.IsPlayable() || video.ThumbnailsReady;
 

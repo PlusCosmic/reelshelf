@@ -111,6 +111,13 @@ public static class TranscodeRunTypes
     /// <summary>The uploaded source into a new AV1 video version, with its thumbnail and detection frames.</summary>
     public const string Transcode = "transcode";
 
+    /// <summary>
+    /// An in-progress multipart upload encoded while its middle parts are still arriving, reading parts through S3
+    /// <c>GetPart</c>. Claimed only by workers that opt in and excluded from paid overflow scaling; if it fails or
+    /// times out, <c>CompleteUpload</c> (or failure fallback) runs a normal <see cref="Transcode"/> instead.
+    /// </summary>
+    public const string StreamTranscode = "stream_transcode";
+
     /// <summary>Regenerated thumbnail and detection frames from an existing output, without re-encoding.</summary>
     public const string Thumbnails = "thumbnails";
 
@@ -126,23 +133,27 @@ public static class TranscodeRunTypes
     /// <summary>The on-demand H.264 file.</summary>
     public const string Fallback = "fallback";
 
-    public static readonly IReadOnlyList<string> All = [Transcode, Thumbnails, Trim, Audio, Fallback];
+    public static readonly IReadOnlyList<string> All = [Transcode, StreamTranscode, Thumbnails, Trim, Audio, Fallback];
 
     /// <summary>The types that write a new video version from the current output and move the clip to it once done.</summary>
     public static bool MakesVersionFromOutput(string type) => type is Trim or Audio;
 
+    /// <summary>The types that perform a clip's initial source encode (completed or streaming).</summary>
+    public static bool IsInitialTranscode(string type) => type is Transcode or StreamTranscode;
+
     /// <summary>The types whose completion moves the clip to the job's video version.</summary>
-    public static bool MovesClip(string type) => type is Transcode || MakesVersionFromOutput(type);
+    public static bool MovesClip(string type) => IsInitialTranscode(type) || MakesVersionFromOutput(type);
 
     /// <summary>
-    /// Default claim order: someone is waiting on a new upload, a trim or a fallback, while regenerating thumbnails
-    /// is backfill work.
+    /// Default claim order: someone waiting on a completed upload or trim goes first, then an in-progress streaming
+    /// upload, and background thumbnail/audio backfill last.
     /// </summary>
     public static int DefaultPriority(string type) => type switch
     {
         Transcode => 0,
         Trim or Fallback => 1,
-        _ => 2
+        StreamTranscode => 2,
+        _ => 3
     };
 }
 
@@ -154,11 +165,21 @@ public static class TranscodeRunTypes
 /// For a <c>trim</c>: re-encode the range instead of stream-copying it from the nearest keyframes. The worker reads it
 /// only when true.
 /// </param>
+/// <param name="UploadId">For a <c>stream_transcode</c>: the S3 multipart upload id whose parts the worker reads via <c>GetPart</c>.</param>
+/// <param name="PartSize">For a <c>stream_transcode</c>: the byte size of every part except the last.</param>
+/// <param name="PartCount">For a <c>stream_transcode</c>: how many parts the upload has.</param>
+/// <param name="DeclaredSize">For a <c>stream_transcode</c>: the total declared file size in bytes.</param>
+/// <param name="MaxDurationSeconds">For a <c>stream_transcode</c>: the owner's plan clip length limit in seconds, if any.</param>
 public sealed record TranscodeRunInput(
     string? SourceKey = null,
     double? TrimStartSeconds = null,
     double? TrimEndSeconds = null,
-    bool? FrameAccurate = null)
+    bool? FrameAccurate = null,
+    string? UploadId = null,
+    long? PartSize = null,
+    int? PartCount = null,
+    long? DeclaredSize = null,
+    int? MaxDurationSeconds = null)
 {
     internal static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {

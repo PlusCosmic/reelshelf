@@ -12,8 +12,12 @@ namespace Reelshelf.Video;
 /// that doesn't exist yet. A ref made by hand describes a ready video.
 /// </param>
 /// <param name="ThumbnailsReady">
-/// True once the thumbnail and detection frames of <paramref name="VideoVersion"/> exist: the clip is ready, or our
-/// own worker reported them (<c>transcode_run.thumbnails_ready_at</c>) before encoding.
+/// True once all six frames (cover thumbnail and detection frames) of <paramref name="VideoVersion"/> exist: the clip
+/// is ready, or our own worker reported them (<c>transcode_run.thumbnails_ready_at</c>).
+/// </param>
+/// <param name="CoverReady">
+/// True once at least the cover thumbnail (<c>thumbnail.jpg</c>) exists: the clip is ready, all six frames are ready,
+/// or a streaming transcode reported frame 0 early (<c>transcode_run.cover_ready_at</c>).
 /// </param>
 public sealed record ClipVideoRef(
     string VideoHost,
@@ -22,12 +26,13 @@ public sealed record ClipVideoRef(
     string? Codecs = null,
     int? Height = null,
     ClipVideoStatus Status = ClipVideoStatus.Ready,
-    bool ThumbnailsReady = false);
+    bool ThumbnailsReady = false,
+    bool CoverReady = false);
 
 /// <summary>
 /// A row read with the clip columns a <see cref="ClipVideoRef"/> is made from: <c>video_host</c>, <c>video_id</c>,
 /// <c>video_version</c>, <c>video_codecs</c>, <c>video_height</c> and <c>video_state</c>, plus
-/// <see cref="ClipVideoColumns.ThumbnailsReadySql"/>. A query that shows a clip's media selects all seven.
+/// <see cref="ClipVideoColumns.ThumbnailsReadySql"/> (and optionally <see cref="ClipVideoColumns.CoverReadySql"/>).
 /// </summary>
 public interface IClipVideoColumns
 {
@@ -45,13 +50,16 @@ public interface IClipVideoColumns
 
     /// <summary><see cref="ClipVideoColumns.ThumbnailsReadySql"/>; false when a query leaves it out.</summary>
     bool ThumbnailsReady { get; }
+
+    /// <summary><see cref="ClipVideoColumns.CoverReadySql"/>; falls back to <see cref="ThumbnailsReady"/> when unselected.</summary>
+    bool CoverReady => ThumbnailsReady;
 }
 
 public static class ClipVideoColumns
 {
     public static ClipVideoRef ToVideoRef(this IClipVideoColumns row) =>
         new(row.VideoHost, row.VideoId, row.VideoVersion, row.VideoCodecs, row.VideoHeight, row.VideoStatus,
-            row.ThumbnailsReady);
+            row.ThumbnailsReady, row.CoverReady);
 
     /// <summary>
     /// The <c>thumbnails_ready</c> column for a query over <c>clip</c> aliased <paramref name="clip"/>: the clip is
@@ -68,5 +76,19 @@ public static class ClipVideoColumns
             WHERE thumbnails_run.clip_id = {clip}.id
               AND thumbnails_run.video_version = {clip}.video_version
               AND thumbnails_run.thumbnails_ready_at IS NOT NULL)) AS thumbnails_ready
+        """;
+
+    /// <summary>
+    /// The <c>cover_ready</c> column for UI queries over <c>clip</c> aliased <paramref name="clip"/>: true once the
+    /// cover thumbnail (<c>thumbnail.jpg</c>) exists, including when a streaming transcode uploads frame 0 while the
+    /// rest of the clip is still uploading.
+    /// </summary>
+    public static string CoverReadySql(string clip) =>
+        $"""
+        ({clip}.video_state = 'ready' OR EXISTS (
+            SELECT 1 FROM transcode_run cover_run
+            WHERE cover_run.clip_id = {clip}.id
+              AND cover_run.video_version = {clip}.video_version
+              AND (cover_run.cover_ready_at IS NOT NULL OR cover_run.thumbnails_ready_at IS NOT NULL))) AS cover_ready
         """;
 }

@@ -1,5 +1,7 @@
 using System.Text.Json;
 using Microsoft.Extensions.Options;
+using Reelshelf.Plans;
+using Reelshelf.Video.R2;
 
 namespace Reelshelf.Video.Transcoding;
 
@@ -30,6 +32,13 @@ public sealed record ClaimedTranscodeRun(
     JsonElement Input,
     string? SourceUrl = null,
     IReadOnlyDictionary<string, string>? UploadUrls = null);
+
+/// <summary>Result of a worker asking for presigned S3 <c>GetPart</c> URLs for a running <c>stream_transcode</c>.</summary>
+public sealed record PresignedSourcePartsResult(
+    TranscodeReportOutcome Outcome,
+    List<PresignedUploadPart>? Parts = null,
+    DateTimeOffset? ExpiresAt = null,
+    string? BadRequest = null);
 
 /// <summary>
 /// The transcode job queue (<c>transcode_run</c>). The video host enqueues jobs; workers claim them and report
@@ -89,11 +98,13 @@ public class TranscodeQueue(
 
     /// <summary>
     /// Hands the next job to a worker, or null when there is none. Jobs that ran out of attempts are failed
-    /// first, so a clip whose transcode keeps dying ends <c>encode_failed</c> rather than waiting for ever.
+    /// first, so a clip whose transcode keeps dying ends <c>encode_failed</c> rather than waiting for ever; a
+    /// timed-out <c>stream_transcode</c> falls back to a normal <c>transcode</c> if the upload already finished.
     /// <paramref name="worker"/> is the name of the worker's secret: a pool limited to some job types
     /// (<see cref="TranscodingOptions.WorkerJobTypes"/>) is handed only those, and gets null while only others wait.
+    /// <paramref name="supportsStreaming"/> must be true to claim <c>stream_transcode</c> jobs.
     /// </summary>
-    public async Task<ClaimedTranscodeRun?> ClaimAsync(string? worker = null)
+    public async Task<ClaimedTranscodeRun?> ClaimAsync(string? worker = null, bool supportsStreaming = false)
     {
         TranscodingOptions current = options.CurrentValue;
         int maxAttempts = current.EffectiveMaxAttempts;
@@ -102,9 +113,16 @@ public class TranscodeQueue(
         {
             List<TranscodeStatements.FinishedRunRow> runs =
                 await statements.FailExhaustedRunsAsync(maxAttempts, current.StaleAfter);
-            foreach (TranscodeStatements.FinishedRunRow run in runs.Where(run => run.Type == TranscodeRunTypes.Transcode))
+            foreach (TranscodeStatements.FinishedRunRow run in runs)
             {
-                await updateHandler.ApplyTranscodeFailedAsync(run.ClipId);
+                if (run.Type == TranscodeRunTypes.Transcode)
+                {
+                    await updateHandler.ApplyTranscodeFailedAsync(run.ClipId);
+                }
+                else if (run.Type == TranscodeRunTypes.StreamTranscode)
+                {
+                    await FallbackStreamTranscodeAsync(run.ClipId);
+                }
             }
 
             return runs;
@@ -112,11 +130,11 @@ public class TranscodeQueue(
         foreach (TranscodeStatements.FinishedRunRow run in exhausted)
         {
             logger.LogWarning("Gave up on {Type} job {RunId} for clip {ClipId} after {MaxAttempts} attempts",
-                run.Type, run.Id, run.ClipId, maxAttempts);
+                run.Type, run.Id, run.ClipId, run.Type == TranscodeRunTypes.StreamTranscode ? 1 : maxAttempts);
         }
 
         TranscodeStatements.ClaimedRunRow? claimed = await statements.ClaimNextRunAsync(maxAttempts, current.StaleAfter,
-            current.JobTypesFor(worker));
+            current.JobTypesFor(worker), allowStreaming: supportsStreaming);
         if (claimed is null)
         {
             return null;
@@ -132,17 +150,81 @@ public class TranscodeQueue(
     }
 
     /// <summary>
-    /// Records a worker's progress, which also tells the queue the worker is alive. A transcode's clip shows as
-    /// processing at that percentage; the first report with <paramref name="thumbnailsReady"/> can queue legend
-    /// detection early.
+    /// Presigns S3 <c>GetPart</c> URLs for a running <c>stream_transcode</c> job under <paramref name="leaseId"/>.
     /// </summary>
-    public async Task<TranscodeReportOutcome> ReportProgressAsync(Guid runId, Guid leaseId, int percent, bool thumbnailsReady)
+    public async Task<PresignedSourcePartsResult> PresignSourcePartsAsync(
+        Guid runId,
+        Guid leaseId,
+        IReadOnlyList<int> partNumbers)
+    {
+        TranscodeStatements.RunStateRow? state = await statements.GetRunAsync(runId);
+        if (state is null)
+        {
+            return new PresignedSourcePartsResult(TranscodeReportOutcome.NotFound);
+        }
+
+        if (state.Status != "running" || state.LeaseId != leaseId)
+        {
+            return new PresignedSourcePartsResult(TranscodeReportOutcome.LeaseLost);
+        }
+
+        if (state.Type != TranscodeRunTypes.StreamTranscode)
+        {
+            return new PresignedSourcePartsResult(TranscodeReportOutcome.Applied,
+                BadRequest: "Only streaming transcode jobs have source parts");
+        }
+
+        TranscodeRunInput? input = JsonSerializer.Deserialize<TranscodeRunInput>(state.Input, TranscodeRunInput.JsonOptions);
+        if (input is null || string.IsNullOrWhiteSpace(input.UploadId) || input.PartCount is not (> 0 and <= MultipartUploadParts.MaxParts))
+        {
+            return new PresignedSourcePartsResult(TranscodeReportOutcome.Applied,
+                BadRequest: "This job has no multipart upload metadata");
+        }
+
+        if (partNumbers.Count is 0 or > MultipartUploadEndpoints.MaxPartsPerBatch)
+        {
+            return new PresignedSourcePartsResult(TranscodeReportOutcome.Applied,
+                BadRequest: $"Ask for between 1 and {MultipartUploadEndpoints.MaxPartsPerBatch} parts at a time");
+        }
+
+        int partCount = input.PartCount.Value;
+        if (partNumbers.Any(number => number < 1 || number > partCount) || partNumbers.Distinct().Count() != partNumbers.Count)
+        {
+            return new PresignedSourcePartsResult(TranscodeReportOutcome.Applied,
+                BadRequest: $"Part numbers must be distinct, from 1 to {partCount}");
+        }
+
+        TimeSpan lifetime = PresignLifetime(options.CurrentValue);
+        DateTimeOffset expiresAt = DateTimeOffset.UtcNow + lifetime;
+        List<PresignedUploadPart> parts = [];
+        foreach (int number in partNumbers)
+        {
+            string? url = storage.PresignGetPart(state.ClipId, input.UploadId, number, lifetime);
+            if (url is null)
+            {
+                return new PresignedSourcePartsResult(TranscodeReportOutcome.Applied,
+                    BadRequest: "Storage is not configured for GetPart presigning");
+            }
+
+            parts.Add(new PresignedUploadPart(number, url));
+        }
+
+        return new PresignedSourcePartsResult(TranscodeReportOutcome.Applied, parts, expiresAt);
+    }
+
+    /// <summary>
+    /// Records a worker's progress, which also tells the queue the worker is alive. A transcode's clip shows as
+    /// processing at that percentage (once uploaded); <paramref name="coverReady"/> exposes <c>thumbnail.jpg</c> early
+    /// for library cards, and the first report with <paramref name="thumbnailsReady"/> can queue legend detection.
+    /// </summary>
+    public async Task<TranscodeReportOutcome> ReportProgressAsync(Guid runId, Guid leaseId, int percent,
+        bool thumbnailsReady, bool coverReady = false)
     {
         TranscodeStatements.ProgressRunRow? run = await statements.InTransactionAsync(async () =>
         {
             TranscodeStatements.ProgressRunRow? updated =
-                await statements.ReportProgressAsync(runId, leaseId, percent, thumbnailsReady);
-            if (updated is { Type: TranscodeRunTypes.Transcode })
+                await statements.ReportProgressAsync(runId, leaseId, percent, thumbnailsReady, coverReady);
+            if (updated is not null && TranscodeRunTypes.IsInitialTranscode(updated.Type))
             {
                 await updateHandler.ApplyTranscodeProgressAsync(updated.ClipId, updated.Progress);
             }
@@ -157,7 +239,7 @@ public class TranscodeQueue(
                 : TranscodeReportOutcome.LeaseLost;
         }
 
-        if (run is { Type: TranscodeRunTypes.Transcode, ThumbnailsNewlyReady: true } &&
+        if (run.ThumbnailsNewlyReady && TranscodeRunTypes.IsInitialTranscode(run.Type) &&
             options.CurrentValue.QueueDetectionOnThumbnails)
         {
             await updateHandler.QueueDetectionOnThumbnailsAsync(run.ClipId);
@@ -198,6 +280,28 @@ public class TranscodeQueue(
         bool superseded = false;
         TranscodeStatements.FinishedRunRow? run = await statements.InTransactionAsync(async () =>
         {
+            // For streaming transcodes that finish before CompleteUpload, enforce the captured plan length cap here
+            // too so a clip over its tier's limit can never become ready.
+            TranscodeStatements.RunStateRow? existing = await statements.GetRunAsync(runId);
+            if (existing is { Type: TranscodeRunTypes.StreamTranscode, Status: "running" } && existing.LeaseId == leaseId)
+            {
+                TranscodeRunInput? streamInput =
+                    JsonSerializer.Deserialize<TranscodeRunInput>(existing.Input, TranscodeRunInput.JsonOptions);
+                if (streamInput?.MaxDurationSeconds is { } maxSeconds &&
+                    lengthSeconds > maxSeconds + TierLimits.LengthToleranceSeconds)
+                {
+                    await statements.FailRunAsync(runId, leaseId,
+                        $"Clip length {lengthSeconds:0.##}s exceeds plan limit of {maxSeconds}s",
+                        retryable: false, maxAttempts: 1, retryAfter: TimeSpan.Zero);
+                    superseded = true;
+                    return new TranscodeStatements.FinishedRunRow
+                    {
+                        Id = existing.Id, ClipId = existing.ClipId, Type = existing.Type, Status = "failed",
+                        VideoVersion = existing.VideoVersion
+                    };
+                }
+            }
+
             TranscodeStatements.FinishedRunRow? completed = await statements.CompleteRunAsync(runId, leaseId, outputJson);
             if (completed is not null && TranscodeRunTypes.MovesClip(completed.Type))
             {
@@ -256,7 +360,7 @@ public class TranscodeQueue(
         }
 
         await CleanUpAfterCompletionAsync(run, replacedVersion);
-        if (run.Type == TranscodeRunTypes.Transcode)
+        if (TranscodeRunTypes.IsInitialTranscode(run.Type))
         {
             await updateHandler.QueueEncodedFollowUpsAsync(run.ClipId);
         }
@@ -265,15 +369,21 @@ public class TranscodeQueue(
     }
 
     /// <summary>
-    /// Deletes what a finished job leaves behind: a transcode's source upload, and the version a transcode or trim
-    /// replaced. The clip already plays from its new version, so a failure here is logged rather than failing the
-    /// worker's report; the objects then stay until the clip is deleted.
+    /// Deletes what a finished job leaves behind: a transcode's source upload (plus any open multipart upload for a
+    /// streaming transcode that finished before completion), and the version a transcode or trim replaced. The clip
+    /// already plays from its new version, so a failure here is logged rather than failing the worker's report; the
+    /// objects then stay until the clip is deleted.
     /// </summary>
     private async Task CleanUpAfterCompletionAsync(TranscodeStatements.FinishedRunRow run, int? replacedVersion)
     {
         try
         {
-            if (run.Type == TranscodeRunTypes.Transcode)
+            if (run.Type == TranscodeRunTypes.StreamTranscode)
+            {
+                await storage.AbortSourceUploadAsync(run.ClipId);
+                await storage.DeleteSourceAsync(run.ClipId);
+            }
+            else if (run.Type == TranscodeRunTypes.Transcode)
             {
                 await storage.DeleteSourceAsync(run.ClipId);
             }
@@ -341,6 +451,10 @@ public class TranscodeQueue(
             {
                 await updateHandler.ApplyTranscodeFailedAsync(failed.ClipId);
             }
+            else if (failed is { Type: TranscodeRunTypes.StreamTranscode, Status: "failed" })
+            {
+                await FallbackStreamTranscodeAsync(failed.ClipId);
+            }
 
             return failed;
         });
@@ -377,7 +491,7 @@ public class TranscodeQueue(
         TranscodeStatements.ReleasedRunRow? run = await statements.InTransactionAsync(async () =>
         {
             TranscodeStatements.ReleasedRunRow? released = await statements.ReleaseRunAsync(runId, leaseId, maxReleases);
-            if (released is { Type: TranscodeRunTypes.Transcode })
+            if (released is not null && TranscodeRunTypes.IsInitialTranscode(released.Type))
             {
                 await updateHandler.ApplyTranscodeReleasedAsync(released.ClipId);
             }
@@ -411,5 +525,37 @@ public class TranscodeQueue(
         }
 
         return TranscodeReportOutcome.Applied;
+    }
+
+    /// <summary>
+    /// When a <c>stream_transcode</c> fails or times out after <c>CompleteUpload</c> has already stored the full
+    /// source (<c>uploaded</c> or <c>processing</c>), moves the clip back to <c>uploaded</c> and queues a normal
+    /// <c>transcode</c> so it recovers automatically. While the clip is still <c>awaiting_upload</c>, nothing changes
+    /// and <c>CompleteUpload</c> will queue the normal <c>transcode</c> when the upload finishes.
+    /// </summary>
+    private async Task FallbackStreamTranscodeAsync(Guid clipId)
+    {
+        TranscodeStatements.ClipVersionRow? clip = await statements.GetClipVersionAsync(clipId);
+        if (clip is null || clip.VideoStatus is not (ClipVideoStatus.Uploaded or ClipVideoStatus.Processing))
+        {
+            return;
+        }
+
+        if (clip.VideoStatus == ClipVideoStatus.Processing)
+        {
+            await updateHandler.ApplyTranscodeReleasedAsync(clipId);
+        }
+
+        Guid? fallbackId = await statements.EnqueueAsync(
+            clipId,
+            TranscodeRunTypes.Transcode,
+            new TranscodeRunInput(SourceKey: R2ObjectKeys.Upload(clipId)).ToJson(),
+            videoVersion: 1,
+            priority: TranscodeRunTypes.DefaultPriority(TranscodeRunTypes.Transcode));
+        if (fallbackId is { } id)
+        {
+            logger.LogInformation("Queued fallback transcode job {RunId} for clip {ClipId} after streaming transcode ended",
+                id, clipId);
+        }
     }
 }

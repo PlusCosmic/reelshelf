@@ -174,6 +174,8 @@ export * from "./SetShelfOrderRequest";
 export * from "./SetUsernameRequest";
 export * from "./SharedClipResponse";
 export * from "./StartCheckoutRequest";
+export * from "./StartStreamingUploadRequest";
+export * from "./StartedStreamingUpload";
 export * from "./TopTag";
 export * from "./TwitchClipSummary";
 export * from "./TwitchClipsResponse";

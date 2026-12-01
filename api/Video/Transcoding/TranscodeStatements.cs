@@ -12,15 +12,16 @@ namespace Reelshelf.Video.Transcoding;
 public class TranscodeStatements(NpgsqlConnection connection)
 {
     /// <summary>
-    /// Queues a job. Returns its id, or null when it is a <see cref="TranscodeRunTypes.Transcode"/> and the clip
-    /// already has one pending or running.
+    /// Queues a job. Returns its id, or null when the clip already has an active job under a partial unique index
+    /// (<see cref="TranscodeRunTypes.Transcode"/>, <see cref="TranscodeRunTypes.StreamTranscode"/> or
+    /// <see cref="TranscodeRunTypes.Audio"/>).
     /// </summary>
     public async Task<Guid?> EnqueueAsync(Guid clipId, string type, string inputJson, int videoVersion, int priority)
     {
         const string sql = """
             INSERT INTO transcode_run (clip_id, type, input, video_version, priority)
             VALUES (@ClipId, @Type, @Input::jsonb, @VideoVersion, @Priority)
-            ON CONFLICT (clip_id) WHERE type = 'transcode' AND status IN ('pending', 'running') DO NOTHING
+            ON CONFLICT DO NOTHING
             RETURNING id
             """;
         return await connection.QuerySingleOrDefaultAsync<Guid?>(sql, new
@@ -63,8 +64,9 @@ public class TranscodeStatements(NpgsqlConnection connection)
 
     /// <summary>
     /// Fails the jobs that have used up their attempts: running ones whose worker went quiet past
-    /// <paramref name="staleAfter"/> on their last attempt, and pending ones left over when the cap was lowered.
-    /// SKIP LOCKED leaves rows another claim is already failing (or a worker is reporting on) to that one.
+    /// <paramref name="staleAfter"/> on their last attempt (or on the single attempt a <c>stream_transcode</c> gets),
+    /// and pending ones left over when the cap was lowered. SKIP LOCKED leaves rows another claim is already failing
+    /// (or a worker is reporting on) to that one.
     /// </summary>
     public async Task<List<FinishedRunRow>> FailExhaustedRunsAsync(int maxAttempts, TimeSpan staleAfter)
     {
@@ -75,7 +77,7 @@ public class TranscodeStatements(NpgsqlConnection connection)
                 error = 'Gave up after ' || attempts || ' attempts' || COALESCE(': ' || error, '')
             WHERE id IN (
                 SELECT id FROM transcode_run
-                WHERE attempts >= @MaxAttempts
+                WHERE (attempts >= @MaxAttempts OR (type = 'stream_transcode' AND attempts >= 1))
                   AND (status = 'pending' OR (status = 'running' AND heartbeat_at < now() - @StaleAfter))
                 FOR UPDATE SKIP LOCKED)
             RETURNING id, clip_id, type, status, video_version
@@ -91,10 +93,11 @@ public class TranscodeStatements(NpgsqlConnection connection)
     /// a trim reads from. SKIP LOCKED keeps two
     /// workers (or API instances) from claiming the same job; a row another claim changed meanwhile is re-checked
     /// against the conditions and skipped. With <paramref name="jobTypes"/>, only jobs of those types are claimed
-    /// (<see cref="TranscodingOptions.WorkerJobTypes"/>); the rest wait for a worker that may take them.
+    /// (<see cref="TranscodingOptions.WorkerJobTypes"/>); <c>stream_transcode</c> is only claimed when
+    /// <paramref name="allowStreaming"/> is true.
     /// </summary>
     public async Task<ClaimedRunRow?> ClaimNextRunAsync(int maxAttempts, TimeSpan staleAfter,
-        IReadOnlyCollection<string>? jobTypes = null)
+        IReadOnlyCollection<string>? jobTypes = null, bool allowStreaming = false)
     {
         const string sql = """
             UPDATE transcode_run run
@@ -108,8 +111,10 @@ public class TranscodeStatements(NpgsqlConnection connection)
             WHERE clip.id = run.clip_id AND run.id = (
                 SELECT id FROM transcode_run
                 WHERE attempts < @MaxAttempts
+                  AND (type <> 'stream_transcode' OR attempts < 1)
                   AND ((status = 'pending' AND available_at <= now())
                     OR (status = 'running' AND heartbeat_at < now() - @StaleAfter))
+                  AND (@AllowStreaming OR type <> 'stream_transcode')
                   AND (cardinality(@JobTypes) = 0 OR type = ANY(@JobTypes))
                 ORDER BY priority, created_at
                 LIMIT 1
@@ -119,20 +124,29 @@ public class TranscodeStatements(NpgsqlConnection connection)
                       clip.video_version AS current_video_version
             """;
         return await connection.QuerySingleOrDefaultAsync<ClaimedRunRow>(sql,
-            new { MaxAttempts = maxAttempts, StaleAfter = staleAfter, JobTypes = jobTypes?.ToArray() ?? [] });
+            new
+            {
+                MaxAttempts = maxAttempts,
+                StaleAfter = staleAfter,
+                JobTypes = jobTypes?.ToArray() ?? [],
+                AllowStreaming = allowStreaming
+            });
     }
 
     /// <summary>
     /// Records a progress report and counts it as a heartbeat. The percentage never goes back within an attempt,
     /// so a delayed report cannot undo a later one. Null when the job is not running under this lease.
     /// </summary>
-    public async Task<ProgressRunRow?> ReportProgressAsync(Guid runId, Guid leaseId, int percent, bool thumbnailsReady)
+    public async Task<ProgressRunRow?> ReportProgressAsync(Guid runId, Guid leaseId, int percent, bool thumbnailsReady,
+        bool coverReady = false)
     {
         // The locked subquery reads the row as it was, to tell whether this report is the first with thumbnails.
         const string sql = """
             UPDATE transcode_run run
             SET progress = GREATEST(COALESCE(run.progress, 0), @Percent),
                 heartbeat_at = now(),
+                cover_ready_at = CASE WHEN @CoverReady OR @ThumbnailsReady THEN COALESCE(run.cover_ready_at, now())
+                                      ELSE run.cover_ready_at END,
                 thumbnails_ready_at = CASE WHEN @ThumbnailsReady THEN COALESCE(run.thumbnails_ready_at, now())
                                            ELSE run.thumbnails_ready_at END
             FROM (SELECT id, thumbnails_ready_at FROM transcode_run WHERE id = @RunId FOR UPDATE) old_run
@@ -142,7 +156,7 @@ public class TranscodeStatements(NpgsqlConnection connection)
             """;
         return await connection.QuerySingleOrDefaultAsync<ProgressRunRow>(sql, new
         {
-            RunId = runId, LeaseId = leaseId, Percent = percent, ThumbnailsReady = thumbnailsReady
+            RunId = runId, LeaseId = leaseId, Percent = percent, ThumbnailsReady = thumbnailsReady, CoverReady = coverReady
         });
     }
 
@@ -185,12 +199,12 @@ public class TranscodeStatements(NpgsqlConnection connection)
     {
         const string sql = """
             UPDATE transcode_run
-            SET status = CASE WHEN @Retryable AND attempts < @MaxAttempts THEN 'pending' ELSE 'failed' END,
-                available_at = CASE WHEN @Retryable AND attempts < @MaxAttempts THEN now() + @RetryAfter
+            SET status = CASE WHEN @Retryable AND type <> 'stream_transcode' AND attempts < @MaxAttempts THEN 'pending' ELSE 'failed' END,
+                available_at = CASE WHEN @Retryable AND type <> 'stream_transcode' AND attempts < @MaxAttempts THEN now() + @RetryAfter
                                     ELSE available_at END,
-                finished_at = CASE WHEN @Retryable AND attempts < @MaxAttempts THEN NULL ELSE now() END,
-                heartbeat_at = CASE WHEN @Retryable AND attempts < @MaxAttempts THEN NULL ELSE heartbeat_at END,
-                progress = CASE WHEN @Retryable AND attempts < @MaxAttempts THEN NULL ELSE progress END,
+                finished_at = CASE WHEN @Retryable AND type <> 'stream_transcode' AND attempts < @MaxAttempts THEN NULL ELSE now() END,
+                heartbeat_at = CASE WHEN @Retryable AND type <> 'stream_transcode' AND attempts < @MaxAttempts THEN NULL ELSE heartbeat_at END,
+                progress = CASE WHEN @Retryable AND type <> 'stream_transcode' AND attempts < @MaxAttempts THEN NULL ELSE progress END,
                 error = @Error
             WHERE id = @RunId AND lease_id = @LeaseId AND status = 'running'
             RETURNING id, clip_id, type, status, video_version
@@ -233,21 +247,65 @@ public class TranscodeStatements(NpgsqlConnection connection)
             new { RunId = runId, LeaseId = leaseId, MaxReleases = maxReleases });
     }
 
-    /// <summary>The clip's host and current version, or null when there is no such clip.</summary>
+    /// <summary>The clip's host, current version and video state, or null when there is no such clip.</summary>
     public async Task<ClipVersionRow?> GetClipVersionAsync(Guid clipId)
     {
-        const string sql = "SELECT video_host, video_version FROM clip WHERE id = @ClipId";
+        const string sql = "SELECT video_host, video_version, video_state FROM clip WHERE id = @ClipId";
         return await connection.QuerySingleOrDefaultAsync<ClipVersionRow>(sql, new { ClipId = clipId });
     }
 
     public async Task<RunStateRow?> GetRunAsync(Guid runId)
     {
         const string sql = """
-            SELECT id, clip_id, type, status, lease_id, video_version,
+            SELECT id, clip_id, type, status, lease_id, video_version, input::text AS input,
                    (output ->> 'released_lease_id')::uuid AS released_lease_id
             FROM transcode_run WHERE id = @RunId
             """;
         return await connection.QuerySingleOrDefaultAsync<RunStateRow>(sql, new { RunId = runId });
+    }
+
+    /// <summary>
+    /// Cancels an unclaimed <c>stream_transcode</c> for <paramref name="clipId"/> once the upload has completed, so a
+    /// worker doesn't claim the streaming job instead of the normal <c>transcode</c>.
+    /// </summary>
+    public async Task CancelPendingStreamTranscodeAsync(Guid clipId)
+    {
+        const string sql = """
+            UPDATE transcode_run
+            SET status = 'failed', finished_at = now(), error = 'Upload finished before streaming transcode started'
+            WHERE clip_id = @ClipId AND type = 'stream_transcode' AND status = 'pending'
+            """;
+        await connection.ExecuteAsync(sql, new { ClipId = clipId });
+    }
+
+    /// <summary>
+    /// Cancels any pending or running <c>stream_transcode</c> for <paramref name="clipId"/>, clearing its lease so a
+    /// running worker sees 409 on its next report and stops.
+    /// </summary>
+    public async Task CancelActiveStreamTranscodeAsync(Guid clipId, string reason)
+    {
+        const string sql = """
+            UPDATE transcode_run
+            SET status = 'failed', finished_at = now(), lease_id = NULL, error = @Reason
+            WHERE clip_id = @ClipId AND type = 'stream_transcode' AND status IN ('pending', 'running')
+            """;
+        await connection.ExecuteAsync(sql, new { ClipId = clipId, Reason = reason });
+    }
+
+    /// <summary>
+    /// The running <c>stream_transcode</c> for <paramref name="clipId"/>, locked for update inside a transaction, or
+    /// null when none is running.
+    /// </summary>
+    public async Task<RunningStreamRow?> GetRunningStreamTranscodeAsync(Guid clipId)
+    {
+        const string sql = """
+            SELECT id, progress
+            FROM transcode_run
+            WHERE clip_id = @ClipId AND type = 'stream_transcode' AND status = 'running'
+            LIMIT 1
+            FOR UPDATE
+            """;
+        return await connection.QuerySingleOrDefaultAsync<RunningStreamRow>(sql, new { ClipId = clipId });
     }
 
     /// <summary>
@@ -318,15 +376,24 @@ public class TranscodeStatements(NpgsqlConnection connection)
         public string Status { get; set; } = "";
         public Guid? LeaseId { get; set; }
         public int VideoVersion { get; set; } = 1;
+        public string Input { get; set; } = "{}";
 
         /// <summary>The lease the job was last handed back under by a shutting-down worker.</summary>
         public Guid? ReleasedLeaseId { get; set; }
+    }
+
+    public sealed class RunningStreamRow
+    {
+        public Guid Id { get; set; }
+        public int? Progress { get; set; }
     }
 
     public sealed class ClipVersionRow
     {
         public string VideoHost { get; set; } = "";
         public int VideoVersion { get; set; } = 1;
+        public string VideoState { get; set; } = ClipVideoStatus.AwaitingUpload.ToDatabase();
+        public ClipVideoStatus VideoStatus => ClipVideoStatuses.FromDatabase(VideoState);
     }
 
     public sealed class ReleasedRunRow

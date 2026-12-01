@@ -375,6 +375,44 @@ public class R2MultipartUploadTests
         }
     }
 
+    [PostgresFact]
+    public async Task StartStreaming_AndComplete_ReconcilePendingAndRunningStreamingJobs()
+    {
+        await using TestUploads test = await TestUploads.CreateAsync();
+        long partSize = MultipartUploadParts.MinPartSize;
+        long largeSize = partSize * 4;
+        ClipsStatements.ClipRow clip = await test.AddClipAsync(fileSize: largeSize);
+        string uploadId = test.R2.Open(R2ObjectKeys.Upload(clip.Id));
+        test.R2.PutPart(uploadId, 1, partSize);
+        test.R2.PutPart(uploadId, 4, partSize);
+
+        StartedStreamingUpload started = await test.Host.StartStreamingAsync(
+            clip, uploadId, TierLimits.For(AccountTier.Free), CancellationToken.None);
+        Assert.True(started.Started);
+
+        // Claim the streaming job so it is running when CompleteUpload arrives.
+        ClaimedTranscodeRun claimed = Assert.IsType<ClaimedTranscodeRun>(
+            await test.Queue.ClaimAsync(supportsStreaming: true));
+        Assert.Equal(TranscodeRunTypes.StreamTranscode, claimed.Type);
+        await test.Queue.ReportProgressAsync(claimed.RunId, claimed.LeaseId, 55, thumbnailsReady: false, coverReady: true);
+
+        // Finish uploading middle parts and call CompleteUpload.
+        test.R2.PutPart(uploadId, 2, partSize);
+        test.R2.PutPart(uploadId, 3, partSize);
+        List<CompletedUploadPart> parts = Enumerable.Range(1, 4)
+            .Select(n => new CompletedUploadPart(n, $"\"etag-{n}\""))
+            .ToList();
+
+        CompletedUpload completed = await test.Host.CompleteUploadAsync(
+            clip, uploadId, parts, TierLimits.For(AccountTier.Free), CancellationToken.None);
+
+        // Running streaming job continues without queuing a duplicate normal transcode, preserving its 55% progress.
+        Assert.Equal(ClipVideoStatus.Processing, completed.Status);
+        List<(string Type, string Status, string? SourceKey)> runs = await test.RunsAsync(clip.Id);
+        Assert.Single(runs);
+        Assert.Equal((TranscodeRunTypes.StreamTranscode, "running"), (runs[0].Type, runs[0].Status));
+    }
+
     private sealed class TestUploads : IAsyncDisposable
     {
         private readonly NpgsqlConnection _connection;
@@ -390,17 +428,20 @@ public class R2MultipartUploadTests
 
             // One closed connection shared by the statements, as the request scope shares one in the API.
             NpgsqlConnection scoped = dataSource.CreateConnection();
+            ClipsStatements clipsStatements = new(scoped);
             TranscodeStatements transcodeStatements = new(scoped);
-            // Enqueueing touches only the statements.
-            TranscodeQueue queue = new(transcodeStatements, null!, null!,
+            ClipVideoUpdateHandler updateHandler = new(clipsStatements, null!, null!,
+                NullLogger<ClipVideoUpdateHandler>.Instance);
+            Queue = new TranscodeQueue(transcodeStatements, updateHandler, _storage,
                 new FixedOptions<TranscodingOptions>(new TranscodingOptions()), NullLogger<TranscodeQueue>.Instance);
-            Host = new R2VideoHost(_storage, new ClipsStatements(scoped), transcodeStatements, queue, Probe,
+            Host = new R2VideoHost(_storage, clipsStatements, transcodeStatements, Queue, Probe,
                 TimeProvider.System, NullLogger<R2VideoHost>.Instance);
         }
 
         public NpgsqlDataSource DataSource { get; }
         public FakeR2Client R2 { get; } = new();
         public FakeProbe Probe { get; } = new();
+        public TranscodeQueue Queue { get; }
         public R2VideoHost Host { get; }
 
         public static async Task<TestUploads> CreateAsync()
@@ -429,7 +470,7 @@ public class R2MultipartUploadTests
         }
 
         public async Task<ClipsStatements.ClipRow> AddClipAsync(string videoState = "awaiting_upload",
-            string videoHost = VideoHostNames.R2)
+            string videoHost = VideoHostNames.R2, long? fileSize = null)
         {
             Guid clipId = Guid.NewGuid();
             await _connection.ExecuteAsync("""
@@ -438,7 +479,7 @@ public class R2MultipartUploadTests
                 """, new
             {
                 ClipId = clipId, OwnerId = Guid.NewGuid(), GameCategoryId = Guid.NewGuid(), VideoState = videoState,
-                VideoHost = videoHost, FileSize
+                VideoHost = videoHost, FileSize = fileSize ?? FileSize
             });
             return await ClipAsync(clipId);
         }

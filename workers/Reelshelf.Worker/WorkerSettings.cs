@@ -37,6 +37,21 @@ public sealed class WorkerSettings
     /// </summary>
     public TimeSpan? ExitWhenIdleAfter { get; set; }
 
+    /// <summary>
+    /// Whether this worker claims <c>stream_transcode</c> jobs (encoding in-progress uploads via S3 <c>GetPart</c>).
+    /// When null (the default), enabled on always-on workers (<see cref="ExitWhenIdleAfter"/> unset) and disabled on
+    /// one-shot overflow workers so paid overflow VMs never sit waiting on user uploads.
+    /// </summary>
+    public bool? EnableStreaming { get; set; }
+
+    /// <summary>How long a streaming transcode waits for one missing S3 part to arrive before giving up so normal transcode takes over.</summary>
+    public TimeSpan StreamingPartWaitTimeout { get; set; } = TimeSpan.FromSeconds(60);
+
+    /// <summary>Initial pause before retrying a missing S3 part during streaming transcode (backs off up to 2 s).</summary>
+    public TimeSpan StreamingPartPollInterval { get; set; } = TimeSpan.FromMilliseconds(500);
+
+    public bool EffectiveEnableStreaming => EnableStreaming ?? ExitWhenIdleAfter is null;
+
     /// <summary>SVT-AV1 preset, 0 (slowest, best) to 13 (fastest).</summary>
     public int Preset { get; set; } = 8;
 
@@ -115,6 +130,11 @@ public sealed class WorkerSettings
         if (ExitWhenIdleAfter <= TimeSpan.Zero)
         {
             return "Worker:ExitWhenIdleAfter must be positive when set";
+        }
+
+        if (StreamingPartWaitTimeout <= TimeSpan.Zero || StreamingPartPollInterval <= TimeSpan.Zero)
+        {
+            return "Worker:StreamingPartWaitTimeout and StreamingPartPollInterval must be positive";
         }
 
         if (Niceness is < 0 or > 19)

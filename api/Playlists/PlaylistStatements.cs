@@ -78,10 +78,10 @@ public class PlaylistStatements(NpgsqlConnection connection)
     public async Task<PlaylistListExtras> GetListExtras(Guid[] playlistIds)
     {
         string previewSql = $@"
-            SELECT playlist_id, clip_id, video_id, video_host, video_version, video_codecs, video_height, video_state, thumbnails_ready
+            SELECT playlist_id, clip_id, video_id, video_host, video_version, video_codecs, video_height, video_state, thumbnails_ready, cover_ready
             FROM (
                 SELECT pc.playlist_id, c.id AS clip_id, c.video_id, c.video_host, c.video_version, c.video_codecs, c.video_height,
-                       c.video_state, {ClipVideoColumns.ThumbnailsReadySql("c")},
+                       c.video_state, {ClipVideoColumns.ThumbnailsReadySql("c")}, {ClipVideoColumns.CoverReadySql("c")},
                        ROW_NUMBER() OVER (PARTITION BY pc.playlist_id ORDER BY pc.position, pc.added_at) AS n
                 FROM playlist_clips pc
                 INNER JOIN clip c ON c.id = pc.clip_id
@@ -125,6 +125,7 @@ public class PlaylistStatements(NpgsqlConnection connection)
         public string VideoState { get; set; } = ClipVideoStatus.AwaitingUpload.ToDatabase();
         public ClipVideoStatus VideoStatus => ClipVideoStatuses.FromDatabase(VideoState);
         public bool ThumbnailsReady { get; set; }
+        public bool CoverReady { get; set; }
     }
 
     public class GameCountRow
