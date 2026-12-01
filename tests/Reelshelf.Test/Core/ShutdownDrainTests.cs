@@ -10,8 +10,14 @@ namespace Reelshelf.Test.Core;
 public class ShutdownDrainTests
 {
     [Fact]
-    public async Task Stopping_ReportsUnhealthy_AndWaitsTheDrainDelay()
+    public async Task Stopping_ReportsUnhealthyAndWaitsTheDrainDelay_WhileZeroDelayStopsAtOnce()
     {
+        ShutdownDrainState noDelayState = new();
+        ShutdownDrainService noDelayService = new(noDelayState, Options.Create(new ShutdownDrainOptions()),
+            NullLogger<ShutdownDrainService>.Instance);
+        Assert.True(noDelayService.StoppingAsync(CancellationToken.None).IsCompletedSuccessfully);
+        Assert.False(noDelayState.IsDraining);
+
         ShutdownDrainState state = new();
         ShutdownDrainHealthCheck check = new(state);
         ShutdownDrainService service = new(state,
@@ -28,23 +34,12 @@ public class ShutdownDrainTests
     }
 
     [Fact]
-    public void NoDrainDelay_StopsAtOnce_AndStaysHealthy()
-    {
-        ShutdownDrainState state = new();
-        ShutdownDrainService service = new(state, Options.Create(new ShutdownDrainOptions()),
-            NullLogger<ShutdownDrainService>.Instance);
-
-        Assert.True(service.StoppingAsync(CancellationToken.None).IsCompletedSuccessfully);
-        Assert.False(state.IsDraining);
-    }
-
-    [Fact]
     public async Task ShutdownTimeout_CutsTheDrainShort()
     {
         ShutdownDrainService service = new(new ShutdownDrainState(),
             Options.Create(new ShutdownDrainOptions { DrainDelay = TimeSpan.FromMinutes(5) }),
             NullLogger<ShutdownDrainService>.Instance);
-        using CancellationTokenSource timeout = new(TimeSpan.FromMilliseconds(100));
+        using CancellationTokenSource timeout = new(TimeSpan.FromMilliseconds(50));
 
         await service.StoppingAsync(timeout.Token).WaitAsync(TimeSpan.FromSeconds(5));
     }

@@ -75,23 +75,35 @@ public class StorageCheckRunnerTests
     }
 
     [Fact]
-    public async Task CleanupThatCantDelete_SaysWhatIsLeft_AndExitsNonZero()
+    public async Task Cleanup_RetriesTransientDeleteFailures_AndExitsIncompleteWhenPermanent()
     {
-        StuckBucketClient media = new();
-        StringWriter output = new();
+        // A transient delete failure recovers on retry and still verifies cleanup.
+        FlakyDeleteClient transient = new(failuresBeforeSuccess: 1);
+        StringWriter recoveredOutput = new();
+        using (StorageCheckRunner recovered = new(Settings(evidence: false),
+                   Services(transient, null, new RefusingHandler()), recoveredOutput))
+        {
+            int recoveredExit = await recovered.RunAsync(CancellationToken.None);
+            Assert.Equal(StorageCheckRunner.ExitFailed, recoveredExit);
+            Assert.Contains("Cleanup: verified", recoveredOutput.ToString());
+            Assert.Empty(transient.Objects);
+        }
 
-        using StorageCheckRunner runner = new(Settings(evidence: false),
-            Services(media, null, new RefusingHandler()), output);
-        int exit = await runner.RunAsync(CancellationToken.None);
+        // Permanent delete failures exhaust retries, list what is left, and exit with ExitCleanupIncomplete.
+        FlakyDeleteClient permanent = new(failuresBeforeSuccess: int.MaxValue);
+        StringWriter failedOutput = new();
+        using StorageCheckRunner failed = new(Settings(evidence: false),
+            Services(permanent, null, new RefusingHandler()), failedOutput);
+        int failedExit = await failed.RunAsync(CancellationToken.None);
 
-        Assert.Equal(StorageCheckRunner.ExitCleanupIncomplete, exit);
-        string text = output.ToString();
+        Assert.Equal(StorageCheckRunner.ExitCleanupIncomplete, failedExit);
+        string text = failedOutput.ToString();
         Assert.Contains("CLEANUP INCOMPLETE", text);
-        Assert.Contains($"left: media: uploads/{runner.Run.ServerClipId}", text);
+        Assert.Contains($"left: media: uploads/{failed.Run.ServerClipId}", text);
     }
 
     [Fact]
-    public void TheReport_NeverPrintsTheKeyOrASignature()
+    public async Task ReportRedactsSecrets_AndCleanupEnforcesKeyOwnership()
     {
         StringWriter output = new();
         CheckReport report = new(output, ["very-secret-key", "AKIAEXAMPLE"]);
@@ -103,13 +115,8 @@ public class StorageCheckRunnerTests
         Assert.DoesNotContain("very-secret-key", text);
         Assert.DoesNotContain("AKIAEXAMPLE", text);
         Assert.DoesNotContain("abcdef0123", text);
-    }
 
-    [Fact]
-    public void TheRunsKeys_AreItsOwn()
-    {
         RunNamespace run = new();
-
         Assert.True(run.OwnsMediaKey($"uploads/{run.ClipId}"));
         Assert.True(run.OwnsMediaKey($"clips/{run.ServerClipId}/v1/av1.mp4"));
         Assert.True(run.OwnsMediaKey($"quarantine/{run.EvidenceId}/uploads/{run.ServerClipId}"));
@@ -117,6 +124,16 @@ public class StorageCheckRunnerTests
         Assert.All(RealMediaKeys, key => Assert.False(run.OwnsMediaKey(key)));
         Assert.False(run.OwnsMediaKey($"uploads/{run.ClipId}x"));
         Assert.False(run.OwnsEvidenceKey(RealEvidenceKey));
+
+        // RunCleanup refuses to delete a key under its target prefix that the run does not own.
+        FakeR2Client client = Seeded(new FakeR2Client(), [RealMediaKeys[1]]);
+        using Reelshelf.Video.R2.R2Storage storage = client.Storage();
+        RunBucket bucket = new("media", storage, client, FakeR2Client.Options.Bucket, [], ["clips/"], run.OwnsMediaKey);
+        CleanupOutcome outcome = await new RunCleanup([bucket]).RunAsync(_ => Task.CompletedTask);
+
+        Assert.False(outcome.Verified);
+        Assert.Contains(outcome.Errors, error => error.Contains("refusing to delete", StringComparison.Ordinal));
+        Assert.True(client.Objects.ContainsKey(RealMediaKeys[1]));
     }
 
     private static FakeR2Client Seeded(FakeR2Client client, IEnumerable<string> keys)
@@ -174,11 +191,25 @@ public class StorageCheckRunnerTests
             throw new AmazonS3Exception("Access Denied") { StatusCode = HttpStatusCode.Forbidden, ErrorCode = "AccessDenied" };
     }
 
-    /// <summary>A bucket that takes writes but refuses every delete.</summary>
-    private sealed class StuckBucketClient : FakeR2Client
+    /// <summary>A bucket that takes writes but refuses the first <paramref name="failuresBeforeSuccess"/> deletes.</summary>
+    private sealed class FlakyDeleteClient(int failuresBeforeSuccess) : FakeR2Client
     {
+        private int _remainingFailures = failuresBeforeSuccess;
+
         public override Task<DeleteObjectResponse> DeleteObjectAsync(string bucketName, string key,
-            CancellationToken cancellationToken = default) =>
-            throw new AmazonS3Exception("Access Denied") { StatusCode = HttpStatusCode.Forbidden, ErrorCode = "AccessDenied" };
+            CancellationToken cancellationToken = default)
+        {
+            if (_remainingFailures > 0)
+            {
+                if (_remainingFailures < int.MaxValue)
+                {
+                    _remainingFailures--;
+                }
+
+                throw new AmazonS3Exception("Access Denied") { StatusCode = HttpStatusCode.Forbidden, ErrorCode = "AccessDenied" };
+            }
+
+            return base.DeleteObjectAsync(bucketName, key, cancellationToken);
+        }
     }
 }

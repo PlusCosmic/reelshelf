@@ -15,22 +15,30 @@ namespace Reelshelf.Test.Moderation;
 public class ContentReportStatementsTests
 {
     [PostgresFact]
-    public async Task AnUrgentReport_HidesTheShare_UntilItIsDismissed()
+    public async Task AnUrgentReport_HidesTheShareAndHoldsClipAndOwner_UntilItIsDismissed()
     {
         await using TestDatabase test = await TestDatabase.CreateAsync();
         Guid admin = await test.AddUserAsync("admin", "admin@example.com");
-        (Guid clip, string token) = await test.AddSharedClipAsync(await test.AddUserAsync("owner", null));
+        Guid owner = await test.AddUserAsync("owner", null);
+        (Guid clip, string token) = await test.AddSharedClipAsync(owner);
+        (Guid otherClip, _) = await test.AddSharedClipAsync(owner);
 
         await test.ReportAsync(clip, token, ContentReportReasons.Sexual);
         Assert.NotNull(await test.Statements.FindShare(token));
+        Assert.False(await test.Statements.IsHeldForReview(clipId: clip));
 
         Guid urgent = await test.ReportAsync(clip, token, ContentReportReasons.ChildSafety);
         Assert.Null(await test.Statements.FindShare(token));
+        Assert.True(await test.Statements.IsHeldForReview(clipId: clip));
+        Assert.False(await test.Statements.IsHeldForReview(clipId: otherClip));
+        Assert.True(await test.Statements.IsHeldForReview(ownerId: owner));
+        Assert.False(await test.Statements.IsHeldForReview(ownerId: admin));
         ContentReportRow hidden = (await test.Statements.Get(urgent))!;
         Assert.Equal((null, true), (hidden.ActiveShareToken, hidden.ShareHidden));
 
         Assert.Equal(ResolveOutcome.Resolved, await test.Statements.Dismiss(urgent, admin, "a game's cutscene"));
         Assert.NotNull(await test.Statements.FindShare(token));
+        Assert.False(await test.Statements.IsHeldForReview(ownerId: owner));
         ContentReportRow shown = (await test.Statements.Get(urgent))!;
         Assert.Equal((token, false), (shown.ActiveShareToken, shown.ShareHidden));
         Assert.Equal(ResolveOutcome.AlreadyResolved, await test.Statements.Dismiss(urgent, admin, null));
@@ -77,6 +85,12 @@ public class ContentReportStatementsTests
         Guid copyright = await test.ReportAsync(clip, token, ContentReportReasons.Copyright);
         Guid other = await test.ReportAsync(clip, token, ContentReportReasons.Other);
         Guid urgent = await test.ReportAsync(clip, token, ContentReportReasons.ChildSafety);
+
+        // Non-urgent reports can't remove a clip, and urgent reports can't be taken down instead of removed.
+        Assert.Equal(RemoveOutcome.NotUrgent,
+            (await test.Statements.Remove(copyright, admin, "x", TimeSpan.FromDays(1))).Outcome);
+        Assert.Equal(ResolveOutcome.NeedsRemoval, (await test.Statements.TakeDown(urgent, admin, "x")).Outcome);
+        Assert.Equal(ContentReportStatuses.Open, (await test.Statements.Get(urgent))!.Status);
 
         TakeDownResult result = await test.Statements.TakeDown(copyright, admin, "copyright");
 
@@ -163,6 +177,15 @@ public class ContentReportStatementsTests
         Assert.Null(await test.Statements.FindShare(otherToken));
         Assert.Equal(1, await test.Connection.QuerySingleAsync<int>(
             "SELECT count(*)::int FROM clip WHERE id = @otherClip", new { otherClip }));
+
+        // Removing an admin's clip keeps evidence without suspending the admin.
+        Guid otherAdmin = await test.AddUserAsync("other-admin", null, "Admin");
+        (Guid adminClip, string adminToken) = await test.AddSharedClipAsync(otherAdmin);
+        Guid adminReport = await test.ReportAsync(adminClip, adminToken, ContentReportReasons.Terrorism);
+        RemoveResult adminRemoved = await test.Statements.Remove(adminReport, admin, "x", TimeSpan.FromDays(1));
+        Assert.Equal((RemoveOutcome.Removed, false), (adminRemoved.Outcome, adminRemoved.OwnerSuspended));
+        Assert.Null(await test.Connection.QuerySingleAsync<DateTime?>(
+            "SELECT suspended_at FROM app_user WHERE id = @otherAdmin", new { otherAdmin }));
     }
 
     [PostgresFact]
@@ -218,6 +241,7 @@ public class ContentReportStatementsTests
         ClipEvidenceStatements evidence = new(test.Connection);
         TimeSpan stale = TimeSpan.FromMinutes(30);
         await test.Connection.ExecuteAsync("UPDATE clip_evidence SET delete_after = now() - interval '1 day'");
+        Assert.Empty(await evidence.GetExpired(10));
 
         ClipEvidence claimed = (await evidence.Claim(stale))!;
         Assert.True(await evidence.SaveCdnPurge(claimed.ClaimToken, CdnPurgeResults.Purged));
@@ -246,23 +270,17 @@ public class ContentReportStatementsTests
         Assert.True(await evidence.MarkPreserved(retried.ClaimToken));
         Assert.Equal((ClipEvidenceStatuses.Preserved, (string?)null),
             ((await test.Statements.Get(report))!.EvidenceStatus, (await test.Statements.Get(report))!.EvidenceError));
-        Assert.Equal([id], await evidence.GetExpired(10));
-    }
 
-    [PostgresFact]
-    public async Task APendingRecordPastItsRetention_IsNeverExpired()
-    {
-        await using TestDatabase test = await TestDatabase.CreateAsync();
-        Guid admin = await test.AddUserAsync("admin", null, "Admin");
-        (Guid clip, string token) = await test.AddSharedClipAsync(await test.AddUserAsync("owner", null));
-        Guid report = await test.ReportAsync(clip, token, ContentReportReasons.ChildSafety);
-        await test.Statements.Remove(report, admin, "x", TimeSpan.FromDays(365));
+        // A pending record past its retention is never expired, even if media_deleted_at and cdn_purge are set.
+        (Guid pendingClip, string pendingToken) = await test.AddSharedClipAsync(await test.AddUserAsync("pending-owner", null));
+        Guid pendingReport = await test.ReportAsync(pendingClip, pendingToken, ContentReportReasons.ChildSafety);
+        Guid pendingId = (await test.Statements.Remove(pendingReport, admin, "x", TimeSpan.FromDays(365))).EvidenceId!.Value;
         await test.Connection.ExecuteAsync("""
             UPDATE clip_evidence SET delete_after = now() - interval '1 day', media_deleted_at = now(),
                 cdn_purge = 'purged'
-            """);
-
-        Assert.Empty(await new ClipEvidenceStatements(test.Connection).GetExpired(10));
+            WHERE id = @pendingId
+            """, new { pendingId });
+        Assert.Equal([id], await evidence.GetExpired(10));
     }
 
     [PostgresFact]
@@ -295,59 +313,6 @@ public class ContentReportStatementsTests
         Assert.False(await evidence.Fail(second.ClaimToken, "after it finished", TimeSpan.Zero));
         ContentReportRow row = (await test.Statements.Get(report))!;
         Assert.Equal((ClipEvidenceStatuses.Preserved, (string?)null), (row.EvidenceStatus, row.EvidenceError));
-    }
-
-    [PostgresFact]
-    public async Task AClipUnderAnOpenUrgentReport_IsHeld_AsIsItsOwner()
-    {
-        await using TestDatabase test = await TestDatabase.CreateAsync();
-        Guid admin = await test.AddUserAsync("admin", null, "Admin");
-        Guid owner = await test.AddUserAsync("owner", null);
-        (Guid clip, string token) = await test.AddSharedClipAsync(owner);
-        (Guid otherClip, _) = await test.AddSharedClipAsync(owner);
-
-        await test.ReportAsync(clip, token, ContentReportReasons.Copyright);
-        Assert.False(await test.Statements.IsHeldForReview(clipId: clip));
-
-        Guid urgent = await test.ReportAsync(clip, token, ContentReportReasons.Terrorism);
-        Assert.True(await test.Statements.IsHeldForReview(clipId: clip));
-        Assert.False(await test.Statements.IsHeldForReview(clipId: otherClip));
-        Assert.True(await test.Statements.IsHeldForReview(ownerId: owner));
-        Assert.False(await test.Statements.IsHeldForReview(ownerId: admin));
-
-        await test.Statements.Dismiss(urgent, admin, "gameplay");
-        Assert.False(await test.Statements.IsHeldForReview(ownerId: owner));
-    }
-
-    [PostgresFact]
-    public async Task OnlyUrgentReports_RemoveAClip_AndThoseCantBeTakenDown()
-    {
-        await using TestDatabase test = await TestDatabase.CreateAsync();
-        Guid admin = await test.AddUserAsync("admin", null, "Admin");
-        (Guid clip, string token) = await test.AddSharedClipAsync(await test.AddUserAsync("owner", null));
-        Guid violence = await test.ReportAsync(clip, token, ContentReportReasons.Violence);
-        Guid terrorism = await test.ReportAsync(clip, token, ContentReportReasons.Terrorism);
-
-        Assert.Equal(RemoveOutcome.NotUrgent,
-            (await test.Statements.Remove(violence, admin, "x", TimeSpan.FromDays(1))).Outcome);
-        Assert.Equal(ResolveOutcome.NeedsRemoval, (await test.Statements.TakeDown(terrorism, admin, "x")).Outcome);
-        Assert.Equal(ContentReportStatuses.Open, (await test.Statements.Get(terrorism))!.Status);
-    }
-
-    [PostgresFact]
-    public async Task RemovingAnAdminsClip_KeepsTheEvidence_ButDoesntSuspendThem()
-    {
-        await using TestDatabase test = await TestDatabase.CreateAsync();
-        Guid admin = await test.AddUserAsync("admin", null, "Admin");
-        Guid otherAdmin = await test.AddUserAsync("other", null, "Admin");
-        (Guid clip, string token) = await test.AddSharedClipAsync(otherAdmin);
-        Guid report = await test.ReportAsync(clip, token, ContentReportReasons.Terrorism);
-
-        RemoveResult result = await test.Statements.Remove(report, admin, "x", TimeSpan.FromDays(1));
-
-        Assert.Equal((RemoveOutcome.Removed, false), (result.Outcome, result.OwnerSuspended));
-        Assert.Null(await test.Connection.QuerySingleAsync<DateTime?>(
-            "SELECT suspended_at FROM app_user WHERE id = @otherAdmin", new { otherAdmin }));
     }
 
     [PostgresFact]

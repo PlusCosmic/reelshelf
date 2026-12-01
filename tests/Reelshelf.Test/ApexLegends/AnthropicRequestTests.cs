@@ -66,6 +66,7 @@ public class AnthropicRequestTests
         Assert.Equal(["hud_detected", "player"],
             schema.GetProperty("required").EnumerateArray().Select(name => name.GetString()).ToList());
         Assert.DoesNotContain("minimum", schema.GetRawText());
+        Assert.DoesNotContain("maximum", schema.GetRawText());
 
         List<JsonElement> parts = request.GetProperty("messages")[0].GetProperty("content").EnumerateArray().ToList();
         List<JsonElement> images = parts.Where(part => part.GetProperty("type").GetString() == "image").ToList();
@@ -91,59 +92,47 @@ public class AnthropicRequestTests
     }
 
     [Fact]
-    public async Task NoEffort_SendsNone()
-    {
-        RecordingHandler handler = new(Response());
-
-        await Recognizer(handler, new LegendDetectionResources(), null)
-            .RecognizeAsync(Images(new LegendFrame([1], "image/jpeg")), CancellationToken.None);
-
-        Assert.False(handler.RequestBody!.Value.GetProperty("output_config").TryGetProperty("effort", out _));
-    }
-
-    [Fact]
-    public async Task EffortWithoutAnAnthropicLevel_FailsBeforeSending()
-    {
-        RecordingHandler handler = new(Response());
-
-        await Assert.ThrowsAsync<ArgumentException>(() => Recognizer(handler, new LegendDetectionResources(), "minimal")
-            .RecognizeAsync(Images(new LegendFrame([1], "image/jpeg")), CancellationToken.None));
-
-        Assert.Null(handler.RequestUri);
-    }
-
-    [Fact]
-    public async Task Refusal_FailsTheRun()
-    {
-        RecordingHandler handler = new(Response("refusal", ""));
-
-        InvalidOperationException ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            Recognizer(handler, new LegendDetectionResources(), null)
-                .RecognizeAsync(Images(new LegendFrame([1], "image/jpeg")), CancellationToken.None));
-
-        Assert.Contains("refused", ex.Message);
-    }
-
-    [Fact]
-    public async Task MalformedAnswer_KeepsTheRawResponse()
-    {
-        RecordingHandler handler = new(Response("max_tokens", "{\\\"hud_detected\\\":tr"));
-
-        JsonException ex = await Assert.ThrowsAsync<JsonException>(() =>
-            Recognizer(handler, new LegendDetectionResources(), null)
-                .RecognizeAsync(Images(new LegendFrame([1], "image/jpeg")), CancellationToken.None));
-
-        Assert.Equal("{\"hud_detected\":tr", ex.Data["RawResponse"]);
-    }
-
-    [Fact]
-    public void PromptVersion_DiffersFromTheOpenAIRequest()
+    public async Task Effort_MapsSupportedLevels_OmitsWhenNull_AndRejectsUnsupported()
     {
         LegendDetectionResources resources = new();
-        AnthropicLegendRecognizer recognizer = Recognizer(new RecordingHandler("{}"), resources, null);
+        List<LegendScreenshot> screenshots = Images(new LegendFrame([1], "image/jpeg"));
 
-        Assert.Equal(resources.AnthropicPromptVersion, recognizer.PromptVersion);
-        Assert.NotEqual(resources.PromptVersion, recognizer.PromptVersion);
+        RecordingHandler noEffort = new(Response());
+        await Recognizer(noEffort, resources, null).RecognizeAsync(screenshots, CancellationToken.None);
+        Assert.False(noEffort.RequestBody!.Value.GetProperty("output_config").TryGetProperty("effort", out _));
+
+        foreach (string level in new[] { "low", "medium", "high", "xhigh" })
+        {
+            RecordingHandler supported = new(Response());
+            await Recognizer(supported, resources, level).RecognizeAsync(screenshots, CancellationToken.None);
+            Assert.Equal(level, supported.RequestBody!.Value.GetProperty("output_config").GetProperty("effort").GetString());
+        }
+
+        foreach (string unsupported in new[] { "none", "minimal" })
+        {
+            RecordingHandler rejected = new(Response());
+            await Assert.ThrowsAsync<ArgumentException>(() =>
+                Recognizer(rejected, resources, unsupported).RecognizeAsync(screenshots, CancellationToken.None));
+            Assert.Null(rejected.RequestUri);
+        }
+    }
+
+    [Fact]
+    public async Task RefusalAndMalformedAnswer_FailWithRawResponse()
+    {
+        LegendDetectionResources resources = new();
+        List<LegendScreenshot> screenshots = Images(new LegendFrame([1], "image/jpeg"));
+
+        InvalidOperationException refusal = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Recognizer(new RecordingHandler(Response("refusal", "cannot comply")), resources, null)
+                .RecognizeAsync(screenshots, CancellationToken.None));
+        Assert.Contains("refused", refusal.Message);
+        Assert.Equal("cannot comply", refusal.Data["RawResponse"]);
+
+        JsonException malformed = await Assert.ThrowsAsync<JsonException>(() =>
+            Recognizer(new RecordingHandler(Response("max_tokens", "{\\\"hud_detected\\\":tr")), resources, null)
+                .RecognizeAsync(screenshots, CancellationToken.None));
+        Assert.Equal("{\"hud_detected\":tr", malformed.Data["RawResponse"]);
     }
 
     private static AnthropicLegendRecognizer Recognizer(

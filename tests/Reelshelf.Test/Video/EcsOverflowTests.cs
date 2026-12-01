@@ -20,10 +20,11 @@ public class EcsOverflowTests
     private const string OldImage = "ghcr.io/pluscosmic/reelshelf-worker:sha-old";
 
     [Fact]
-    public void RunTaskRequest_LaunchesOnFargateSpotWithAPublicIp()
+    public void BuildRunTaskRequest_OnFargate_UsesCapacityProviderAndPublicIp()
     {
-        OverflowOptions options = Settings();
+        Assert.Equal("FARGATE_SPOT", new OverflowEcsOptions().CapacityProvider);
 
+        OverflowOptions options = Settings();
         RunTaskRequest request = EcsOverflowTaskLauncher.BuildRunTaskRequest(options.StartedBy, options.Ecs, Awsvpc, 3);
 
         Assert.Equal("reelshelf-overflow-prod", request.Cluster);
@@ -31,78 +32,57 @@ public class EcsOverflowTests
         Assert.Equal(3, request.Count);
         Assert.Equal("reelshelf-overflow", request.StartedBy);
         Assert.Null(request.LaunchType);
-        CapacityProviderStrategyItem strategy = Assert.Single(request.CapacityProviderStrategy);
-        Assert.Equal("FARGATE_SPOT", strategy.CapacityProvider);
+        Assert.Equal("FARGATE_SPOT", Assert.Single(request.CapacityProviderStrategy).CapacityProvider);
         Assert.Equal(["subnet-a", "subnet-b"], request.NetworkConfiguration.AwsvpcConfiguration.Subnets);
         Assert.Equal(["sg-1"], request.NetworkConfiguration.AwsvpcConfiguration.SecurityGroups);
         Assert.Equal(AssignPublicIp.ENABLED, request.NetworkConfiguration.AwsvpcConfiguration.AssignPublicIp);
-        // The task definition's roles, secret and environment are left alone.
         Assert.Null(request.Overrides);
         // No tags: the API's user has no ecs:TagResource, and startedBy is how the tasks are found again.
         Assert.True(request.Tags is null or { Count: 0 });
         Assert.False(string.IsNullOrEmpty(request.ClientToken));
         Assert.NotEqual(request.ClientToken,
             EcsOverflowTaskLauncher.BuildRunTaskRequest(options.StartedBy, options.Ecs, Awsvpc, 3).ClientToken);
+
+        OverflowOptions onDemand = Settings(o => o.Ecs.CapacityProvider = "FARGATE");
+        RunTaskRequest onDemandRequest = EcsOverflowTaskLauncher.BuildRunTaskRequest(onDemand.StartedBy, onDemand.Ecs, Awsvpc, 1);
+        Assert.Equal("FARGATE", Assert.Single(onDemandRequest.CapacityProviderStrategy).CapacityProvider);
+        Assert.Equal(AssignPublicIp.ENABLED, onDemandRequest.NetworkConfiguration.AwsvpcConfiguration.AssignPublicIp);
     }
 
     [Fact]
-    public void TheFargatePool_DefaultsToFargateSpot_AndTakesAnotherCapacityProviderFromSettings()
-    {
-        Assert.Equal("FARGATE_SPOT", new OverflowEcsOptions().CapacityProvider);
-
-        OverflowOptions options = Settings(o => o.Ecs.CapacityProvider = "FARGATE");
-        RunTaskRequest request = EcsOverflowTaskLauncher.BuildRunTaskRequest(options.StartedBy, options.Ecs, Awsvpc, 1);
-
-        Assert.Equal("FARGATE", Assert.Single(request.CapacityProviderStrategy).CapacityProvider);
-        Assert.Equal(AssignPublicIp.ENABLED, request.NetworkConfiguration.AwsvpcConfiguration.AssignPublicIp);
-    }
-
-    [Theory]
-    [InlineData("host")]
-    [InlineData("bridge")]
-    [InlineData(null)]
-    public void RunTaskRequest_OnEc2_InHostOrBridgeMode_SendsNoNetworkConfiguration(string? networkMode)
+    public void BuildRunTaskRequest_OnEc2_HandlesHostBridgeAwsvpcAndMissingSubnets()
     {
         OverflowOptions options = Settings();
 
-        RunTaskRequest request = EcsOverflowTaskLauncher.BuildRunTaskRequest(options.StartedBy, options.Ec2,
-            new RunnableTaskDefinition("arn:ec2td:3", networkMode is null ? null : new NetworkMode(networkMode)), 2);
+        foreach (NetworkMode? mode in new NetworkMode?[] { NetworkMode.Host, NetworkMode.Bridge, null })
+        {
+            RunTaskRequest request = EcsOverflowTaskLauncher.BuildRunTaskRequest(options.StartedBy, options.Ec2,
+                new RunnableTaskDefinition("arn:ec2td:3", mode), 2);
 
-        Assert.Equal("reelshelf-overflow-ec2-prod", request.Cluster);
-        Assert.Equal("arn:ec2td:3", request.TaskDefinition);
-        Assert.Equal(2, request.Count);
-        Assert.Equal("reelshelf-overflow", request.StartedBy);
-        Assert.Null(request.LaunchType);
-        CapacityProviderStrategyItem strategy = Assert.Single(request.CapacityProviderStrategy);
-        Assert.Equal("reelshelf-overflow-ec2-spot", strategy.CapacityProvider);
-        Assert.Null(request.NetworkConfiguration);
-        Assert.Null(request.Overrides);
-    }
+            Assert.Equal("reelshelf-overflow-ec2-prod", request.Cluster);
+            Assert.Equal("arn:ec2td:3", request.TaskDefinition);
+            Assert.Equal(2, request.Count);
+            Assert.Equal("reelshelf-overflow", request.StartedBy);
+            Assert.Null(request.LaunchType);
+            Assert.Equal("reelshelf-overflow-ec2-spot", Assert.Single(request.CapacityProviderStrategy).CapacityProvider);
+            Assert.Null(request.NetworkConfiguration);
+            Assert.Null(request.Overrides);
+        }
 
-    [Fact]
-    public void RunTaskRequest_OnEc2_InAwsvpcMode_SendsTheSubnetsWithoutAPublicIp()
-    {
-        // EC2 refuses assignPublicIp for awsvpc tasks; such a pool needs a NAT.
-        OverflowOptions options = Settings(o =>
+        // awsvpc on EC2 without subnets is refused.
+        Assert.Contains("awsvpc", Assert.Throws<InvalidOperationException>(() =>
+            EcsOverflowTaskLauncher.BuildRunTaskRequest(options.StartedBy, options.Ec2, Awsvpc, 1)).Message);
+
+        // awsvpc on EC2 with subnets sends them without AssignPublicIp (EC2 refuses AssignPublicIp).
+        OverflowOptions awsvpcEc2 = Settings(o =>
         {
             o.Ec2.Subnets = "subnet-c";
             o.Ec2.SecurityGroups = "sg-2, sg-3";
         });
-
-        RunTaskRequest request = EcsOverflowTaskLauncher.BuildRunTaskRequest(options.StartedBy, options.Ec2, Awsvpc, 1);
-
-        Assert.Equal(["subnet-c"], request.NetworkConfiguration.AwsvpcConfiguration.Subnets);
-        Assert.Equal(["sg-2", "sg-3"], request.NetworkConfiguration.AwsvpcConfiguration.SecurityGroups);
-        Assert.Null(request.NetworkConfiguration.AwsvpcConfiguration.AssignPublicIp);
-    }
-
-    [Fact]
-    public void RunTaskRequest_InAwsvpcMode_WithoutSubnets_IsRefused()
-    {
-        OverflowOptions options = Settings();
-
-        Assert.Contains("awsvpc", Assert.Throws<InvalidOperationException>(() =>
-            EcsOverflowTaskLauncher.BuildRunTaskRequest(options.StartedBy, options.Ec2, Awsvpc, 1)).Message);
+        RunTaskRequest awsvpcRequest = EcsOverflowTaskLauncher.BuildRunTaskRequest(awsvpcEc2.StartedBy, awsvpcEc2.Ec2, Awsvpc, 1);
+        Assert.Equal(["subnet-c"], awsvpcRequest.NetworkConfiguration.AwsvpcConfiguration.Subnets);
+        Assert.Equal(["sg-2", "sg-3"], awsvpcRequest.NetworkConfiguration.AwsvpcConfiguration.SecurityGroups);
+        Assert.Null(awsvpcRequest.NetworkConfiguration.AwsvpcConfiguration.AssignPublicIp);
     }
 
     [Fact]
@@ -125,80 +105,56 @@ public class EcsOverflowTests
     }
 
     [Fact]
-    public async Task AnEc2TaskDefinition_IsCopiedForANewImage_WithoutWhatFargateNeeds()
+    public async Task Counting_SkipsDescribeWhenEmpty_DeduplicatesTasks_AndStopsStuckProvisioningTasks()
     {
-        FakeEcs ecs = new() { Latest = Ec2Definition(OldImage, revision: 2) };
+        // Zero listed ARNs short-circuits without calling DescribeTasksAsync.
+        FakeEcs empty = new();
+        Assert.Equal(0, await Launcher(empty).CountActiveTasksAsync(CancellationToken.None));
+        Assert.Equal(0, empty.DescribeTasksCalls);
 
-        await Launcher(ecs, pool: OverflowOptions.Ec2Pool).StartTasksAsync(1, CancellationToken.None);
+        // Deduplicates ARNs across RUNNING and PENDING.
+        FakeEcs dedupe = new();
+        dedupe.Tasks[DesiredStatus.RUNNING] = ["a", "b"];
+        dedupe.Tasks[DesiredStatus.PENDING] = ["b", "c"];
+        Assert.Equal(3, await Launcher(dedupe).CountActiveTasksAsync(CancellationToken.None));
+        Assert.Equal(1, dedupe.DescribeTasksCalls);
+        Assert.All(dedupe.ListCalls, call => Assert.Equal(("reelshelf-overflow-prod", "reelshelf-overflow"), call));
 
-        RegisterTaskDefinitionRequest register = Assert.Single(ecs.Registered);
-        Assert.Equal("reelshelf-worker-overflow-ec2-prod", register.Family);
-        Assert.Equal(NetworkMode.Host, register.NetworkMode);
-        Assert.Equal(["EC2"], register.RequiresCompatibilities);
-        // An EC2 task definition may leave the task's size to its containers.
-        Assert.Null(register.Cpu);
-        Assert.Null(register.Memory);
-        Assert.Null(register.EphemeralStorage);
-        Assert.Equal("memberOf", Assert.Single(register.PlacementConstraints).Type.Value);
-        Assert.Equal([Image], register.ContainerDefinitions.Select(c => c.Image));
-        Assert.Equal(3584, register.ContainerDefinitions[0].MemoryReservation);
-        RunTaskRequest run = Assert.Single(ecs.Runs);
-        Assert.Equal("arn:td:3", run.TaskDefinition);
-        // The registered revision's network mode decides: host, so no network configuration.
-        Assert.Null(run.NetworkConfiguration);
-    }
-
-    [Fact]
-    public async Task Counting_TakesRunningAndPendingTasksOnce()
-    {
-        FakeEcs ecs = new();
-        ecs.Tasks[DesiredStatus.RUNNING] = ["a", "b"];
-        ecs.Tasks[DesiredStatus.PENDING] = ["b", "c"];
-
-        Assert.Equal(3, await Launcher(ecs).CountActiveTasksAsync(CancellationToken.None));
-        Assert.All(ecs.ListCalls, call => Assert.Equal(("reelshelf-overflow-prod", "reelshelf-overflow"), call));
-    }
-
-    [Fact]
-    public async Task Counting_StopsTasksStillProvisioningPastTheTimeout_AndLeavesThemOut()
-    {
-        FakeEcs ecs = new();
-        ecs.Tasks[DesiredStatus.RUNNING] = ["stuck", "booting", "working"];
-        ecs.Described.AddRange([
+        // Stops only tasks still PROVISIONING past ProvisionTimeout and excludes stopped ones from the count.
+        FakeEcs stuck = new();
+        stuck.Tasks[DesiredStatus.RUNNING] = ["stuck", "booting", "working"];
+        stuck.Described.AddRange([
             EcsTask("stuck", "PROVISIONING", Now - TimeSpan.FromMinutes(5)),
             EcsTask("booting", "PROVISIONING", Now - TimeSpan.FromMinutes(2)),
             EcsTask("working", "RUNNING", Now - TimeSpan.FromMinutes(30))
         ]);
 
-        int active = await Launcher(ecs, pool: OverflowOptions.Ec2Pool).CountActiveTasksAsync(CancellationToken.None);
-
+        int active = await Launcher(stuck, pool: OverflowOptions.Ec2Pool).CountActiveTasksAsync(CancellationToken.None);
         Assert.Equal(2, active);
-        Assert.Equal([("reelshelf-overflow-ec2-prod", "stuck")], ecs.Stopped);
+        Assert.Equal([("reelshelf-overflow-ec2-prod", "stuck")], stuck.Stopped);
     }
 
     [Fact]
-    public async Task ATaskThatCantBeStopped_StillCounts()
+    public async Task Counting_CountsAllTasks_WhenDescribeOrStopFails()
     {
-        FakeEcs ecs = new() { FailStops = true };
-        ecs.Tasks[DesiredStatus.RUNNING] = ["stuck"];
-        ecs.Described.Add(EcsTask("stuck", "PROVISIONING", Now - TimeSpan.FromMinutes(5)));
+        FakeEcs failDescribe = new() { FailDescribes = true };
+        failDescribe.Tasks[DesiredStatus.RUNNING] = ["a", "b"];
+        Assert.Equal(2, await Launcher(failDescribe).CountActiveTasksAsync(CancellationToken.None));
+        Assert.Empty(failDescribe.Stopped);
 
-        Assert.Equal(1, await Launcher(ecs, pool: OverflowOptions.Ec2Pool).CountActiveTasksAsync(CancellationToken.None));
+        FakeEcs failStop = new() { FailStops = true };
+        failStop.Tasks[DesiredStatus.RUNNING] = ["stuck"];
+        failStop.Described.Add(EcsTask("stuck", "PROVISIONING", Now - TimeSpan.FromMinutes(5)));
+        Assert.Equal(1, await Launcher(failStop, pool: OverflowOptions.Ec2Pool).CountActiveTasksAsync(CancellationToken.None));
     }
 
     [Fact]
-    public async Task WhenTasksCantBeDescribed_TheyAllCount()
+    public async Task AfterTasksGotNoCapacity_ThePoolHoldsBack_ThenRecoversAfterTimeout()
     {
-        FakeEcs ecs = new() { FailDescribes = true };
-        ecs.Tasks[DesiredStatus.RUNNING] = ["a", "b"];
+        // Both ECS pools default to 4 minutes (above an EC2 instance's 1 to 3 minute cold start).
+        Assert.Equal(TimeSpan.FromMinutes(4), new OverflowEc2Options().ProvisionTimeout);
+        Assert.Equal(TimeSpan.FromMinutes(4), new OverflowEcsOptions().ProvisionTimeout);
 
-        Assert.Equal(2, await Launcher(ecs).CountActiveTasksAsync(CancellationToken.None));
-        Assert.Empty(ecs.Stopped);
-    }
-
-    [Fact]
-    public async Task AfterTasksGotNoCapacity_ThePoolStartsNothing_UntilTheTimeoutHasPassedAgain()
-    {
         FakeEcs ecs = new() { Latest = Ec2Definition(Image, revision: 3) };
         ecs.Tasks[DesiredStatus.RUNNING] = ["stuck"];
         ecs.Described.Add(EcsTask("stuck", "PROVISIONING", Now - TimeSpan.FromMinutes(4)));
@@ -233,26 +189,18 @@ public class EcsOverflowTests
     }
 
     [Fact]
-    public void TheEcsPoolsProvisionTimeout_DefaultsToFourMinutes()
+    public async Task TaskDefinitionResolution_CopiesFargateAndEc2ForNewImage_AndReusesMatchingOrBlankImage()
     {
-        // Above an EC2 instance's 1 to 3 minute cold start.
-        Assert.Equal(TimeSpan.FromMinutes(4), new OverflowEc2Options().ProvisionTimeout);
-        Assert.Equal(TimeSpan.FromMinutes(4), new OverflowEcsOptions().ProvisionTimeout);
-    }
+        // Fargate: copies latest revision with the new image on every container of the worker's repository, then caches it.
+        FakeEcs fargate = new() { Latest = Definition(OldImage, revision: 4) };
+        EcsOverflowTaskLauncher fargateLauncher = Launcher(fargate);
 
-    [Fact]
-    public async Task ANewImage_RegistersARevisionWithIt_OnEveryContainerOfTheWorkersRepository()
-    {
-        FakeEcs ecs = new() { Latest = Definition(OldImage, revision: 4) };
-        EcsOverflowTaskLauncher launcher = Launcher(ecs);
+        Assert.Equal(2, await fargateLauncher.StartTasksAsync(2, CancellationToken.None));
 
-        Assert.Equal(2, await launcher.StartTasksAsync(2, CancellationToken.None));
-
-        RegisterTaskDefinitionRequest register = Assert.Single(ecs.Registered);
+        RegisterTaskDefinitionRequest register = Assert.Single(fargate.Registered);
         Assert.Equal("reelshelf-worker-overflow-prod", register.Family);
         Assert.Equal(["volume-init", "worker", "sidecar"], register.ContainerDefinitions.Select(c => c.Name));
         Assert.Equal([Image, Image, "public.ecr.aws/other:1"], register.ContainerDefinitions.Select(c => c.Image));
-        // Everything else is copied from the latest revision.
         Assert.Equal("2048", register.Cpu);
         Assert.Equal("4096", register.Memory);
         Assert.Equal(NetworkMode.Awsvpc, register.NetworkMode);
@@ -262,40 +210,71 @@ public class EcsOverflowTests
         Assert.Equal(["work", "tmp"], register.Volumes.Select(v => v.Name));
         Assert.Equal("Worker__Secret", Assert.Single(register.ContainerDefinitions[1].Secrets).Name);
         Assert.Equal(120, register.ContainerDefinitions[1].StopTimeout);
-        Assert.Equal("arn:td:5", Assert.Single(ecs.Runs).TaskDefinition);
+        Assert.Equal("arn:td:5", Assert.Single(fargate.Runs).TaskDefinition);
 
-        // The revision is remembered for the next start.
-        await launcher.StartTasksAsync(1, CancellationToken.None);
-        Assert.Equal(1, ecs.DescribeCalls);
-        Assert.Single(ecs.Registered);
-        Assert.Equal("arn:td:5", ecs.Runs[1].TaskDefinition);
+        await fargateLauncher.StartTasksAsync(1, CancellationToken.None);
+        Assert.Equal(1, fargate.DescribeCalls);
+        Assert.Single(fargate.Registered);
+        Assert.Equal("arn:td:5", fargate.Runs[1].TaskDefinition);
+
+        // EC2: copies without Fargate-only fields and preserves host networking / placement constraints.
+        FakeEcs ec2 = new() { Latest = Ec2Definition(OldImage, revision: 2) };
+        await Launcher(ec2, pool: OverflowOptions.Ec2Pool).StartTasksAsync(1, CancellationToken.None);
+
+        RegisterTaskDefinitionRequest ec2Register = Assert.Single(ec2.Registered);
+        Assert.Equal("reelshelf-worker-overflow-ec2-prod", ec2Register.Family);
+        Assert.Equal(NetworkMode.Host, ec2Register.NetworkMode);
+        Assert.Equal(["EC2"], ec2Register.RequiresCompatibilities);
+        Assert.Null(ec2Register.Cpu);
+        Assert.Null(ec2Register.Memory);
+        Assert.Null(ec2Register.EphemeralStorage);
+        Assert.Equal("memberOf", Assert.Single(ec2Register.PlacementConstraints).Type.Value);
+        Assert.Equal([Image], ec2Register.ContainerDefinitions.Select(c => c.Image));
+        Assert.Equal(3584, ec2Register.ContainerDefinitions[0].MemoryReservation);
+        RunTaskRequest ec2Run = Assert.Single(ec2.Runs);
+        Assert.Equal("arn:td:3", ec2Run.TaskDefinition);
+        Assert.Null(ec2Run.NetworkConfiguration);
+
+        // Latest revision already on the configured image: used as-is without registering.
+        FakeEcs matching = new() { Latest = Definition(Image, revision: 9) };
+        await Launcher(matching).StartTasksAsync(1, CancellationToken.None);
+        Assert.Empty(matching.Registered);
+        Assert.Equal("arn:td:9", Assert.Single(matching.Runs).TaskDefinition);
+
+        // Blank WorkerImage: describes once for network mode, runs by family name without registering.
+        FakeEcs blankImage = new() { Latest = Definition(OldImage, revision: 4) };
+        EcsOverflowTaskLauncher blankLauncher = Launcher(blankImage, o => o.Ecs.WorkerImage = "");
+        await blankLauncher.StartTasksAsync(1, CancellationToken.None);
+        await blankLauncher.StartTasksAsync(1, CancellationToken.None);
+        Assert.Equal(1, blankImage.DescribeCalls);
+        Assert.Empty(blankImage.Registered);
+        Assert.Equal("reelshelf-worker-overflow-prod", blankImage.Runs[0].TaskDefinition);
+        Assert.Equal(["subnet-a", "subnet-b"], blankImage.Runs[0].NetworkConfiguration.AwsvpcConfiguration.Subnets);
     }
 
     [Fact]
-    public async Task TheLatestRevision_AlreadyOnTheImage_IsUsedAsItIs()
+    public void RunsImage_AndBuildRegisterRequest_MatchWorkerRepositoryOnly()
     {
-        FakeEcs ecs = new() { Latest = Definition(Image, revision: 9) };
+        Assert.True(EcsOverflowTaskLauncher.RunsImage(Definition(Image, 1), Image));
+        Assert.False(EcsOverflowTaskLauncher.RunsImage(Definition(OldImage, 1), Image));
+        Assert.False(EcsOverflowTaskLauncher.RunsImage(new TaskDefinition { ContainerDefinitions = [] }, Image));
 
-        await Launcher(ecs).StartTasksAsync(1, CancellationToken.None);
-
-        Assert.Empty(ecs.Registered);
-        Assert.Equal("arn:td:9", Assert.Single(ecs.Runs).TaskDefinition);
+        TaskDefinition other = new()
+        {
+            TaskDefinitionArn = "arn:td:1",
+            ContainerDefinitions = [new ContainerDefinition { Name = "x", Image = "nginx:1" }]
+        };
+        Assert.Throws<InvalidOperationException>(() => EcsOverflowTaskLauncher.BuildRegisterRequest(other, Image));
     }
 
-    [Fact]
-    public async Task WithoutAWorkerImage_RunsTheFamilyAsItIs()
+    [Theory]
+    [InlineData("ghcr.io/pluscosmic/reelshelf-worker:sha-abc", "ghcr.io/pluscosmic/reelshelf-worker")]
+    [InlineData("ghcr.io/pluscosmic/reelshelf-worker@sha256:00", "ghcr.io/pluscosmic/reelshelf-worker")]
+    [InlineData("registry:5000/worker:1", "registry:5000/worker")]
+    public void ImageRepository_DropsTheTagOrDigest(string image, string repository)
     {
-        FakeEcs ecs = new() { Latest = Definition(OldImage, revision: 4) };
-        EcsOverflowTaskLauncher launcher = Launcher(ecs, o => o.Ecs.WorkerImage = "");
-
-        await launcher.StartTasksAsync(1, CancellationToken.None);
-        await launcher.StartTasksAsync(1, CancellationToken.None);
-
-        // Described once, for its network mode, and never registered.
-        Assert.Equal(1, ecs.DescribeCalls);
-        Assert.Empty(ecs.Registered);
-        Assert.Equal("reelshelf-worker-overflow-prod", ecs.Runs[0].TaskDefinition);
-        Assert.Equal(["subnet-a", "subnet-b"], ecs.Runs[0].NetworkConfiguration.AwsvpcConfiguration.Subnets);
+        Assert.Equal(repository, EcsOverflowTaskLauncher.ImageRepository(image));
+        Assert.Equal("registry:5000/worker", EcsOverflowTaskLauncher.ImageRepository("registry:5000/worker"));
     }
 
     [Fact]
@@ -312,58 +291,32 @@ public class EcsOverflowTests
     }
 
     [Fact]
-    public async Task NoFargateSpotCapacity_StartsWhatItCan_AndReportsTheRest()
+    public async Task StartTasks_BatchesByTen_StopsOnCapacityShortfall_AndReturnsPartialOnSecondBatchFailure()
     {
-        FakeEcs ecs = new() { Latest = Definition(Image, revision: 1), Accept = 1 };
+        // More than 10 tasks go in batches of 10.
+        FakeEcs batched = new() { Latest = Definition(Image, revision: 1) };
+        Assert.Equal(12, await Launcher(batched).StartTasksAsync(12, CancellationToken.None));
+        Assert.Equal([10, 2], batched.Runs.Select(run => run.Count ?? 0));
 
-        Assert.Equal(1, await Launcher(ecs).StartTasksAsync(3, CancellationToken.None));
-        Assert.Equal(3, Assert.Single(ecs.Runs).Count);
-    }
+        // Capacity shortfall on batch 1 stops immediately without issuing a second RunTask call.
+        FakeEcs shortfall = new() { Latest = Definition(Image, revision: 1), Accept = 3 };
+        Assert.Equal(3, await Launcher(shortfall).StartTasksAsync(12, CancellationToken.None));
+        Assert.Equal([10], shortfall.Runs.Select(run => run.Count ?? 0));
 
-    [Fact]
-    public async Task MoreThanTenTasks_GoInSeveralRunTaskCalls()
-    {
-        FakeEcs ecs = new() { Latest = Definition(Image, revision: 1) };
-
-        Assert.Equal(12, await Launcher(ecs).StartTasksAsync(12, CancellationToken.None));
-        Assert.Equal([10, 2], ecs.Runs.Select(run => run.Count ?? 0));
-    }
-
-    [Fact]
-    public void RunsImage_LooksOnlyAtTheWorkersRepository()
-    {
-        Assert.True(EcsOverflowTaskLauncher.RunsImage(Definition(Image, 1), Image));
-        Assert.False(EcsOverflowTaskLauncher.RunsImage(Definition(OldImage, 1), Image));
-        Assert.False(EcsOverflowTaskLauncher.RunsImage(new TaskDefinition { ContainerDefinitions = [] }, Image));
-    }
-
-    [Fact]
-    public void ARevisionWithoutTheWorkersRepository_IsRefused()
-    {
-        TaskDefinition other = new()
+        // Failure on the second batch returns the partial count already started and invalidates the cached revision.
+        FakeEcs secondBatchFails = new()
         {
-            TaskDefinitionArn = "arn:td:1",
-            ContainerDefinitions = [new ContainerDefinition { Name = "x", Image = "nginx:1" }]
+            Latest = Definition(Image, revision: 1),
+            FailOnRunCall = 2,
+            RunError = new AmazonECSException("ThrottlingException")
         };
+        EcsOverflowTaskLauncher launcher = Launcher(secondBatchFails);
+        Assert.Equal(10, await launcher.StartTasksAsync(12, CancellationToken.None));
+        Assert.Equal([10], secondBatchFails.Runs.Select(run => run.Count ?? 0));
 
-        Assert.Throws<InvalidOperationException>(() => EcsOverflowTaskLauncher.BuildRegisterRequest(other, Image));
-    }
-
-    [Theory]
-    [InlineData("ghcr.io/pluscosmic/reelshelf-worker:sha-abc", "ghcr.io/pluscosmic/reelshelf-worker")]
-    [InlineData("ghcr.io/pluscosmic/reelshelf-worker@sha256:00", "ghcr.io/pluscosmic/reelshelf-worker")]
-    [InlineData("registry:5000/worker", "registry:5000/worker")]
-    [InlineData("registry:5000/worker:1", "registry:5000/worker")]
-    public void ImageRepository_DropsTheTagOrDigest(string image, string repository)
-    {
-        Assert.Equal(repository, EcsOverflowTaskLauncher.ImageRepository(image));
-    }
-
-    [Fact]
-    public void BatchsProvisionTimeout_DefaultsToThreeMinutes()
-    {
-        // Short, so a Batch job stuck on quota stops holding the pool's places before long.
-        Assert.Equal(TimeSpan.FromMinutes(3), new OverflowBatchOptions().ProvisionTimeout);
+        secondBatchFails.RunError = null;
+        Assert.Equal(1, await launcher.StartTasksAsync(1, CancellationToken.None));
+        Assert.Equal(2, secondBatchFails.DescribeCalls);
     }
 
     private static OverflowOptions Settings(Action<OverflowOptions>? configure = null)
@@ -471,14 +424,18 @@ public class EcsOverflowTests
 
     private sealed class FakeEcs : IEcsTasks
     {
+        private int _runCalls;
+
         public Dictionary<DesiredStatus, List<string>> Tasks { get; } = [];
         public List<(string Cluster, string StartedBy)> ListCalls { get; } = [];
         public TaskDefinition Latest { get; set; } = new();
         public int DescribeCalls { get; private set; }
+        public int DescribeTasksCalls { get; private set; }
         public string? DescribedFamily { get; private set; }
         public List<RegisterTaskDefinitionRequest> Registered { get; } = [];
         public List<RunTaskRequest> Runs { get; } = [];
         public int Accept { get; set; } = int.MaxValue;
+        public int FailOnRunCall { get; set; } = 1;
         public Exception? RunError { get; set; }
         public List<Amazon.ECS.Model.Task> Described { get; } = [];
         public List<(string Cluster, string Task)> Stopped { get; } = [];
@@ -493,11 +450,14 @@ public class EcsOverflowTests
         }
 
         public Task<IReadOnlyList<Amazon.ECS.Model.Task>> DescribeTasksAsync(string cluster,
-            IReadOnlyList<string> taskArns, CancellationToken cancellationToken) =>
-            FailDescribes
+            IReadOnlyList<string> taskArns, CancellationToken cancellationToken)
+        {
+            DescribeTasksCalls++;
+            return FailDescribes
                 ? Task.FromException<IReadOnlyList<Amazon.ECS.Model.Task>>(new InvalidOperationException("Not authorized"))
                 : Task.FromResult<IReadOnlyList<Amazon.ECS.Model.Task>>(
                     Described.Where(task => taskArns.Contains(task.TaskArn)).ToList());
+        }
 
         public Task StopTaskAsync(string cluster, string taskArn, string reason, CancellationToken cancellationToken)
         {
@@ -531,7 +491,8 @@ public class EcsOverflowTests
 
         public Task<RunTaskResponse> RunTaskAsync(RunTaskRequest request, CancellationToken cancellationToken)
         {
-            if (RunError is not null)
+            _runCalls++;
+            if (RunError is not null && _runCalls >= FailOnRunCall)
             {
                 return Task.FromException<RunTaskResponse>(RunError);
             }

@@ -60,13 +60,18 @@ public class BillingStatementsTests
         Assert.Equal(harry, await statements.UpsertSubscription(subscription));
         Assert.Equal(subscription, Assert.Single(await statements.GetSubscriptions(harry)));
 
-        // A downgrade waiting for the end of the period is kept with it.
+        // A downgrade waiting for the end of the period is kept with it, and clearing it back to null persists.
         BillingSubscription downgrading = subscription with
         {
             ScheduledLookupKey = "plus_monthly", ScheduledAt = periodEnd
         };
         Assert.Equal(harry, await statements.UpsertSubscription(downgrading));
         Assert.Equal(downgrading, Assert.Single(await statements.GetSubscriptions(harry)));
+
+        Assert.Equal(harry, await statements.UpsertSubscription(subscription));
+        BillingSubscription cleared = Assert.Single(await statements.GetSubscriptions(harry));
+        Assert.Null(cleared.ScheduledLookupKey);
+        Assert.Null(cleared.ScheduledAt);
 
         // An upsert replaces the row.
         BillingSubscription cancelled = subscription with

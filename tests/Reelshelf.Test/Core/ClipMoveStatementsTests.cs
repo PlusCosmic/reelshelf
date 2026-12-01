@@ -19,49 +19,44 @@ public class ClipMoveStatementsTests
     private static readonly Guid FortniteId = Guid.NewGuid();
 
     [PostgresFact]
-    public async Task MovingIds_MovesTheOwnersUnbinnedClips_AndSaysWhereEachCameFrom()
+    public async Task MovingIds_MovesOnlyOwnersUnbinnedUniqueClips_AndLeavesDuplicatesBehind()
     {
         await using TestDatabase test = await TestDatabase.CreateAsync();
         Guid fromApex = await test.AddClipAsync(ApexId, "Apex", "a");
         Guid fromFortnite = await test.AddClipAsync(FortniteId, "Fortnite", "b");
-        Guid alreadyThere = await test.AddClipAsync(ValorantId, "Valorant", "c");
+        Guid alreadyThere = await test.AddClipAsync(ValorantId, "Valorant", "same");
+        Guid duplicate = await test.AddClipAsync(ApexId, "Duplicate", "same");
+        Guid olderTwin = await test.AddClipAsync(ApexId, "Older", "twin", createdDaysAgo: 2);
+        Guid newerTwin = await test.AddClipAsync(FortniteId, "Twin", "twin", createdDaysAgo: 1);
         Guid binned = await test.AddClipAsync(ApexId, "Binned", "d");
         await test.Connection.ExecuteAsync("UPDATE clip SET binned_at = now() WHERE id = @binned", new { binned });
         Guid someoneElses = await test.AddClipAsync(ApexId, "Theirs", "e", owner: Guid.NewGuid());
 
         List<ClipsStatements.MoveClipRow> rows = await test.Clips.MoveClips(test.OwnerId, ValorantId,
-            [fromApex, fromFortnite, alreadyThere, binned, someoneElses]);
+            [fromApex, fromFortnite, alreadyThere, duplicate, olderTwin, newerTwin, binned, someoneElses]);
 
         Assert.Equal(
-            new[] { (fromApex, ApexId, true), (fromFortnite, FortniteId, true) }.OrderBy(row => row.Item1),
+            new[]
+            {
+                (fromApex, ApexId, true),
+                (fromFortnite, FortniteId, true),
+                (olderTwin, ApexId, true),
+                (duplicate, ApexId, false),
+                (newerTwin, FortniteId, false)
+            }.OrderBy(row => row.Item1),
             rows.Select(row => (row.ClipId, row.FromCategoryId, row.Moved)).OrderBy(row => row.Item1));
+
         Assert.Equal(ValorantId, await test.CategoryOfAsync(fromApex));
         Assert.Equal(ValorantId, await test.CategoryOfAsync(fromFortnite));
+        Assert.Equal(ValorantId, await test.CategoryOfAsync(olderTwin));
+        Assert.Equal(ApexId, await test.CategoryOfAsync(duplicate));
+        Assert.Equal(FortniteId, await test.CategoryOfAsync(newerTwin));
         Assert.Equal(ApexId, await test.CategoryOfAsync(binned));
         Assert.Equal(ApexId, await test.CategoryOfAsync(someoneElses));
     }
 
     [PostgresFact]
-    public async Task AFileTheBookAlreadyHolds_StaysWhereItIs()
-    {
-        await using TestDatabase test = await TestDatabase.CreateAsync();
-        await test.AddClipAsync(ValorantId, "Held", "same");
-        Guid duplicate = await test.AddClipAsync(ApexId, "Duplicate", "same");
-        Guid older = await test.AddClipAsync(ApexId, "Older", "twin", createdDaysAgo: 2);
-        Guid twin = await test.AddClipAsync(FortniteId, "Twin", "twin", createdDaysAgo: 1);
-        Guid fresh = await test.AddClipAsync(ApexId, "Fresh", "fresh");
-
-        List<ClipsStatements.MoveClipRow> rows = await test.Clips.MoveClips(test.OwnerId, ValorantId,
-            [duplicate, older, twin, fresh]);
-
-        Assert.Equal(new[] { older, fresh }.Order(), rows.Where(row => row.Moved).Select(row => row.ClipId).Order());
-        Assert.Equal(new[] { duplicate, twin }.Order(), rows.Where(row => !row.Moved).Select(row => row.ClipId).Order());
-        Assert.Equal(ApexId, await test.CategoryOfAsync(duplicate));
-        Assert.Equal(FortniteId, await test.CategoryOfAsync(twin));
-    }
-
-    [PostgresFact]
-    public async Task ClipsWithoutAHash_ShareABook_AndAlwaysMove()
+    public async Task V61UniqueIndex_AllowsMultipleNullHashes_AndRefusesDuplicateHashesInABook()
     {
         await using TestDatabase test = await TestDatabase.CreateAsync();
         // Twitch imports have no MD5; before V61 the second one in a book broke the duplicate key.
@@ -76,14 +71,8 @@ public class ClipMoveStatementsTests
         Assert.All(rows, row => Assert.True(row.Moved));
         Assert.Equal(4, await test.Connection.ExecuteScalarAsync<int>(
             "SELECT count(*) FROM clip WHERE game_category_id = @ValorantId", new { ValorantId }));
-    }
 
-    [PostgresFact]
-    public async Task TheDuplicateKey_StillRefusesTheSameFileTwiceInABook()
-    {
-        await using TestDatabase test = await TestDatabase.CreateAsync();
         await test.AddClipAsync(ValorantId, "First", "same");
-
         PostgresException refused = await Assert.ThrowsAsync<PostgresException>(
             () => test.AddClipAsync(ValorantId, "Second", "same"));
         Assert.Equal(PostgresErrorCodes.UniqueViolation, refused.SqlState);

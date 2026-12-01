@@ -37,10 +37,13 @@ public class OpsStorageMetricsTests
     };
 
     [Fact]
-    public async Task OnAwsS3_TheBucketIsReadInItsRegion_AndCloudFrontInUsEast1()
+    public async Task OnAwsS3_ReadsBucketAndCloudFront_WeightsLastDayOnly_AndCachesForAnHour()
     {
+        FakeTime time = new(Now);
         FakeCloudWatch cloudWatch = new(Answer);
-        StorageMetricsSnapshot snapshot = await Metrics(AwsStore, cloudWatch, Distribution).GetAsync(CancellationToken.None);
+        OpsStorageMetrics metrics = Metrics(AwsStore, cloudWatch, Distribution, time);
+
+        StorageMetricsSnapshot snapshot = await metrics.GetAsync(CancellationToken.None);
 
         Assert.Equal(2, cloudWatch.Requests.Count);
         (string bucketRegion, GetMetricDataRequest bucket) = cloudWatch.Requests.Single(r => r.Region == "eu-north-1");
@@ -84,19 +87,29 @@ public class OpsStorageMetricsTests
         OpsCdnMetrics c = snapshot.Cdn;
         Assert.Equal(OpsMetricStatuses.Ok, c.Status);
         Assert.Equal(Distribution, c.DistributionId);
-        Assert.Equal([100d, 900d], c.Requests.Select(p => p.Value));
-        Assert.Equal([5_000d, 45_000d], c.BytesDownloaded.Select(p => p.Value));
-        Assert.Equal([1d, 2d], c.ClientErrorRate.Select(p => p.Value));
-        // 10% of 100 requests and 0% of 900: 1% of the day's, not the hours' 5%.
-        Assert.Equal([10d, 0d], c.ServerErrorRate.Select(p => p.Value));
+        Assert.Equal([500d, 100d, 900d], c.Requests.Select(p => p.Value));
+        Assert.Equal([1_000d, 5_000d, 45_000d], c.BytesDownloaded.Select(p => p.Value));
+        Assert.Equal([5d, 1d, 2d], c.ClientErrorRate.Select(p => p.Value));
+        // 80% 30h ago is outside the last 24h; 10% of 100 and 0% of 900 is 1%, not the hours' 5%.
+        Assert.Equal([80d, 10d, 0d], c.ServerErrorRate.Select(p => p.Value));
         Assert.Equal(1d, c.ServerErrorRateLastDay!.Value, 6);
+        Assert.Null(OpsStorageMetrics.WeightedRate(c.ServerErrorRate, [], Now - TimeSpan.FromDays(1)));
+
+        // A good read is kept for an hour.
+        time.Advance(TimeSpan.FromMinutes(59));
+        await metrics.GetAsync(CancellationToken.None);
+        Assert.Equal(2, cloudWatch.Requests.Count);
+
+        time.Advance(TimeSpan.FromMinutes(2));
+        await metrics.GetAsync(CancellationToken.None);
+        Assert.Equal(4, cloudWatch.Requests.Count);
     }
 
     [Fact]
     public async Task PagesAreFollowed_AndTheirPointsJoined()
     {
         int page = 0;
-        FakeCloudWatch cloudWatch = new((region, request) =>
+        FakeCloudWatch cloudWatch = new((region, _) =>
         {
             if (region != "eu-north-1")
             {
@@ -164,9 +177,9 @@ public class OpsStorageMetricsTests
     }
 
     [Fact]
-    public async Task AResultCloudWatchForbids_IsARefusalToo()
+    public async Task ForbiddenResult_Throttling_AndCallerCancellation_AreHandledAppropriately()
     {
-        FakeCloudWatch cloudWatch = new((_, _) => new GetMetricDataResponse
+        FakeCloudWatch forbidden = new((_, _) => new GetMetricDataResponse
         {
             MetricDataResults =
             [
@@ -179,88 +192,76 @@ public class OpsStorageMetricsTests
             ]
         });
 
-        StorageMetricsSnapshot snapshot = await Metrics(AwsStore, cloudWatch, null).GetAsync(CancellationToken.None);
+        StorageMetricsSnapshot forbiddenSnapshot =
+            await Metrics(AwsStore, forbidden, null).GetAsync(CancellationToken.None);
+        Assert.Equal(OpsMetricStatuses.Denied, forbiddenSnapshot.Bucket.Status);
+        Assert.Equal(OpsStorageMetrics.Permission, forbiddenSnapshot.Bucket.Permission);
+        Assert.Equal("Not allowed to search.", forbiddenSnapshot.Bucket.Error);
 
-        Assert.Equal(OpsMetricStatuses.Denied, snapshot.Bucket.Status);
-        Assert.Equal("Not allowed to search.", snapshot.Bucket.Error);
-    }
-
-    [Fact]
-    public async Task AnotherFailure_IsReportedInCloudWatchsWords()
-    {
-        FakeCloudWatch cloudWatch = new((_, _) => throw new AmazonCloudWatchException("Rate exceeded")
+        FakeCloudWatch throttled = new((_, _) => throw new AmazonCloudWatchException("Rate exceeded")
         {
             ErrorCode = "Throttling",
             StatusCode = HttpStatusCode.BadRequest
         });
 
-        StorageMetricsSnapshot snapshot = await Metrics(AwsStore, cloudWatch, Distribution).GetAsync(CancellationToken.None);
+        StorageMetricsSnapshot throttledSnapshot =
+            await Metrics(AwsStore, throttled, Distribution).GetAsync(CancellationToken.None);
+        Assert.Equal(OpsMetricStatuses.Failed, throttledSnapshot.Bucket.Status);
+        Assert.Equal("Throttling: Rate exceeded", throttledSnapshot.Bucket.Error);
+        Assert.Null(throttledSnapshot.Bucket.Permission);
+        Assert.Equal(OpsMetricStatuses.Failed, throttledSnapshot.Cdn.Status);
 
-        Assert.Equal(OpsMetricStatuses.Failed, snapshot.Bucket.Status);
-        Assert.Equal("Throttling: Rate exceeded", snapshot.Bucket.Error);
-        Assert.Null(snapshot.Bucket.Permission);
-        Assert.Equal(OpsMetricStatuses.Failed, snapshot.Cdn.Status);
+        using CancellationTokenSource cts = new();
+        FakeCloudWatch canceling = new((_, _) =>
+        {
+            cts.Cancel();
+            throw new OperationCanceledException(cts.Token);
+        });
+
+        await Assert.ThrowsAsync<OperationCanceledException>(() =>
+            Metrics(AwsStore, canceling, null).GetAsync(cts.Token));
+        Assert.Single(canceling.Requests);
     }
 
     [Fact]
-    public async Task AGoodRead_IsKeptAnHour()
+    public async Task ConfigGuards_AndBucketNameInjectionGuard_SkipCloudWatchWhenNotApplicable()
     {
-        FakeTime time = new(Now);
-        FakeCloudWatch cloudWatch = new(Answer);
-        OpsStorageMetrics metrics = Metrics(AwsStore, cloudWatch, Distribution, time);
+        FakeCloudWatch compatibleClient = new(Answer);
+        OpsStorageMetrics compatibleMetrics = Metrics(CompatibleStore, compatibleClient, Distribution);
+        StorageMetricsSnapshot compatible = await compatibleMetrics.GetAsync(CancellationToken.None);
+        Assert.False(compatibleMetrics.WatchesBucket);
+        Assert.Equal(OpsMetricStatuses.Unavailable, compatible.Bucket.Status);
+        Assert.Contains("S3-compatible", compatible.Bucket.Error);
+        Assert.Equal(OpsMetricStatuses.Unavailable, compatible.Cdn.Status);
+        Assert.Empty(compatibleClient.Requests);
 
-        await metrics.GetAsync(CancellationToken.None);
-        time.Advance(TimeSpan.FromMinutes(59));
-        await metrics.GetAsync(CancellationToken.None);
-        Assert.Equal(2, cloudWatch.Requests.Count);
+        FakeCloudWatch noDistributionClient = new(Answer);
+        StorageMetricsSnapshot noDistribution =
+            await Metrics(AwsStore, noDistributionClient, "  ").GetAsync(CancellationToken.None);
+        Assert.Equal(OpsMetricStatuses.Ok, noDistribution.Bucket.Status);
+        Assert.Equal(OpsMetricStatuses.NotConfigured, noDistribution.Cdn.Status);
+        Assert.Null(noDistribution.Cdn.DistributionId);
+        Assert.Equal("eu-north-1", Assert.Single(noDistributionClient.Requests).Region);
 
-        time.Advance(TimeSpan.FromMinutes(2));
-        await metrics.GetAsync(CancellationToken.None);
-        Assert.Equal(4, cloudWatch.Requests.Count);
+        FakeCloudWatch noStoreClient = new(Answer);
+        StorageMetricsSnapshot noStore = await Metrics(null, noStoreClient, null).GetAsync(CancellationToken.None);
+        Assert.Equal(OpsMetricStatuses.NotConfigured, noStore.Bucket.Status);
+        Assert.Equal(OpsMetricStatuses.NotConfigured, noStore.Cdn.Status);
+        Assert.Empty(noStoreClient.Requests);
+
+        foreach (string badBucket in new[] { "reelshelf\"' OR 'a'='a", "bad'bucket", "BadBucket", "ab" })
+        {
+            FakeCloudWatch injectedClient = new(Answer);
+            StorageMetricsSnapshot rejected =
+                await Metrics(AwsStore.WithBucket(badBucket), injectedClient, null).GetAsync(CancellationToken.None);
+            Assert.Equal(OpsMetricStatuses.Failed, rejected.Bucket.Status);
+            Assert.Equal("The bucket's name can't be searched for.", rejected.Bucket.Error);
+            Assert.Empty(injectedClient.Requests);
+        }
     }
 
     [Fact]
-    public async Task AnS3CompatibleStore_IsUnavailable_AndCloudWatchIsNeverCalled()
-    {
-        FakeCloudWatch cloudWatch = new(Answer);
-        OpsStorageMetrics metrics = Metrics(CompatibleStore, cloudWatch, Distribution);
-
-        StorageMetricsSnapshot snapshot = await metrics.GetAsync(CancellationToken.None);
-
-        Assert.False(metrics.WatchesBucket);
-        Assert.Equal(OpsMetricStatuses.Unavailable, snapshot.Bucket.Status);
-        Assert.Contains("S3-compatible", snapshot.Bucket.Error);
-        Assert.Equal(OpsMetricStatuses.Unavailable, snapshot.Cdn.Status);
-        Assert.Empty(cloudWatch.Requests);
-    }
-
-    [Fact]
-    public async Task WithoutADistribution_OnlyTheBucketIsRead()
-    {
-        FakeCloudWatch cloudWatch = new(Answer);
-
-        StorageMetricsSnapshot snapshot = await Metrics(AwsStore, cloudWatch, "  ").GetAsync(CancellationToken.None);
-
-        Assert.Equal(OpsMetricStatuses.Ok, snapshot.Bucket.Status);
-        Assert.Equal(OpsMetricStatuses.NotConfigured, snapshot.Cdn.Status);
-        Assert.Null(snapshot.Cdn.DistributionId);
-        Assert.Equal("eu-north-1", Assert.Single(cloudWatch.Requests).Region);
-    }
-
-    [Fact]
-    public async Task WithoutAStore_NothingIsRead()
-    {
-        FakeCloudWatch cloudWatch = new(Answer);
-
-        StorageMetricsSnapshot snapshot = await Metrics(null, cloudWatch, null).GetAsync(CancellationToken.None);
-
-        Assert.Equal(OpsMetricStatuses.NotConfigured, snapshot.Bucket.Status);
-        Assert.Equal(OpsMetricStatuses.NotConfigured, snapshot.Cdn.Status);
-        Assert.Empty(cloudWatch.Requests);
-    }
-
-    [Fact]
-    public void TheGap_IsTheBucketLessTheDatabaseOnTheSameDay_AndHowMuchItGrewOverTheWeek()
+    public void Gap_ComparesBucketToDatabase_WithAndWithoutRecordedSamples()
     {
         List<OpsStorageClassSeries> sizes =
         [
@@ -287,17 +288,13 @@ public class OpsStorageMetricsTests
             gap.Days.Select(d => $"{d.Day:yyyy-MM-dd}:{d.DifferenceBytes}"));
         // From the 5th (the earliest within the week before the 9th): 100 to 450.
         Assert.Equal(350, gap.GrowthLastWeekBytes);
-    }
 
-    [Fact]
-    public void WithoutARecordedDay_TheGapUsesTheDatabaseNow_AndHasNoGrowth()
-    {
-        OpsStorageGap gap = OpsStorageMetrics.Gap([new("StandardStorage", [Point(9, 1_500)])], 1_000,
+        OpsStorageGap withoutRecorded = OpsStorageMetrics.Gap([new("StandardStorage", [Point(9, 1_500)])], 1_000,
             new Dictionary<DateOnly, long>())!;
 
-        Assert.Equal(500, gap.DifferenceBytes);
-        Assert.Empty(gap.Days);
-        Assert.Null(gap.GrowthLastWeekBytes);
+        Assert.Equal(500, withoutRecorded.DifferenceBytes);
+        Assert.Empty(withoutRecorded.Days);
+        Assert.Null(withoutRecorded.GrowthLastWeekBytes);
         Assert.Null(OpsStorageMetrics.Gap([], 1_000, new Dictionary<DateOnly, long>()));
     }
 
@@ -321,7 +318,7 @@ public class OpsStorageMetricsTests
     private static MetricDataResult HourResult(string id, params (int HoursAgo, double Value)[] points) =>
         Result(id, id, points.Select(p => ((DateTimeOffset)Hour(p.HoursAgo), p.Value)).ToArray());
 
-    /// <summary>A bucket with two storage classes (sent newest first) and a distribution with two busy hours.</summary>
+    /// <summary>A bucket with two storage classes (sent newest first) and a distribution with hours inside and outside 24h.</summary>
     private static GetMetricDataResponse Answer(string region, GetMetricDataRequest request) => region switch
     {
         "eu-north-1" => new GetMetricDataResponse
@@ -337,10 +334,10 @@ public class OpsStorageMetricsTests
         {
             MetricDataResults =
             [
-                HourResult("requests", (3, 100), (2, 900)),
-                HourResult("bytes", (3, 5_000), (2, 45_000)),
-                HourResult("client_errors", (3, 1), (2, 2)),
-                HourResult("server_errors", (3, 10), (2, 0))
+                HourResult("requests", (30, 500), (3, 100), (2, 900)),
+                HourResult("bytes", (30, 1_000), (3, 5_000), (2, 45_000)),
+                HourResult("client_errors", (30, 5), (3, 1), (2, 2)),
+                HourResult("server_errors", (30, 80), (3, 10), (2, 0))
             ]
         }
     };

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Anthropic;
 using Microsoft.Extensions.AI;
 using Reelshelf.ApexLegends.LegendDetection;
 using Xunit;
@@ -24,104 +25,134 @@ public class LegendDetectionTests
         """;
 
     [Fact]
-    public void Parse_KeepsLegendsOnTheSheet_AndDropsInventedOnes()
+    public void Parse_NormalizesLegends_HandlesPlayerOnly_AndRoundTripsTeammates()
     {
-        LegendDetectionResult result = LegendDetectionResult.Parse(ValidResponse);
+        LegendDetectionResult full = LegendDetectionResult.Parse(ValidResponse);
+        Assert.True(full.HudDetected);
+        Assert.Equal("PlusCosmic", full.Player.Name);
+        Assert.Equal("Mad Maggie", full.Player.Legend);
+        Assert.Equal(0.92, full.Player.LegendConfidence);
+        Assert.Equal("[TAG] Mate", full.Teammates![0].Name);
+        Assert.Equal("Wraith", full.Teammates[0].Legend);
+        Assert.Null(full.Teammates[1].Legend);
+        Assert.Equal(0, full.Teammates[1].LegendConfidence);
+        Assert.Equal(full.Teammates, LegendDetectionResult.ParseTeammates(full.TeammatesJson()!));
 
-        Assert.True(result.HudDetected);
-        Assert.Equal("PlusCosmic", result.Player.Name);
-        Assert.Equal("Mad Maggie", result.Player.Legend);
-        Assert.Equal(0.92, result.Player.LegendConfidence);
-        Assert.Equal("[TAG] Mate", result.Teammates![0].Name);
-        Assert.Equal("Wraith", result.Teammates[0].Legend);
-        Assert.Null(result.Teammates[1].Legend);
-        Assert.Equal(0, result.Teammates[1].LegendConfidence);
+        LegendDetectionResult playerOnly = LegendDetectionResult.Parse(PlayerOnlyResponse);
+        Assert.Equal("Wraith", playerOnly.Player.Legend);
+        Assert.Equal(0.93, playerOnly.Player.LegendConfidence);
+        Assert.Null(playerOnly.Player.Name);
+        Assert.Null(playerOnly.Player.NameConfidence);
+        Assert.Null(playerOnly.Teammates);
+        Assert.Null(playerOnly.TeammatesJson());
     }
 
     [Fact]
-    public void Parse_AcceptsAPlayerOnlyAnswer_WithNoNameOrTeammates()
+    public async Task ParseAndRecognizer_RejectMalformedResponses_AndKeepRawResponse()
     {
-        LegendDetectionResult result = LegendDetectionResult.Parse(PlayerOnlyResponse);
+        foreach (string json in new[] { "not json", "null", """{ "hud_detected": false }""" })
+        {
+            Assert.ThrowsAny<JsonException>(() => LegendDetectionResult.Parse(json));
+        }
 
-        Assert.Equal("Wraith", result.Player.Legend);
-        Assert.Equal(0.93, result.Player.LegendConfidence);
-        Assert.Null(result.Player.Name);
-        Assert.Null(result.Player.NameConfidence);
-        Assert.Null(result.Teammates);
-        Assert.Null(result.TeammatesJson());
-    }
-
-    [Theory]
-    [InlineData("not json")]
-    [InlineData("""{ "hud_detected": false }""")]
-    public void Parse_RejectsResponsesThatDoNotMatchTheSchema(string json)
-    {
-        Assert.ThrowsAny<JsonException>(() => LegendDetectionResult.Parse(json));
+        ChatClientLegendRecognizer recognizer = new(new RecordingChatClient("oops"), new LegendDetectionResources());
+        JsonException ex = await Assert.ThrowsAnyAsync<JsonException>(() =>
+            recognizer.RecognizeAsync(Images(new LegendFrame([1], "image/jpeg")), CancellationToken.None));
+        Assert.Equal("oops", ex.Data["RawResponse"]);
     }
 
     [Fact]
-    public void Teammates_RoundTripThroughStorage()
+    public void ShouldEscalate_OnlyUnsureAutomaticRunsThatSawTheHud_WhenConfigured()
     {
-        LegendDetectionResult result = LegendDetectionResult.Parse(ValidResponse);
-
-        List<DetectedTeammate> stored = LegendDetectionResult.ParseTeammates(result.TeammatesJson()!);
-
-        Assert.Equal(result.Teammates, stored);
-    }
-
-    [Theory]
-    [InlineData("auto", "gpt-6-luna", true, "Horizon", 0.86, true)]
-    [InlineData("auto", "gpt-6-luna", true, null, 0.0, true)]
-    [InlineData("auto", "gpt-6-luna", true, "Horizon", 0.9, false)]
-    [InlineData("auto", "gpt-6-luna", false, null, 0.0, false)]
-    [InlineData("manual", "gpt-6-luna", true, "Horizon", 0.5, false)]
-    [InlineData("escalation", "gpt-6-sol", true, "Horizon", 0.5, false)]
-    [InlineData("auto", "GPT-6-SOL", true, "Horizon", 0.5, false)]
-    public void ShouldEscalate_OnlyUnsureAutomaticRunsThatSawTheHud(
-        string trigger,
-        string model,
-        bool hudDetected,
-        string? legend,
-        double confidence,
-        bool expected)
-    {
-        LegendDetectionResult result = new(hudDetected, new DetectedPlayer(legend, confidence));
         LegendDetectionOptions options = new() { EscalationModel = "gpt-6-sol", EscalateBelow = 0.9 };
+        (string Trigger, string Model, bool Hud, string? Legend, double Confidence, bool Expected)[] cases =
+        [
+            ("auto", "gpt-6-luna", true, "Horizon", 0.86, true),
+            ("auto", "gpt-6-luna", true, null, 0.0, true),
+            ("auto", "gpt-6-luna", true, "Horizon", 0.9, false),
+            ("auto", "gpt-6-luna", false, null, 0.0, false),
+            ("manual", "gpt-6-luna", true, "Horizon", 0.5, false),
+            ("escalation", "gpt-6-sol", true, "Horizon", 0.5, false),
+            ("auto", "GPT-6-SOL", true, "Horizon", 0.5, false)
+        ];
 
-        Assert.Equal(expected, LegendDetectionService.ShouldEscalate(trigger, model, result, options));
+        foreach ((string trigger, string model, bool hud, string? legend, double confidence, bool expected) in cases)
+        {
+            LegendDetectionResult result = new(hud, new DetectedPlayer(legend, confidence));
+            Assert.Equal(expected, LegendDetectionService.ShouldEscalate(trigger, model, result, options));
+        }
+
+        LegendDetectionResult unsure = new(true, new DetectedPlayer(null, 0));
+        Assert.False(LegendDetectionService.ShouldEscalate("auto", "gpt-6-luna", unsure, new LegendDetectionOptions()));
     }
 
     [Fact]
-    public void ShouldEscalate_IsOff_WithoutAnEscalationModel()
+    public void CanonicalizeAndReasoningEffort_NormalizeAndRejectUnknown()
     {
-        LegendDetectionResult result = new(true, new DetectedPlayer(null, 0));
+        (string? Input, string? Expected)[] legendCases =
+        [
+            ("wraith", "Wraith"),
+            ("MAD MAGGIE", "Mad Maggie"),
+            ("Mad-Maggie", "Mad Maggie"),
+            ("Axle", "Axle"),
+            ("Revenant Reborn", null),
+            ("", null),
+            (null, null)
+        ];
 
-        Assert.False(LegendDetectionService.ShouldEscalate("auto", "gpt-6-luna", result, new LegendDetectionOptions()));
-    }
+        foreach ((string? input, string? expected) in legendCases)
+        {
+            Assert.Equal(expected, ApexLegendNames.Canonicalize(input));
+        }
 
-    [Theory]
-    [InlineData("wraith", "Wraith")]
-    [InlineData("MAD MAGGIE", "Mad Maggie")]
-    [InlineData("Mad-Maggie", "Mad Maggie")]
-    [InlineData("Axle", "Axle")]
-    [InlineData("Revenant Reborn", null)]
-    [InlineData("", null)]
-    [InlineData(null, null)]
-    public void Canonicalize_UsesTheSheetSpelling(string? input, string? expected)
-    {
-        Assert.Equal(expected, ApexLegendNames.Canonicalize(input));
+        (string? Effort, string? Expected)[] effortCases =
+        [
+            (null, null),
+            ("", null),
+            ("   ", null),
+            (" High ", "high"),
+            ("xhigh", "xhigh")
+        ];
+
+        foreach ((string? effort, string? expected) in effortCases)
+        {
+            Assert.Equal(expected, LegendReasoningEffort.Normalize(effort));
+        }
+
+        Assert.Throws<ArgumentException>(() => LegendReasoningEffort.Normalize("extreme"));
     }
 
     [Fact]
-    public void Resources_AreEmbedded_AndVersionedByContent()
+    public void Resources_AreEmbedded_AndRecognizerPromptVersionsAreStableAndDistinct()
     {
         LegendDetectionResources resources = new();
+        LegendDetectionResources reloaded = new();
 
         Assert.False(string.IsNullOrWhiteSpace(resources.Prompt));
+        Assert.False(string.IsNullOrWhiteSpace(resources.DecisionsPrompt));
         Assert.Equal(JsonValueKind.Object, resources.ResponseSchema.ValueKind);
         Assert.Equal([0x89, (byte)'P', (byte)'N', (byte)'G'], resources.ReferenceSheet[..4]);
-        Assert.Matches("^[0-9a-f]{12}$", resources.PromptVersion);
-        Assert.Equal(resources.PromptVersion, new LegendDetectionResources().PromptVersion);
+
+        ILegendRecognizer chat = new ChatClientLegendRecognizer(new RecordingChatClient("{}"), resources);
+        ILegendRecognizer decisions = new DecisionsLegendRecognizer(new HttpClient(), "key", "gpt-6-luna", resources);
+        ILegendRecognizer anthropic = new AnthropicLegendRecognizer(
+            new AnthropicClient { ApiKey = "key" }, "claude-sonnet-5-5", null, resources);
+        ILegendRecognizer openRouter = new OpenRouterDecisionsLegendRecognizer(
+            new HttpClient(), "key", "typesafe/jev-1.14", resources);
+
+        Assert.Equal(resources.PromptVersion, chat.PromptVersion);
+        Assert.Equal(resources.DecisionsPromptVersion, decisions.PromptVersion);
+        Assert.Equal(resources.AnthropicPromptVersion, anthropic.PromptVersion);
+        Assert.Equal(resources.OpenRouterDecisionsPromptVersion, openRouter.PromptVersion);
+
+        Assert.Equal(resources.PromptVersion, reloaded.PromptVersion);
+        Assert.Equal(resources.DecisionsPromptVersion, reloaded.DecisionsPromptVersion);
+        Assert.Equal(resources.AnthropicPromptVersion, reloaded.AnthropicPromptVersion);
+        Assert.Equal(resources.OpenRouterDecisionsPromptVersion, reloaded.OpenRouterDecisionsPromptVersion);
+
+        string[] versions = [chat.PromptVersion, decisions.PromptVersion, anthropic.PromptVersion, openRouter.PromptVersion];
+        Assert.All(versions, version => Assert.Matches("^[0-9a-f]{12}$", version));
+        Assert.Equal(4, versions.Distinct().Count());
     }
 
     [Fact]
@@ -142,6 +173,7 @@ public class LegendDetectionTests
         Assert.Equal(ValidResponse, recognition.RawResponse);
         Assert.Equal(1200, recognition.InputTokens);
         Assert.Equal(900, recognition.CachedInputTokens);
+        Assert.Equal(150, recognition.OutputTokens);
 
         List<ChatMessage> messages = chatClient.Messages!;
         Assert.Equal(ChatRole.System, messages[0].Role);
@@ -160,17 +192,6 @@ public class LegendDetectionTests
 
         ChatResponseFormatJson format = Assert.IsType<ChatResponseFormatJson>(chatClient.Options!.ResponseFormat);
         Assert.Equal(resources.ResponseSchema.GetRawText(), format.Schema!.Value.GetRawText());
-    }
-
-    [Fact]
-    public async Task Recognizer_KeepsTheRawResponse_WhenItCannotBeParsed()
-    {
-        ChatClientLegendRecognizer recognizer = new(new RecordingChatClient("oops"), new LegendDetectionResources());
-
-        JsonException ex = await Assert.ThrowsAnyAsync<JsonException>(() =>
-            recognizer.RecognizeAsync(Images(new LegendFrame([1], "image/jpeg")), CancellationToken.None));
-
-        Assert.Equal("oops", ex.Data["RawResponse"]);
     }
 
     private static List<LegendScreenshot> Images(params LegendFrame[] panels)
@@ -212,21 +233,5 @@ public class LegendDetectionTests
         public void Dispose()
         {
         }
-    }
-
-    [Theory]
-    [InlineData(null, null)]
-    [InlineData("", null)]
-    [InlineData(" High ", "high")]
-    [InlineData("xhigh", "xhigh")]
-    public void ReasoningEffort_Normalizes(string? effort, string? expected)
-    {
-        Assert.Equal(expected, LegendReasoningEffort.Normalize(effort));
-    }
-
-    [Fact]
-    public void ReasoningEffort_RejectsUnknownLevels()
-    {
-        Assert.Throws<ArgumentException>(() => LegendReasoningEffort.Normalize("extreme"));
     }
 }

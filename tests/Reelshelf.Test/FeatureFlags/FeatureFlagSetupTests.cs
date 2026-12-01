@@ -1,9 +1,11 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
 using Reelshelf.Auth;
-using Reelshelf.Billing;
 using Reelshelf.FeatureFlags;
 using Xunit;
 
@@ -20,59 +22,37 @@ public class FeatureFlagSetupTests
     };
 
     [Fact]
-    public void WithoutAProjectTokenPostHogIsntUsed()
+    public void PostHogSettings_ParsesEuDefaultsAndValidatesRequiredSecretKey()
     {
         Assert.Null(PostHogSettings.FromConfiguration(Section([])));
-    }
 
-    [Fact]
-    public void ATokenSecretKeyAndProjectIdUsePostHogOnEuCloud()
-    {
-        PostHogSettings? settings = PostHogSettings.FromConfiguration(Section(Configured));
-
-        Assert.NotNull(settings);
-        Assert.Equal(PostHogSettings.DefaultHostUrl, settings.HostUrl);
-        Assert.Equal(PostHogSettings.DefaultApiHostUrl, settings.ApiHostUrl);
-        Assert.Equal("12345", settings.ProjectId);
-    }
-
-    [Fact]
-    public void AProjectTokenWithoutTheSecretKeyFailsStartup()
-    {
         // Without a secret key the SDK would ask PostHog on every check instead of evaluating locally.
-        Dictionary<string, string?> values = new(Configured) { ["PostHog:SecretKey"] = null };
+        Dictionary<string, string?> missingSecret = new(Configured) { ["PostHog:SecretKey"] = null };
+        Assert.Throws<InvalidOperationException>(() => PostHogSettings.FromConfiguration(Section(missingSecret)));
 
-        Assert.Throws<InvalidOperationException>(() => PostHogSettings.FromConfiguration(Section(values)));
-    }
+        PostHogSettings? full = PostHogSettings.FromConfiguration(Section(Configured));
+        Assert.NotNull(full);
+        Assert.Equal(PostHogSettings.DefaultHostUrl, full.HostUrl);
+        Assert.Equal(PostHogSettings.DefaultApiHostUrl, full.ApiHostUrl);
+        Assert.Equal(PostHogSettings.DefaultPersonSyncInterval, full.PersonSyncInterval);
+        Assert.Equal("12345", full.ProjectId);
+        Assert.True(full.SyncsPeople);
 
-    [Theory]
-    [InlineData("PostHog:ProjectId")]
-    [InlineData("PostHog:PersonalApiKey")]
-    public void WithoutWhatDeletingPeopleNeedsFlagsWorkButNoPeopleAreSent(string missing)
-    {
-        WebApplicationBuilder builder = WebApplication.CreateBuilder();
-        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>(Configured)
-        {
-            [missing] = null
-        });
-        builder.AddFeatureFlags();
-
-        using ServiceProvider services = builder.Services.BuildServiceProvider();
-
-        Assert.IsType<PostHogFeatureFlagEvaluator>(services.GetRequiredService<IFeatureFlagEvaluator>());
-        Assert.IsType<NoPostHogPeople>(services.GetRequiredService<IPostHogPeople>());
+        PostHogSettings? withoutPeople = PostHogSettings.FromConfiguration(Section(
+            new Dictionary<string, string?>(Configured) { ["PostHog:PersonalApiKey"] = " " }));
+        Assert.NotNull(withoutPeople);
+        Assert.False(withoutPeople.SyncsPeople);
     }
 
     [Fact]
-    public void PostHogDefaultsToEuCloudAndAFiveMinutePoll()
+    public void AddFeatureFlags_WithFullPostHogConfig_WiresEvaluatorPeopleClientAndSyncService()
     {
         WebApplicationBuilder builder = WebApplication.CreateBuilder();
         builder.Configuration.AddInMemoryCollection(Configured);
         builder.AddFeatureFlags();
 
         using ServiceProvider services = builder.Services.BuildServiceProvider();
-        PostHog.PostHogOptions options = services
-            .GetRequiredService<Microsoft.Extensions.Options.IOptions<PostHog.PostHogOptions>>().Value;
+        PostHog.PostHogOptions options = services.GetRequiredService<IOptions<PostHog.PostHogOptions>>().Value;
 
         Assert.IsType<PostHogFeatureFlagEvaluator>(services.GetRequiredService<IFeatureFlagEvaluator>());
         Assert.IsType<PostHogPeopleClient>(services.GetRequiredService<IPostHogPeople>());
@@ -80,63 +60,81 @@ public class FeatureFlagSetupTests
         Assert.Equal(FeatureFlagSetup.DefaultPollInterval, options.FeatureFlagPollInterval);
         // PostHog:PersonalApiKey is only for deleting people; flags keep the Project Secret API Key.
         Assert.Equal("phx_y", options.SecretKey);
+
+        List<IHostedService> hosted = services.GetServices<IHostedService>().ToList();
+        Assert.Contains(hosted, service => service is PostHogPersonSyncService);
+        Assert.DoesNotContain(hosted, service => service is PostHogPersonSyncOffWarning);
     }
 
     [Fact]
-    public void WithoutPostHogEveryFlagIsLeftToOverrides()
+    public void AddFeatureFlags_HandlesMissingPeopleConfigAndUnconfiguredPostHog()
     {
-        WebApplicationBuilder builder = WebApplication.CreateBuilder();
-        builder.AddFeatureFlags();
+        foreach (string missing in new[] { "PostHog:ProjectId", "PostHog:PersonalApiKey" })
+        {
+            WebApplicationBuilder partial = WebApplication.CreateBuilder();
+            partial.Configuration.AddInMemoryCollection(new Dictionary<string, string?>(Configured)
+            {
+                [missing] = null
+            });
+            partial.AddFeatureFlags();
 
-        using ServiceProvider services = builder.Services.BuildServiceProvider();
+            using ServiceProvider services = partial.Services.BuildServiceProvider();
+            Assert.IsType<PostHogFeatureFlagEvaluator>(services.GetRequiredService<IFeatureFlagEvaluator>());
+            Assert.IsType<NoPostHogPeople>(services.GetRequiredService<IPostHogPeople>());
+            List<IHostedService> hosted = services.GetServices<IHostedService>().ToList();
+            Assert.Contains(hosted, service => service is PostHogPersonSyncOffWarning);
+            Assert.DoesNotContain(hosted, service => service is PostHogPersonSyncService);
+        }
 
-        Assert.IsType<NoFeatureFlagEvaluator>(services.GetRequiredService<IFeatureFlagEvaluator>());
-        Assert.IsType<NoPostHogPeople>(services.GetRequiredService<IPostHogPeople>());
+        WebApplicationBuilder unconfigured = WebApplication.CreateBuilder();
+        unconfigured.AddFeatureFlags();
+        using ServiceProvider noPostHog = unconfigured.Services.BuildServiceProvider();
+        Assert.IsType<NoFeatureFlagEvaluator>(noPostHog.GetRequiredService<IFeatureFlagEvaluator>());
+        Assert.IsType<NoPostHogPeople>(noPostHog.GetRequiredService<IPostHogPeople>());
+        List<IHostedService> noHosted = noPostHog.GetServices<IHostedService>().ToList();
+        Assert.DoesNotContain(noHosted, service => service is PostHogPersonSyncService or PostHogPersonSyncOffWarning);
     }
 
     [Fact]
-    public void RequireFeatureRefusesAnUnknownKey()
+    public async Task RequireFeature_ValidatesKeyAndEnforcesAuthAndFlagState()
     {
         Assert.Throws<ArgumentException>(() => new FakeEndpointBuilder().RequireFeature("no-such-flag"));
+
+        // Missing AuthenticatedUser in HttpContext.Items answers 401 Unauthorized.
+        object? unauthenticated = await Invoke(new FeatureFlagServiceTests.FakeEvaluator { Enabled = ["beta"] },
+            "beta", authenticated: false);
+        Assert.IsType<UnauthorizedHttpResult>(unauthenticated);
+
+        object? off = await Invoke(new FeatureFlagServiceTests.FakeEvaluator(), "beta", authenticated: true);
+        Assert.IsType<NotFound>(off);
+
+        object? on = await Invoke(new FeatureFlagServiceTests.FakeEvaluator { Enabled = ["beta"] }, "beta",
+            authenticated: true);
+        Assert.Equal("endpoint ran", on);
     }
 
-    [Fact]
-    public async Task RequireFeatureAnswers404WhileTheFlagIsOff()
-    {
-        object? result = await Invoke(new FeatureFlagServiceTests.FakeEvaluator(), "beta");
-
-        Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.NotFound>(result);
-    }
-
-    [Fact]
-    public async Task RequireFeatureRunsTheEndpointWhileTheFlagIsOn()
-    {
-        object? result = await Invoke(new FeatureFlagServiceTests.FakeEvaluator { Enabled = ["beta"] }, "beta");
-
-        Assert.Equal("endpoint ran", result);
-    }
-
-    private static async Task<object?> Invoke(IFeatureFlagEvaluator evaluator, string key)
+    private static async Task<object?> Invoke(IFeatureFlagEvaluator evaluator, string key, bool authenticated)
     {
         ServiceCollection services = new();
         services.AddScoped(_ => FeatureFlagServiceTests.Service(evaluator));
         DefaultHttpContext http = new() { RequestServices = services.BuildServiceProvider() };
-        http.Items[AuthenticatedUser.HttpContextKey] = new AuthenticatedUser(Guid.NewGuid(), "ada", null, null,
-            null, true, UserRole.Editor, null, []);
+        if (authenticated)
+        {
+            http.Items[AuthenticatedUser.HttpContextKey] = new AuthenticatedUser(Guid.NewGuid(), "ada", null, null,
+                null, true, UserRole.Editor, null, []);
+        }
 
         RequireFeatureFilter filter = new(key);
         return await filter.InvokeAsync(new DefaultEndpointFilterInvocationContext(http),
             _ => ValueTask.FromResult<object?>("endpoint ran"));
     }
 
-    private static IConfigurationSection Section(Dictionary<string, string?> values)
-    {
-        return new ConfigurationBuilder().AddInMemoryCollection(values).Build().GetSection("PostHog");
-    }
+    private static IConfigurationSection Section(Dictionary<string, string?> values) =>
+        new ConfigurationBuilder().AddInMemoryCollection(values).Build().GetSection("PostHog");
 
-    private sealed class FakeEndpointBuilder : Microsoft.AspNetCore.Builder.IEndpointConventionBuilder
+    private sealed class FakeEndpointBuilder : IEndpointConventionBuilder
     {
-        public void Add(Action<Microsoft.AspNetCore.Builder.EndpointBuilder> convention)
+        public void Add(Action<EndpointBuilder> convention)
         {
         }
     }

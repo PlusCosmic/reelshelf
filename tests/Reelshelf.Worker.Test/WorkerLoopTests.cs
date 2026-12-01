@@ -5,14 +5,13 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 using Xunit;
 
 namespace Reelshelf.Worker.Test;
 
 /// <summary>
 /// The worker end to end against <see cref="FakeWorkerApi"/>: claim, download, encode with the real ffmpeg on clips
-/// generated with <c>lavfi</c>, upload, progress and completion.
+/// generated with <c>lavfi</c>, upload, progress, completion, shutdown and preemption.
 /// </summary>
 public sealed partial class WorkerLoopTests : IAsyncLifetime
 {
@@ -104,15 +103,21 @@ public sealed partial class WorkerLoopTests : IAsyncLifetime
     }
 
     [SvtAv1Fact]
-    public async Task Transcode_EncodesTheTrimmedSource_At60Fps_UploadsFramesFirst_AndCompletes()
+    public async Task Transcode_EncodesTrimmed120FpsSource_CappedAt60Fps_CleansStaleWorkdir_AndCompletes()
     {
-        string source = await GenerateAsync("source.mp4", "testsrc2=size=1280x720:rate=60:duration=4", audio: true,
-            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac");
+        // A stale job directory left by a crashed worker must be removed on StartAsync().
+        string staleDir = Path.Combine(WorkDirectory, "stale-job");
+        Directory.CreateDirectory(staleDir);
+        await File.WriteAllTextAsync(Path.Combine(staleDir, "leftover.tmp"), "stale");
+
+        string source = await GenerateAsync("source-120.mp4", "testsrc2=size=1280x720:rate=120:duration=4", audio: true,
+            "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac");
         api.Enqueue(JobTypes.Transcode, source, TranscodeOutputs,
             """{"source_key": "uploads/x", "trim_start_seconds": 0.5, "trim_end_seconds": 3.5}""");
 
         Assert.True(await RunOnceAsync());
 
+        Assert.False(Directory.Exists(staleDir));
         Assert.Null(api.Failure);
         JsonElement completion = Assert.IsType<JsonElement>(api.Completion);
         Assert.InRange(completion.GetProperty("length_seconds").GetDouble(), 2.9, 3.1);
@@ -130,7 +135,7 @@ public sealed partial class WorkerLoopTests : IAsyncLifetime
         Assert.Equal("av1", video.Video!.Codec);
         Assert.Equal("aac", video.Audio!.Codec);
         Assert.Equal(outputs.GetProperty("codecs").GetString(), Codecs.For(video));
-        // The source's 60 fps is kept, with a keyframe every second (60 frames).
+        // The 120 fps source is capped at 60 fps, with a keyframe every second (60 frames).
         Assert.Equal("60/1", await FrameRateAsync(api.Uploads[OutputFiles.Video].Path));
         AssertKeyframesAboutASecondApart(await KeyframeTimesAsync(api.Uploads[OutputFiles.Video].Path));
 
@@ -139,6 +144,7 @@ public sealed partial class WorkerLoopTests : IAsyncLifetime
         Assert.Null(preview.Audio);
         Assert.Equal(640, preview.Video.Width);
         Assert.InRange(preview.DurationSeconds, 2.5, 3.2);
+        Assert.Equal("15/1", await FrameRateAsync(api.Uploads[OutputFiles.Preview].Path));
 
         MediaInfo thumbnail = await ProbeAsync(api.Uploads[OutputFiles.Thumbnail].Path);
         Assert.Equal(1280, thumbnail.Video!.Width);
@@ -220,44 +226,18 @@ public sealed partial class WorkerLoopTests : IAsyncLifetime
     }
 
     [SvtAv1Fact]
-    public async Task FrameAccurateTrim_ReencodesExactlyTheRange()
-    {
-        string source = await Av1SourceAsync();
-        api.Enqueue(JobTypes.Trim, source, TrimOutputs,
-            """{"trim_start_seconds": 1.5, "trim_end_seconds": 3, "frame_accurate": true}""");
-
-        Assert.True(await RunOnceAsync());
-
-        Assert.Null(api.Failure);
-        Assert.InRange(api.Completion!.Value.GetProperty("length_seconds").GetDouble(), 1.4, 1.6);
-    }
-
-    [SvtAv1Fact]
-    public async Task Transcode_CapsAHighFrameRateSourceAt60()
-    {
-        string source = await GenerateAsync("source-120.mp4", "testsrc2=size=640x360:rate=120:duration=2", audio: false,
-            "-c:v", "libx264", "-pix_fmt", "yuv420p");
-        api.Enqueue(JobTypes.Transcode, source, TranscodeOutputs);
-
-        Assert.True(await RunOnceAsync());
-
-        Assert.Null(api.Failure);
-        Assert.Equal("60/1", await FrameRateAsync(api.Uploads[OutputFiles.Video].Path));
-        Assert.Equal("15/1", await FrameRateAsync(api.Uploads[OutputFiles.Preview].Path));
-    }
-
-    [SvtAv1Fact]
-    public async Task FrameAccurateTrim_KeepsTheInputsFrameRate()
+    public async Task FrameAccurateTrim_ReencodesExactRange_AndKeepsInputFrameRate()
     {
         string source = await GenerateAsync("av1-60.mp4", "testsrc2=size=640x360:rate=60:duration=4", audio: true,
             "-c:v", "libsvtav1", "-preset", "12", "-g", "60", "-pix_fmt", "yuv420p", "-c:a", "libopus",
             "-movflags", "+faststart");
         api.Enqueue(JobTypes.Trim, source, TrimOutputs,
-            """{"trim_start_seconds": 0.5, "trim_end_seconds": 3.5, "frame_accurate": true}""");
+            """{"trim_start_seconds": 0.5, "trim_end_seconds": 3, "frame_accurate": true}""");
 
         Assert.True(await RunOnceAsync());
 
         Assert.Null(api.Failure);
+        Assert.InRange(api.Completion!.Value.GetProperty("length_seconds").GetDouble(), 2.4, 2.6);
         Assert.Equal("60/1", await FrameRateAsync(api.Uploads[OutputFiles.Video].Path));
         AssertKeyframesAboutASecondApart(await KeyframeTimesAsync(api.Uploads[OutputFiles.Video].Path));
     }
@@ -324,6 +304,33 @@ public sealed partial class WorkerLoopTests : IAsyncLifetime
     }
 
     [SvtAv1Fact]
+    public async Task Shutdown_WithinGrace_CompletesJobInsteadOfReleasing()
+    {
+        string started = Path.Combine(root, "encode-started");
+        await UseFfmpegWrapperAsync("-progress", $"touch '{started}'", TimeSpan.FromMinutes(1));
+        string source = await GenerateAsync("short.mp4", "testsrc2=size=320x240:rate=30:duration=1", audio: false,
+            "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p");
+        api.Enqueue(JobTypes.Transcode, source, TranscodeOutputs);
+
+        WorkerLoop loop = services.GetRequiredService<WorkerLoop>();
+        await loop.StartAsync();
+        using CancellationTokenSource stopping = new();
+        Task<bool> run = loop.RunOnceAsync(stopping.Token);
+        while (!File.Exists(started) && !run.IsCompleted)
+        {
+            await Task.Delay(20);
+        }
+
+        await stopping.CancelAsync();
+        Assert.True(await run.WaitAsync(TimeSpan.FromSeconds(30)));
+
+        Assert.NotNull(api.Completion);
+        Assert.Null(api.Release);
+        Assert.Null(api.Failure);
+        Assert.Empty(Directory.EnumerateFileSystemEntries(WorkDirectory));
+    }
+
+    [SvtAv1Fact]
     public async Task Shutdown_BeforeTheEncode_ReleasesTheJobAtOnce()
     {
         // Frames take 30 s and the grace is a minute: only an immediate release finishes quickly.
@@ -347,25 +354,7 @@ public sealed partial class WorkerLoopTests : IAsyncLifetime
     }
 
     [SvtAv1Fact]
-    public async Task ACrashingEncode_FailsAsRetryable_AndIsNotReleased()
-    {
-        string started = Path.Combine(root, "encode-started");
-        await UseFfmpegWrapperAsync("-progress", $"touch '{started}'; kill -SEGV $$", TimeSpan.FromMinutes(1));
-        string source = await Av1SourceAsync();
-        api.Enqueue(JobTypes.Transcode, source, TranscodeOutputs);
-
-        Assert.True(await RunOnceAsync());
-
-        Assert.True(File.Exists(started));
-        Assert.Null(api.Completion);
-        Assert.Null(api.Release);
-        JsonElement failure = Assert.IsType<JsonElement>(api.Failure);
-        Assert.True(failure.GetProperty("retryable").GetBoolean());
-        Assert.Contains("SIGSEGV", failure.GetProperty("error").GetString());
-    }
-
-    [SvtAv1Fact]
-    public async Task ACrashDuringTheShutdownGrace_StillFailsTheJob()
+    public async Task ACrashDuringTheShutdownGrace_FailsAsRetryable_AndIsNotReleased()
     {
         // The encode crashes a second after it starts, while the shutdown's minute of grace is still running.
         string started = Path.Combine(root, "encode-started");
@@ -385,9 +374,51 @@ public sealed partial class WorkerLoopTests : IAsyncLifetime
         await stopping.CancelAsync();
         Assert.True(await run.WaitAsync(TimeSpan.FromSeconds(30)));
 
+        Assert.True(File.Exists(started));
+        Assert.Null(api.Completion);
         Assert.Null(api.Release);
         JsonElement failure = Assert.IsType<JsonElement>(api.Failure);
+        Assert.True(failure.GetProperty("retryable").GetBoolean());
         Assert.Contains("SIGSEGV", failure.GetProperty("error").GetString());
+        Assert.Empty(Directory.EnumerateFileSystemEntries(WorkDirectory));
+    }
+
+    [SvtAv1Fact]
+    public async Task Preemption_DuringTheEncode_ReleasesTheJobAtOnce_WithoutTheGrace()
+    {
+        ManualPreemption preemption = new();
+        await services.DisposeAsync();
+        services = BuildServices(new Dictionary<string, string?> { ["Worker:ShutdownGrace"] = "00:01:00" },
+            collection => collection.AddSingleton<IPreemptionNotice>(preemption));
+        string source = await GenerateAsync("long.mp4", "testsrc2=size=1280x720:rate=30:duration=60", audio: false,
+            "-c:v", "libx264", "-preset", "ultrafast");
+        WorkerJob job = api.Enqueue(JobTypes.Transcode, source, TranscodeOutputs);
+
+        WorkerLoop loop = services.GetRequiredService<WorkerLoop>();
+        await loop.StartAsync();
+        Task<bool> run = loop.RunOnceAsync(CancellationToken.None);
+        while (api.Progress.IsEmpty && !run.IsCompleted)
+        {
+            await Task.Delay(50);
+        }
+
+        Stopwatch elapsed = Stopwatch.StartNew();
+        preemption.Preempt();
+        Assert.True(await run.WaitAsync(TimeSpan.FromSeconds(20)));
+
+        // The minute's grace isn't waited out: a preempted VM has seconds left.
+        Assert.True(elapsed.Elapsed < TimeSpan.FromSeconds(10), $"The release took {elapsed.Elapsed}");
+        Assert.Null(api.Completion);
+        Assert.Null(api.Failure);
+        JsonElement release = Assert.IsType<JsonElement>(api.Release);
+        Assert.Equal(job.LeaseId, release.GetProperty("lease_id").GetGuid());
+        Assert.Empty(Directory.EnumerateFileSystemEntries(WorkDirectory));
+
+        // And nothing more is claimed.
+        api.Enqueue(JobTypes.Transcode, source, TranscodeOutputs);
+        int claims = api.Claims;
+        Assert.False(await loop.RunOnceAsync(CancellationToken.None));
+        Assert.Equal(claims, api.Claims);
     }
 
     [SvtAv1Fact]
@@ -431,50 +462,6 @@ public sealed partial class WorkerLoopTests : IAsyncLifetime
         Assert.True(elapsed.Elapsed < TimeSpan.FromSeconds(60), $"The worker took {elapsed.Elapsed} to exit");
         // The job's claim, then empty ones until the limit.
         Assert.True(api.Claims >= 3, $"Only {api.Claims} claims");
-    }
-
-    [SvtAv1Fact]
-    public async Task AnEmptyQueue_ClaimsNothing()
-    {
-        Assert.False(await RunOnceAsync());
-        Assert.Empty(api.Events);
-    }
-
-    private async Task<bool> RunOnceAsync()
-    {
-        WorkerLoop loop = services.GetRequiredService<WorkerLoop>();
-        await loop.StartAsync();
-        using CancellationTokenSource timeout = new(TimeSpan.FromMinutes(3));
-        return await loop.RunOnceAsync(timeout.Token);
-    }
-
-    private void AssertUploadHeaders(IEnumerable<string> names)
-    {
-        foreach (string name in names)
-        {
-            FakeWorkerApi.Upload upload = api.Uploads[name];
-            Assert.Equal(OutputFiles.ContentType(name), upload.ContentType);
-            Assert.Equal("public, max-age=31536000, immutable", upload.CacheControl);
-            Assert.True(upload.Length > 0, $"{name} is empty");
-        }
-    }
-
-    /// <summary>The first report with thumbnails_ready comes after all six frames are uploaded, and before av1.mp4.</summary>
-    private void AssertFramesReportedAfterUpload()
-    {
-        List<string> events = api.Events.ToList();
-        int ready = api.Progress.ToList().FindIndex(report => report.GetProperty("thumbnails_ready").GetBoolean());
-        Assert.True(ready >= 0, "thumbnails_ready was never reported");
-        int readyEvent = events.Select((name, index) => (name, index)).Where(pair => pair.name == "progress")
-            .ElementAt(ready).index;
-        foreach (string frame in OutputFiles.Frames)
-        {
-            Assert.True(events.IndexOf($"upload:{frame}") < readyEvent, $"{frame} was uploaded after thumbnails_ready");
-        }
-
-        int video = events.IndexOf($"upload:{OutputFiles.Video}");
-        Assert.True(video < 0 || video > readyEvent, "av1.mp4 was uploaded before thumbnails_ready");
-        Assert.Equal("complete", events[^1]);
     }
 
     [SvtAv1Fact]
@@ -615,8 +602,29 @@ public sealed partial class WorkerLoopTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task OverflowWorker_DoesNotAdvertiseStreamingCapability()
+    public async Task StreamTranscode_AbortedUpload_FailsCleanlyWithoutEncoding()
     {
+        // GetPart returns 404 NoSuchUpload and no completed object exists at /storage/source.
+        api.SimulateNoSuchUploadForMissingParts = true;
+        api.EnqueueStreaming(partSize: 1024 * 1024, partCount: 4, declaredSize: 4 * 1024 * 1024, TranscodeOutputs);
+
+        Assert.True(await RunOnceAsync());
+
+        Assert.Null(api.Completion);
+        Assert.False(api.Uploads.ContainsKey(OutputFiles.Video));
+        JsonElement failure = Assert.IsType<JsonElement>(api.Failure);
+        Assert.False(failure.GetProperty("retryable").GetBoolean());
+        Assert.Contains("aborted", failure.GetProperty("error").GetString(), StringComparison.OrdinalIgnoreCase);
+        Assert.Empty(Directory.EnumerateFileSystemEntries(WorkDirectory));
+    }
+
+    [Fact]
+    public async Task AnEmptyQueue_ClaimsNothing_AndOverflowWorkerOmitsStreamingCapability()
+    {
+        Assert.False(await RunOnceAsync());
+        Assert.Empty(api.Events);
+        Assert.Equal(JobTypes.StreamTranscode, api.LastClaimCapabilities);
+
         await services.DisposeAsync();
         services = BuildServices(new Dictionary<string, string?>
         {
@@ -624,7 +632,45 @@ public sealed partial class WorkerLoopTests : IAsyncLifetime
         });
 
         Assert.False(await RunOnceAsync());
+        Assert.Empty(api.Events);
         Assert.Null(api.LastClaimCapabilities);
+    }
+
+    private async Task<bool> RunOnceAsync()
+    {
+        WorkerLoop loop = services.GetRequiredService<WorkerLoop>();
+        await loop.StartAsync();
+        using CancellationTokenSource timeout = new(TimeSpan.FromMinutes(3));
+        return await loop.RunOnceAsync(timeout.Token);
+    }
+
+    private void AssertUploadHeaders(IEnumerable<string> names)
+    {
+        foreach (string name in names)
+        {
+            FakeWorkerApi.Upload upload = api.Uploads[name];
+            Assert.Equal(OutputFiles.ContentType(name), upload.ContentType);
+            Assert.Equal("public, max-age=31536000, immutable", upload.CacheControl);
+            Assert.True(upload.Length > 0, $"{name} is empty");
+        }
+    }
+
+    /// <summary>The first report with thumbnails_ready comes after all six frames are uploaded, and before av1.mp4.</summary>
+    private void AssertFramesReportedAfterUpload()
+    {
+        List<string> events = api.Events.ToList();
+        int ready = api.Progress.ToList().FindIndex(report => report.GetProperty("thumbnails_ready").GetBoolean());
+        Assert.True(ready >= 0, "thumbnails_ready was never reported");
+        int readyEvent = events.Select((name, index) => (name, index)).Where(pair => pair.name == "progress")
+            .ElementAt(ready).index;
+        foreach (string frame in OutputFiles.Frames)
+        {
+            Assert.True(events.IndexOf($"upload:{frame}") < readyEvent, $"{frame} was uploaded after thumbnails_ready");
+        }
+
+        int video = events.IndexOf($"upload:{OutputFiles.Video}");
+        Assert.True(video < 0 || video > readyEvent, "av1.mp4 was uploaded before thumbnails_ready");
+        Assert.Equal("complete", events[^1]);
     }
 
     private async Task<string> Av1SourceAsync() =>
@@ -691,4 +737,13 @@ public sealed partial class WorkerLoopTests : IAsyncLifetime
 
     [GeneratedRegex(@"^av01\.0\.\d\dM\.08,mp4a\.40\.2$")]
     private static partial Regex Av1WithAac();
+
+    private sealed class ManualPreemption : IPreemptionNotice
+    {
+        private readonly CancellationTokenSource source = new();
+
+        public CancellationToken Preempted => source.Token;
+
+        public void Preempt() => source.Cancel();
+    }
 }

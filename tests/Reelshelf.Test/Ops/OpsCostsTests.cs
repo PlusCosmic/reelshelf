@@ -24,7 +24,7 @@ public class OpsCostsTests
     private static readonly DateOnly Today = new(2026, 11, 12);
 
     [Fact]
-    public void TheWindowCoversLastMonthAndThe30Days()
+    public void CostWindow_CoversLastMonthAndThe30Days_AndBreakdownKeepsTheLargest()
     {
         Assert.Equal(new DateOnly(2026, 10, 1), CostWindow.ReadStart(Today));
         Assert.Equal(new DateOnly(2026, 10, 14), CostWindow.DailyStart(Today));
@@ -32,11 +32,7 @@ public class OpsCostsTests
         Assert.Equal(new DateOnly(2026, 1, 31), CostWindow.ReadStart(new DateOnly(2026, 3, 1)));
         // Late in a month after a short one, last month's first comes first.
         Assert.Equal(new DateOnly(2026, 2, 1), CostWindow.ReadStart(new DateOnly(2026, 3, 31)));
-    }
 
-    [Fact]
-    public void ABreakdownKeepsTheLargestAndAddsUpTheRest()
-    {
         List<CostEntry> entries = Enumerable.Range(1, 15)
             .Select(i => new CostEntry(Today, $"service-{i:00}", i))
             .Append(new CostEntry(Today, "rounds to nothing", 0.001m))
@@ -48,7 +44,7 @@ public class OpsCostsTests
     }
 
     [Fact]
-    public async Task Aws_ReadsCostExplorerDailyByService_InUsEast1_AcrossPages()
+    public async Task Aws_ReadsCostExplorerDailyByService_InUsEast1_AcrossPages_AndReportsErrors()
     {
         FakeHttp http = new(request =>
         {
@@ -88,23 +84,19 @@ public class OpsCostsTests
         Assert.Contains("\"Granularity\":\"DAILY\"", first.Body);
         Assert.Contains("\"Key\":\"SERVICE\"", first.Body);
         Assert.Contains("UnblendedCost", first.Body);
-    }
 
-    [Fact]
-    public async Task Aws_WithHalfAKey_SaysSo_AndARefusalNamesItsCode()
-    {
         AwsCostSource half = new(Options(new OpsCostsOptions { Aws = new OpsCostsAwsOptions { AccessKeyId = "AKIA" } }));
         Assert.True(half.IsConfigured);
         CostSourceException missing =
             await Assert.ThrowsAsync<CostSourceException>(() => half.ReadAsync(Today, CancellationToken.None));
         Assert.Contains("needs both", missing.Message);
 
-        FakeHttp http = new(_ => (HttpStatusCode.BadRequest,
+        FakeHttp refusedHttp = new(_ => (HttpStatusCode.BadRequest,
             "{\"__type\":\"AccessDeniedException\",\"message\":\"User is not authorized to perform: ce:GetCostAndUsage\"}"));
         AwsCostSource refused = new(Options(new OpsCostsOptions
         {
             Aws = new OpsCostsAwsOptions { AccessKeyId = "AKIAEXAMPLE", SecretAccessKey = "secret" }
-        }), new FakeAwsHttpClientFactory(http));
+        }), new FakeAwsHttpClientFactory(refusedHttp));
         CostSourceException denied =
             await Assert.ThrowsAsync<CostSourceException>(() => refused.ReadAsync(Today, CancellationToken.None));
         Assert.Contains("AccessDeniedException", denied.Message);
@@ -112,7 +104,7 @@ public class OpsCostsTests
     }
 
     [Fact]
-    public async Task OpenAi_ReadsTheCostsApiByLineItem_FollowingPages()
+    public async Task OpenAi_ReadsTheCostsApiByLineItem_FollowingPages_AndReports401WithoutLeakingKey()
     {
         long oct2 = Unix(new DateOnly(2026, 10, 2));
         long nov3 = Unix(new DateOnly(2026, 11, 3));
@@ -145,6 +137,17 @@ public class OpsCostsTests
         Assert.Contains("bucket_width=1d", first.Uri.Query);
         Assert.Contains("group_by=line_item", first.Uri.Query);
         Assert.Equal("Bearer sk-admin-x", first.Headers["Authorization"]);
+
+        FakeHttp unauthorizedHttp = new(_ => (HttpStatusCode.Unauthorized,
+            """{"error":{"message":"Incorrect API key provided."}}"""));
+        OpenAiCostSource unauthorizedSource = new(
+            Options(new OpsCostsOptions { OpenAi = new() { AdminKey = "sk-admin-x" } }),
+            new FakeHttpClientFactory(unauthorizedHttp));
+        CostSourceException refused = await Assert.ThrowsAsync<CostSourceException>(() =>
+            unauthorizedSource.ReadAsync(Today, CancellationToken.None));
+        Assert.Contains("401 (the key was refused)", refused.Message);
+        Assert.Contains("Incorrect API key provided.", refused.Message);
+        Assert.DoesNotContain("sk-admin-x", refused.Message);
     }
 
     [Fact]
@@ -183,9 +186,9 @@ public class OpsCostsTests
     }
 
     [Fact]
-    public async Task OpenRouter_WithAManagementKey_ReadsActivityByModel_AndTodayFromTheAppsKeys()
+    public async Task OpenRouter_ReadsActivityAndCreditsWithManagementKey_AndMonthAndTodayWithAppKeysOnly()
     {
-        FakeHttp http = new(request => request.Uri.AbsolutePath switch
+        FakeHttp mgmtHttp = new(request => request.Uri.AbsolutePath switch
         {
             "/api/v1/activity" => Json("""
                                        {"data":[
@@ -204,41 +207,39 @@ public class OpsCostsTests
             ("LegendDetection:Providers:openrouter:ApiKey", "sk-or-legends"),
             // The same key twice counts once.
             ("ClipSummary:Providers:openrouter:ApiKey", "sk-or-legends"));
-        OpenRouterCostSource source = new(
+        OpenRouterCostSource mgmtSource = new(
             Options(new OpsCostsOptions { OpenRouter = new() { ManagementKey = "sk-or-mgmt" } }), configuration,
-            new FakeHttpClientFactory(http));
+            new FakeHttpClientFactory(mgmtHttp));
 
-        ProviderCosts costs = await source.ReadAsync(Today, CancellationToken.None);
+        ProviderCosts mgmtCosts = await mgmtSource.ReadAsync(Today, CancellationToken.None);
 
-        Assert.Equal(2.75m + 0.5m, costs.MonthToDate);
-        Assert.Null(costs.LastMonth);
-        Assert.Equal(74.75m, costs.Balance);
-        Assert.Equal(0.5m, costs.Daily.Single(d => d.Date == Today).Amount);
-        Assert.Equal(["google/gemini-3.5-transcribe", "typesafe/jev-1.14"], costs.Breakdown.Select(item => item.Name));
-        Assert.Equal(2, http.Requests.Count(r => r.Uri.AbsolutePath == "/api/v1/key"));
-        Assert.All(http.Requests.Where(r => r.Uri.AbsolutePath != "/api/v1/key"),
+        Assert.Equal(2.75m + 0.5m, mgmtCosts.MonthToDate);
+        Assert.Null(mgmtCosts.LastMonth);
+        Assert.Equal(74.75m, mgmtCosts.Balance);
+        Assert.Equal(0.5m, mgmtCosts.Daily.Single(d => d.Date == Today).Amount);
+        Assert.Equal(["google/gemini-3.5-transcribe", "typesafe/jev-1.14"],
+            mgmtCosts.Breakdown.Select(item => item.Name));
+        Assert.Equal(2, mgmtHttp.Requests.Count(r => r.Uri.AbsolutePath == "/api/v1/key"));
+        Assert.All(mgmtHttp.Requests.Where(r => r.Uri.AbsolutePath != "/api/v1/key"),
             r => Assert.Equal("Bearer sk-or-mgmt", r.Headers["Authorization"]));
+
+        FakeHttp appKeyHttp = new(_ => Json("""{"data":{"usage":40,"usage_daily":0.4,"usage_monthly":2.4}}"""));
+        OpenRouterCostSource appKeySource = new(Options(new OpsCostsOptions()),
+            Configuration(("ClipTranscription:OpenRouterApiKey", "sk-or-transcribe")),
+            new FakeHttpClientFactory(appKeyHttp));
+        Assert.True(appKeySource.IsConfigured);
+
+        ProviderCosts appKeyCosts = await appKeySource.ReadAsync(Today, CancellationToken.None);
+
+        Assert.Equal(2.4m, appKeyCosts.MonthToDate);
+        Assert.Null(appKeyCosts.LastMonth);
+        Assert.Equal([new OpsCostDay(Today, 0.4m)], appKeyCosts.Daily);
+        Assert.Empty(appKeyCosts.Breakdown);
+        Assert.Single(appKeyHttp.Requests);
     }
 
     [Fact]
-    public async Task OpenRouter_WithOnlyTheAppsKey_GivesThisMonthAndToday()
-    {
-        FakeHttp http = new(_ => Json("""{"data":{"usage":40,"usage_daily":0.4,"usage_monthly":2.4}}"""));
-        OpenRouterCostSource source = new(Options(new OpsCostsOptions()),
-            Configuration(("ClipTranscription:OpenRouterApiKey", "sk-or-transcribe")), new FakeHttpClientFactory(http));
-        Assert.True(source.IsConfigured);
-
-        ProviderCosts costs = await source.ReadAsync(Today, CancellationToken.None);
-
-        Assert.Equal(2.4m, costs.MonthToDate);
-        Assert.Null(costs.LastMonth);
-        Assert.Equal([new OpsCostDay(Today, 0.4m)], costs.Daily);
-        Assert.Empty(costs.Breakdown);
-        Assert.Single(http.Requests);
-    }
-
-    [Fact]
-    public async Task Stripe_AddsUpGrossAndNet_LeavingOutPayouts()
+    public async Task Stripe_AddsUpGrossAndNet_LeavingOutPayouts_AndReportsMissingBalancePermission()
     {
         long oct = new DateTimeOffset(2026, 10, 15, 9, 0, 0, TimeSpan.Zero).ToUnixTimeSeconds();
         long nov = new DateTimeOffset(2026, 11, 3, 9, 0, 0, TimeSpan.Zero).ToUnixTimeSeconds();
@@ -263,19 +264,15 @@ public class OpsCostsTests
         Assert.Equal(10m, costs.LastMonth);
         Assert.Contains($"created[gte]={new DateTimeOffset(2026, 10, 1, 0, 0, 0, TimeSpan.Zero).ToUnixTimeSeconds()}",
             Uri.UnescapeDataString(http.Requests[0].Uri.Query));
-    }
 
-    [Fact]
-    public async Task Stripe_WhenTheRestrictedKeyCantReadBalances_SaysWhatToGrant()
-    {
-        FakeHttp http = new(_ => (HttpStatusCode.Forbidden,
+        FakeHttp forbiddenHttp = new(_ => (HttpStatusCode.Forbidden,
             """{"error":{"message":"The provided key 'rk_test_***' does not have the required permissions for this endpoint.","type":"invalid_request_error"}}"""));
-        ServiceProvider services = new ServiceCollection()
-            .AddSingleton<IStripeBilling>(new StripeBilling(StripeClient(http)))
+        ServiceProvider forbiddenServices = new ServiceCollection()
+            .AddSingleton<IStripeBilling>(new StripeBilling(StripeClient(forbiddenHttp)))
             .BuildServiceProvider();
 
         CostSourceException refused = await Assert.ThrowsAsync<CostSourceException>(
-            () => new StripeRevenueSource(services).ReadAsync(Today, CancellationToken.None));
+            () => new StripeRevenueSource(forbiddenServices).ReadAsync(Today, CancellationToken.None));
         Assert.Contains("Balance", refused.Message);
         Assert.False(new StripeRevenueSource(new ServiceCollection().BuildServiceProvider()).IsConfigured);
     }
@@ -308,45 +305,78 @@ public class OpsCostsTests
     }
 
     [Fact]
-    public async Task AProviderIsReadOnItsOwnInterval_AndAFailureKeepsTheLastNumbers()
+    public async Task OpsCosts_RefreshesOnIntervals_RetriesFailuresSooner_FormatsErrors_PropagatesCancellation_AndExcludesNonUsdCosts()
     {
         FakeTime time = new(Now);
-        IOptionsMonitor<OpsCostsOptions> options = Options(new OpsCostsOptions());
+        IOptionsMonitor<OpsCostsOptions> options = Options(new OpsCostsOptions { RetryAfter = TimeSpan.FromMinutes(15) });
         FakeSource aws = new("aws", TimeSpan.FromHours(6), 10m);
         FakeSource openai = new("openai", null, 2.5m);
+        FakeSource eurCost = new("openrouter", null, 50m, CostKinds.Cost, "EUR");
         FakeSource stripe = new("stripe", null, 99m, CostKinds.Revenue);
         FakeSource anthropic = new("anthropic", null, 0m) { Configured = false };
-        OpsCosts costs = Costs(options, time, aws, openai, stripe, anthropic);
+        OpsCosts costs = Costs(options, time, aws, openai, eurCost, stripe, anthropic);
 
         OpsCostsResponse before = costs.Snapshot();
-        Assert.All(before.Providers.Take(3), p => Assert.Equal(CostStatuses.Pending, p.Status));
+        Assert.All(before.Providers.Take(4), p => Assert.Equal(CostStatuses.Pending, p.Status));
 
         await costs.RefreshDueAsync(CancellationToken.None);
         OpsCostsResponse first = costs.Snapshot();
+        // Revenue (stripe) and non-USD cost (eurCost) are both excluded from MonthToDateUsd.
         Assert.Equal(12.5m, first.MonthToDateUsd);
         Assert.Equal(CostStatuses.Ok, first.Providers[0].Status);
         Assert.Equal(Now, first.Providers[0].LastSuccessAt);
-        Assert.Equal(CostStatuses.NotConfigured, first.Providers[3].Status);
+        Assert.Equal(CostStatuses.NotConfigured, first.Providers[4].Status);
 
-        // An hour on, everything but AWS is read again; OpenAI fails and keeps its numbers.
+        // An hour on, everything but AWS is read again; failures keep prior numbers and format each exception type.
         time.Advance(TimeSpan.FromHours(1));
-        openai.Fail = "OpenAI answered 401 (the key was refused)";
+        openai.Fail = new CostSourceException("OpenAI answered 401 (the key was refused)");
+        eurCost.Fail = new HttpRequestException("connection refused");
+        stripe.Fail = new InvalidOperationException("unexpected");
         await costs.RefreshDueAsync(CancellationToken.None);
         Assert.Equal(1, aws.Reads);
         Assert.Equal(2, openai.Reads);
+        Assert.Equal(2, eurCost.Reads);
         Assert.Equal(2, stripe.Reads);
-        OpsCostProvider failed = costs.Snapshot().Providers[1];
-        Assert.Equal(CostStatuses.Failed, failed.Status);
-        Assert.Equal("OpenAI answered 401 (the key was refused)", failed.Error);
-        Assert.Equal(Now, failed.LastSuccessAt);
-        Assert.Equal(2.5m, failed.MonthToDate);
 
-        // Six hours on, AWS is read again; OpenAI recovers.
-        time.Advance(TimeSpan.FromHours(5));
+        OpsCostsResponse afterFailure = costs.Snapshot();
+        OpsCostProvider failedOpenAi = afterFailure.Providers[1];
+        Assert.Equal(CostStatuses.Failed, failedOpenAi.Status);
+        Assert.Equal("OpenAI answered 401 (the key was refused)", failedOpenAi.Error);
+        Assert.Equal(Now, failedOpenAi.LastSuccessAt);
+        Assert.Equal(2.5m, failedOpenAi.MonthToDate);
+        Assert.Equal("Couldn't reach it: connection refused", afterFailure.Providers[2].Error);
+        Assert.Equal("Couldn't read it: InvalidOperationException", afterFailure.Providers[3].Error);
+
+        // Before RetryAfter (15m), failures aren't retried; at RetryAfter they retry sooner than RefreshInterval (1h).
+        time.Advance(TimeSpan.FromMinutes(10));
+        await costs.RefreshDueAsync(CancellationToken.None);
+        Assert.Equal(2, openai.Reads);
+        Assert.Equal(2, eurCost.Reads);
+        Assert.Equal(2, stripe.Reads);
+
+        time.Advance(TimeSpan.FromMinutes(5));
         openai.Fail = null;
+        eurCost.Fail = null;
+        stripe.Fail = null;
+        await costs.RefreshDueAsync(CancellationToken.None);
+        Assert.Equal(1, aws.Reads);
+        Assert.Equal(3, openai.Reads);
+        Assert.Equal(3, eurCost.Reads);
+        Assert.Equal(3, stripe.Reads);
+        Assert.Equal(CostStatuses.Ok, costs.Snapshot().Providers[1].Status);
+
+        // Six hours after its first read, AWS is read again.
+        time.Advance(TimeSpan.FromHours(5));
         await costs.RefreshDueAsync(CancellationToken.None);
         Assert.Equal(2, aws.Reads);
-        Assert.Equal(CostStatuses.Ok, costs.Snapshot().Providers[1].Status);
+
+        // Caller cancellation propagates instead of being recorded as a provider failure.
+        time.Advance(TimeSpan.FromHours(6));
+        using CancellationTokenSource cts = new();
+        aws.Fail = new OperationCanceledException(cts.Token);
+        cts.Cancel();
+        await Assert.ThrowsAsync<OperationCanceledException>(() => costs.RefreshDueAsync(cts.Token));
+        Assert.Equal(CostStatuses.Ok, costs.Snapshot().Providers[0].Status);
     }
 
     private static OpsCosts Costs(IOptionsMonitor<OpsCostsOptions> options, TimeProvider time,
@@ -397,11 +427,11 @@ public class OpsCostsTests
         public void Advance(TimeSpan by) => _now += by;
     }
 
-    private sealed class FakeSource(string provider, TimeSpan? every, decimal monthToDate, string kind = CostKinds.Cost)
-        : ICostSource
+    private sealed class FakeSource(string provider, TimeSpan? every, decimal monthToDate, string kind = CostKinds.Cost,
+        string currency = "USD") : ICostSource
     {
         public int Reads { get; private set; }
-        public string? Fail { get; set; }
+        public Exception? Fail { get; set; }
         public bool Configured { get; init; } = true;
 
         public string Provider => provider;
@@ -413,8 +443,8 @@ public class OpsCostsTests
         {
             Reads++;
             return Fail is { } error
-                ? throw new CostSourceException(error)
-                : Task.FromResult(new ProviderCosts("USD", monthToDate, null, [], []));
+                ? throw error
+                : Task.FromResult(new ProviderCosts(currency, monthToDate, null, [], []));
         }
     }
 

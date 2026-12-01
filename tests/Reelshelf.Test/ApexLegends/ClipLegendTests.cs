@@ -52,24 +52,17 @@ public class ClipLegendTests
     }
 
     [PostgresFact]
-    public async Task AnApexClip_CarriesItsLatestSucceededRun()
+    public async Task ResolvedLegend_PrefersLabelThenLatestSucceededRun_ForApexOnly()
     {
         await using TestDatabase test = await TestDatabase.CreateAsync();
-        Guid clipId = await test.AddClipAsync(Apex);
-        await test.AddRunAsync(clipId, "succeeded", "Bloodhound", completedMinutesAgo: 30);
-        await test.AddRunAsync(clipId, "succeeded", "Wraith", completedMinutesAgo: 20);
-        await test.AddRunAsync(clipId, "failed", "Octane", completedMinutesAgo: 10);
-        await test.AddRunAsync(clipId, "succeeded", "Lifeline", completedMinutesAgo: 5, trigger: "eval");
-        await test.AddRunAsync(clipId, "succeeded", "Horizon", completedMinutesAgo: 1, archived: true);
 
-        Assert.Equal("Wraith", await test.LegendAsync(clipId));
-        Assert.Equal("Wraith", await test.ListedLegendAsync(clipId));
-    }
+        Guid latestRun = await test.AddClipAsync(Apex);
+        await test.AddRunAsync(latestRun, "succeeded", "Bloodhound", completedMinutesAgo: 30);
+        await test.AddRunAsync(latestRun, "succeeded", "Wraith", completedMinutesAgo: 20);
+        await test.AddRunAsync(latestRun, "failed", "Octane", completedMinutesAgo: 10);
+        await test.AddRunAsync(latestRun, "succeeded", "Lifeline", completedMinutesAgo: 5, trigger: "eval");
+        await test.AddRunAsync(latestRun, "succeeded", "Horizon", completedMinutesAgo: 1, archived: true);
 
-    [PostgresFact]
-    public async Task ALabel_WinsOverRuns_EvenWhenItSaysTheLegendCantBeTold()
-    {
-        await using TestDatabase test = await TestDatabase.CreateAsync();
         Guid labelled = await test.AddClipAsync(Apex);
         Guid cantTell = await test.AddClipAsync(Apex);
         foreach (Guid clipId in new[] { labelled, cantTell })
@@ -82,23 +75,29 @@ public class ClipLegendTests
             VALUES (@Labelled, 'Mad Maggie'), (@CantTell, NULL)
             """, new { Labelled = labelled, CantTell = cantTell });
 
-        Assert.Equal("Mad Maggie", await test.LegendAsync(labelled));
-        Assert.Null(await test.LegendAsync(cantTell));
-    }
-
-    [PostgresFact]
-    public async Task OtherGames_AndUnknownLegends_CarryNone()
-    {
-        await using TestDatabase test = await TestDatabase.CreateAsync();
         Guid otherGame = await test.AddClipAsync(Other);
         await test.AddRunAsync(otherGame, "succeeded", "Wraith", completedMinutesAgo: 1);
         Guid notOnTheSheet = await test.AddClipAsync(Apex);
         await test.AddRunAsync(notOnTheSheet, "succeeded", "Someone New", completedMinutesAgo: 1);
         Guid undetected = await test.AddClipAsync(Apex);
 
+        Assert.Equal("Wraith", await test.LegendAsync(latestRun));
+        Assert.Equal("Wraith", await test.ListedLegendAsync(latestRun));
+
+        Assert.Equal("Mad Maggie", await test.LegendAsync(labelled));
+        Assert.Equal("Mad Maggie", await test.ListedLegendAsync(labelled));
+
+        Assert.Null(await test.LegendAsync(cantTell));
+        Assert.Null(await test.ListedLegendAsync(cantTell));
+
         Assert.Null(await test.LegendAsync(otherGame));
+        Assert.Null(await test.ListedLegendAsync(otherGame));
+
         Assert.Null(await test.LegendAsync(notOnTheSheet));
+        Assert.Null(await test.ListedLegendAsync(notOnTheSheet));
+
         Assert.Null(await test.LegendAsync(undetected));
+        Assert.Null(await test.ListedLegendAsync(undetected));
     }
 
     [PostgresFact]

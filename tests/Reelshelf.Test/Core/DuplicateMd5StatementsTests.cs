@@ -36,12 +36,14 @@ public class DuplicateMd5StatementsTests
             await connection.ExecuteAsync("INSERT INTO app_user (id) VALUES (@owner), (@other)", new { owner, other });
             await InsertClip(connection, owner, book, "aaa");
             await InsertClip(connection, owner, book, "aaa");
+            await InsertClip(connection, owner, book, null);
+            await InsertClip(connection, owner, book, "eee", binned: true);
             await InsertClip(connection, owner, otherBook, "bbb");
             await InsertClip(connection, other, book, "ccc");
 
-            HashSet<string> found = await statements.FindExistingMd5Hashes(owner, book, ["aaa", "bbb", "ccc", "ddd"]);
+            HashSet<string> found = await statements.FindExistingMd5Hashes(owner, book, ["aaa", "bbb", "ccc", "ddd", "eee"]);
 
-            Assert.Equal(["aaa"], found);
+            Assert.Equal(["aaa", "eee"], found.Order());
             Assert.Empty(await statements.FindExistingMd5Hashes(owner, book, []));
         }
         finally
@@ -50,9 +52,9 @@ public class DuplicateMd5StatementsTests
         }
     }
 
-    private static Task InsertClip(NpgsqlConnection connection, Guid owner, Guid category, string md5) =>
+    private static Task InsertClip(NpgsqlConnection connection, Guid owner, Guid category, string? md5, bool binned = false) =>
         connection.ExecuteAsync("""
-            INSERT INTO clip (id, owner_id, video_id, game_category_id, md5_hash)
-            VALUES (@id, @owner, @id, @category, @md5)
-            """, new { id = Guid.NewGuid(), owner, category, md5 });
+            INSERT INTO clip (id, owner_id, video_id, game_category_id, md5_hash, binned_at)
+            VALUES (@id, @owner, @id, @category, @md5, CASE WHEN @binned THEN now() END)
+            """, new { id = Guid.NewGuid(), owner, category, md5, binned });
 }

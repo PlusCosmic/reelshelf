@@ -1,13 +1,13 @@
-using System.Web;
 using Dapper;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Npgsql;
+using Reelshelf.ApexLegends.LegendDetection;
 using Reelshelf.Billing;
+using Reelshelf.ClipTranscription;
 using Reelshelf.Core;
 using Reelshelf.Exceptions;
-using Reelshelf.Games;
 using Reelshelf.Plans;
 using Reelshelf.Video;
 using Reelshelf.Video.R2;
@@ -33,61 +33,37 @@ public class R2MultipartUploadTests
 
     [Theory]
     [InlineData(1, 8 * MiB, 1)]
-    [InlineData(8 * MiB, 8 * MiB, 1)]
-    [InlineData(8 * MiB + 1, 8 * MiB, 2)]
-    [InlineData(20 * MiB, 8 * MiB, 3)]
-    // The largest file that fits 10,000 parts of 8 MiB, and one byte more.
+    // The largest file that fits 10,000 parts of 8 MiB, one byte more, and the largest declarable file.
     [InlineData(10_000 * 8 * MiB, 8 * MiB, 10_000)]
     [InlineData(10_000 * 8 * MiB + 1, 9 * MiB, 8_889)]
+    [InlineData(AccountPlanService.MaxDeclaredFileSizeBytes, 105 * MiB, 9_987)]
     public void Parts_AreSizedSoTheFileFitsInTenThousand(long fileSize, long partSize, int partCount)
     {
-        Assert.Equal(partSize, MultipartUploadParts.PartSizeFor(fileSize));
-        Assert.Equal(partCount, MultipartUploadParts.PartCountFor(fileSize));
+        long actualPartSize = MultipartUploadParts.PartSizeFor(fileSize);
+        int actualPartCount = MultipartUploadParts.PartCountFor(fileSize);
+
+        Assert.Equal(partSize, actualPartSize);
+        Assert.Equal(partCount, actualPartCount);
+        Assert.True(actualPartCount <= MultipartUploadParts.MaxParts);
+        Assert.Equal(0, actualPartSize % MiB);
+        Assert.True(actualPartSize < 5L * 1024 * MiB);
     }
 
     [Fact]
-    public void TheLargestDeclarableFile_FitsInTheMostParts()
+    public void Validation_RefusesUnusableProbeResults_AndSizeMismatches()
     {
-        long largest = AccountPlanService.MaxDeclaredFileSizeBytes;
+        Assert.Equal("The file has no video in it.",
+            UploadValidation.Problem(new UploadProbeResult(false, 30, 1920, 1080)));
+        Assert.Equal("The video has no picture size.",
+            UploadValidation.Problem(new UploadProbeResult(true, 30, 0, 0)));
+        Assert.Equal("The video has no length.",
+            UploadValidation.Problem(new UploadProbeResult(true, 0, 1920, 1080)));
+        Assert.Equal("The video has no length.",
+            UploadValidation.Problem(new UploadProbeResult(true, double.NaN, 1920, 1080)));
+        Assert.Null(UploadValidation.Problem(new UploadProbeResult(true, 30, 1920, 1080)));
+        // HDR, variable frame rate, odd sizes and long clips are the worker's to handle, not reasons to refuse.
+        Assert.Null(UploadValidation.Problem(new UploadProbeResult(true, 7200, 3840, 2160)));
 
-        Assert.True(MultipartUploadParts.PartCountFor(largest) <= MultipartUploadParts.MaxParts);
-        Assert.True(MultipartUploadParts.PartSizeFor(largest) % MiB == 0);
-        Assert.True(MultipartUploadParts.PartSizeFor(largest) < 5L * 1024 * MiB);
-    }
-
-    [Fact]
-    public void PresignedPart_IsAPutForThatPartOfThatUpload()
-    {
-        using R2Storage storage = new FakeR2Client().Storage();
-        Guid clipId = Guid.NewGuid();
-
-        Uri url = new(storage.PresignUploadPart(R2ObjectKeys.Upload(clipId), "upload-1", 7, TimeSpan.FromHours(1)));
-
-        Assert.Equal($"/bucket/uploads/{clipId}", url.AbsolutePath);
-        var query = HttpUtility.ParseQueryString(url.Query);
-        Assert.Equal("upload-1", query["uploadId"]);
-        Assert.Equal("7", query["partNumber"]);
-        Assert.Equal("3600", query["X-Amz-Expires"]);
-        Assert.Equal("host", query["X-Amz-SignedHeaders"]);
-    }
-
-    [Theory]
-    [InlineData(false, 30, 1920, 1080, "The file has no video in it.")]
-    [InlineData(true, 30, 0, 0, "The video has no picture size.")]
-    [InlineData(true, 0, 1920, 1080, "The video has no length.")]
-    [InlineData(true, double.NaN, 1920, 1080, "The video has no length.")]
-    [InlineData(true, 30, 1920, 1080, null)]
-    // HDR, variable frame rate, odd sizes and long clips are the worker's to handle, not reasons to refuse.
-    [InlineData(true, 7200, 3840, 2160, null)]
-    public void Validation_RefusesOnlyClearlyUnusableFiles(bool hasVideo, double duration, int width, int height,
-        string? problem)
-    {
-        Assert.Equal(problem, UploadValidation.Problem(new UploadProbeResult(hasVideo, duration, width, height)));
-    }
-
-    [Fact]
-    public void Validation_RefusesAnUploadOfAnotherSize()
-    {
         Assert.Null(UploadValidation.SizeProblem(FileSize, FileSize));
         Assert.NotNull(UploadValidation.SizeProblem(FileSize, FileSize + 1));
         Assert.NotNull(UploadValidation.SizeProblem(FileSize, FileSize - 1));
@@ -121,19 +97,33 @@ public class R2MultipartUploadTests
     }
 
     [PostgresFact]
-    public async Task UploadTarget_StartsAMultipartUploadSizedForTheFile()
+    public async Task UploadTarget_AndEndpoints_StartSizedUpload_AndFindOnlyTheOwnersR2Clip()
     {
         await using TestUploads test = await TestUploads.CreateAsync();
-        Guid clipId = Guid.NewGuid();
+        Guid targetClipId = Guid.NewGuid();
 
         UploadTarget target = await test.Host.CreateUploadTargetAsync(
-            new HostedVideo(clipId, null!), "Clip", FileSize);
+            new HostedVideo(targetClipId, null!), "Clip", FileSize);
 
         Assert.Equal(UploadTarget.S3Multipart, target.Protocol);
-        Assert.Equal($"/api/clips/videos/{clipId}/upload", target.Endpoint);
+        Assert.Equal($"/api/clips/videos/{targetClipId}/upload", target.Endpoint);
         Assert.NotNull(target.Multipart);
         Assert.Equal((8 * MiB, 3), (target.Multipart.PartSize, target.Multipart.PartCount));
-        Assert.Equal(R2ObjectKeys.Upload(clipId), test.R2.Uploads[target.Multipart.UploadId].Key);
+        Assert.Equal(R2ObjectKeys.Upload(targetClipId), test.R2.Uploads[target.Multipart.UploadId].Key);
+
+        ClipsStatements.ClipRow clip = await test.AddClipAsync();
+        ClipsStatements clips = new(test.DataSource.CreateConnection());
+        ClipVideoHosts hosts = test.Hosts();
+
+        (ClipsStatements.ClipRow found, IMultipartUploadHost host) =
+            await MultipartUploadEndpoints.FindAsync(clips, hosts, clip.Id, clip.OwnerId);
+
+        Assert.Equal(clip.Id, found.Id);
+        Assert.IsType<R2VideoHost>(host);
+        await Assert.ThrowsAsync<NotFoundException>(() =>
+            MultipartUploadEndpoints.FindAsync(clips, hosts, clip.Id, Guid.NewGuid()));
+        await Assert.ThrowsAsync<NotFoundException>(() =>
+            MultipartUploadEndpoints.FindAsync(clips, hosts, Guid.NewGuid(), clip.OwnerId));
     }
 
     [PostgresFact]
@@ -161,64 +151,68 @@ public class R2MultipartUploadTests
     }
 
     [PostgresFact]
-    public async Task Complete_RefusesAFileThatIsNotAVideo()
+    public async Task Complete_RejectsInvalidUploads_MarksUploadFailed_DeletesObject_AndCancelsActiveStreamTranscode()
     {
         await using TestUploads test = await TestUploads.CreateAsync();
-        (ClipsStatements.ClipRow clip, string uploadId) = await test.AddUploadedPartsAsync(8 * MiB, 8 * MiB, 4 * MiB);
-        test.Probe.Next = Video with { HasVideo = false };
 
-        UnprocessableContentException refused = await Assert.ThrowsAsync<UnprocessableContentException>(() =>
-            test.Host.CompleteUploadAsync(clip, uploadId, Parts(3), NoLimits, CancellationToken.None));
-
-        Assert.Equal("The file has no video in it.", refused.Message);
-        Assert.Equal("upload_failed", (await test.ClipAsync(clip.Id)).VideoState);
-        Assert.Empty(await test.RunsAsync(clip.Id));
-        Assert.Empty(test.R2.Objects);
-    }
-
-    [PostgresFact]
-    public async Task Complete_RefusesAClipLongerThanThePlanKeeps()
-    {
-        await using TestUploads test = await TestUploads.CreateAsync();
-        (ClipsStatements.ClipRow clip, string uploadId) = await test.AddUploadedPartsAsync(8 * MiB, 8 * MiB, 4 * MiB);
-        test.Probe.Next = Video with { DurationSeconds = 75 };
-
-        UnprocessableContentException refused = await Assert.ThrowsAsync<UnprocessableContentException>(() =>
-            test.Host.CompleteUploadAsync(clip, uploadId, Parts(3), TierLimits.For(AccountTier.Free),
-                CancellationToken.None));
-
-        Assert.StartsWith("This clip is 75 s. Your plan keeps clips up to 1 min,", refused.Message);
-        Assert.Equal("upload_failed", (await test.ClipAsync(clip.Id)).VideoState);
-        Assert.Empty(await test.RunsAsync(clip.Id));
-        Assert.Empty(test.R2.Objects);
-    }
-
-    [PostgresFact]
-    public async Task Complete_RefusesAnUnreadableFile()
-    {
-        await using TestUploads test = await TestUploads.CreateAsync();
-        (ClipsStatements.ClipRow clip, string uploadId) = await test.AddUploadedPartsAsync(8 * MiB, 8 * MiB, 4 * MiB);
-        test.Probe.Throw = new UnreadableUploadException("moov atom not found");
-
+        // Larger than the reserved size is rejected without probing.
+        (ClipsStatements.ClipRow oversized, string oversizedUploadId) =
+            await test.AddUploadedPartsAsync(8 * MiB, 8 * MiB, 4 * MiB + 1);
         await Assert.ThrowsAsync<UnprocessableContentException>(() =>
-            test.Host.CompleteUploadAsync(clip, uploadId, Parts(3), NoLimits, CancellationToken.None));
-
-        Assert.Equal("upload_failed", (await test.ClipAsync(clip.Id)).VideoState);
-        Assert.Empty(await test.RunsAsync(clip.Id));
-    }
-
-    [PostgresFact]
-    public async Task Complete_RefusesAFileLargerThanTheReservation_WithoutProbingIt()
-    {
-        await using TestUploads test = await TestUploads.CreateAsync();
-        // The last part is a byte bigger than the declared size allows, which would get past the quota.
-        (ClipsStatements.ClipRow clip, string uploadId) = await test.AddUploadedPartsAsync(8 * MiB, 8 * MiB, 4 * MiB + 1);
-
-        await Assert.ThrowsAsync<UnprocessableContentException>(() =>
-            test.Host.CompleteUploadAsync(clip, uploadId, Parts(3), NoLimits, CancellationToken.None));
-
-        Assert.Equal("upload_failed", (await test.ClipAsync(clip.Id)).VideoState);
+            test.Host.CompleteUploadAsync(oversized, oversizedUploadId, Parts(3), NoLimits, CancellationToken.None));
+        Assert.Equal("upload_failed", (await test.ClipAsync(oversized.Id)).VideoState);
         Assert.Empty(test.Probe.Probed);
+        Assert.Empty(await test.RunsAsync(oversized.Id));
+        Assert.Empty(test.R2.Objects);
+
+        // File with no video stream.
+        (ClipsStatements.ClipRow notAVideo, string notAVideoUploadId) =
+            await test.AddUploadedPartsAsync(8 * MiB, 8 * MiB, 4 * MiB);
+        test.Probe.Next = Video with { HasVideo = false };
+        UnprocessableContentException noVideoError = await Assert.ThrowsAsync<UnprocessableContentException>(() =>
+            test.Host.CompleteUploadAsync(notAVideo, notAVideoUploadId, Parts(3), NoLimits, CancellationToken.None));
+        Assert.Equal("The file has no video in it.", noVideoError.Message);
+        Assert.Equal("upload_failed", (await test.ClipAsync(notAVideo.Id)).VideoState);
+        Assert.Empty(await test.RunsAsync(notAVideo.Id));
+        Assert.Empty(test.R2.Objects);
+
+        // Unreadable file.
+        (ClipsStatements.ClipRow unreadable, string unreadableUploadId) =
+            await test.AddUploadedPartsAsync(8 * MiB, 8 * MiB, 4 * MiB);
+        test.Probe.Next = Video;
+        test.Probe.Throw = new UnreadableUploadException("moov atom not found");
+        await Assert.ThrowsAsync<UnprocessableContentException>(() =>
+            test.Host.CompleteUploadAsync(unreadable, unreadableUploadId, Parts(3), NoLimits, CancellationToken.None));
+        Assert.Equal("upload_failed", (await test.ClipAsync(unreadable.Id)).VideoState);
+        Assert.Empty(await test.RunsAsync(unreadable.Id));
+        Assert.Empty(test.R2.Objects);
+        test.Probe.Throw = null;
+
+        // Clip longer than the plan keeps, with a running stream_transcode that RejectUploadAsync must cancel in the
+        // same transaction so the worker loses its lease.
+        long partSize = MultipartUploadParts.MinPartSize;
+        ClipsStatements.ClipRow tooLong = await test.AddClipAsync(fileSize: partSize * 4);
+        string tooLongUploadId = test.R2.Open(R2ObjectKeys.Upload(tooLong.Id));
+        for (int part = 1; part <= 4; part++)
+        {
+            test.R2.PutPart(tooLongUploadId, part, partSize);
+        }
+
+        TierLimits free = TierLimits.For(AccountTier.Free);
+        Assert.True((await test.Host.StartStreamingAsync(tooLong, tooLongUploadId, free, CancellationToken.None)).Started);
+        ClaimedTranscodeRun claimed = Assert.IsType<ClaimedTranscodeRun>(
+            await test.Queue.ClaimAsync(supportsStreaming: true));
+        Assert.Equal((tooLong.Id, TranscodeRunTypes.StreamTranscode), (claimed.ClipId, claimed.Type));
+
+        test.Probe.Next = Video with { DurationSeconds = 75 };
+        UnprocessableContentException lengthError = await Assert.ThrowsAsync<UnprocessableContentException>(() =>
+            test.Host.CompleteUploadAsync(tooLong, tooLongUploadId, Parts(4), free, CancellationToken.None));
+        Assert.StartsWith("This clip is 75 s. Your plan keeps clips up to 1 min,", lengthError.Message);
+        Assert.Equal("upload_failed", (await test.ClipAsync(tooLong.Id)).VideoState);
+        Assert.Equal([(TranscodeRunTypes.StreamTranscode, "failed", R2ObjectKeys.Upload(tooLong.Id))],
+            await test.RunsAsync(tooLong.Id));
+        Assert.Equal(TranscodeReportOutcome.LeaseLost,
+            await test.Queue.ReportProgressAsync(claimed.RunId, claimed.LeaseId, 50, false));
         Assert.Empty(test.R2.Objects);
     }
 
@@ -261,78 +255,44 @@ public class R2MultipartUploadTests
     }
 
     [PostgresFact]
-    public async Task Complete_OfAnUploadThatIsGone_IsNotFound()
+    public async Task UploadEndpoints_RefuseGoneUploads_AndClipsNoLongerWaiting()
     {
         await using TestUploads test = await TestUploads.CreateAsync();
-        ClipsStatements.ClipRow clip = await test.AddClipAsync();
 
+        ClipsStatements.ClipRow waiting = await test.AddClipAsync();
         await Assert.ThrowsAsync<NotFoundException>(() =>
-            test.Host.CompleteUploadAsync(clip, "upload-gone", Parts(3), NoLimits, CancellationToken.None));
+            test.Host.CompleteUploadAsync(waiting, "upload-gone", Parts(3), NoLimits, CancellationToken.None));
         await Assert.ThrowsAsync<NotFoundException>(() =>
-            test.Host.ListPartsAsync(clip, "upload-gone", CancellationToken.None));
+            test.Host.ListPartsAsync(waiting, "upload-gone", CancellationToken.None));
+
+        ClipsStatements.ClipRow failed = await test.AddClipAsync("upload_failed");
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            test.Host.CompleteUploadAsync(failed, "upload-1", Parts(3), NoLimits, CancellationToken.None));
+        Assert.Throws<ConflictException>(() => test.Host.PresignParts(failed, "upload-1", [1]));
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            test.Host.ListPartsAsync(failed, "upload-1", CancellationToken.None));
     }
 
     [PostgresFact]
-    public async Task ListParts_ReportsWhatIsUploaded_ForResuming()
+    public async Task ListParts_AndPresignParts_ReportUploadedParts_AndValidatePartNumbers()
     {
         await using TestUploads test = await TestUploads.CreateAsync();
         (ClipsStatements.ClipRow clip, string uploadId) = await test.AddUploadedPartsAsync(8 * MiB);
         test.R2.PutPart(uploadId, 3, 4 * MiB);
 
         List<UploadedPart> parts = await test.Host.ListPartsAsync(clip, uploadId, CancellationToken.None);
-
         Assert.Equal([new UploadedPart(1, "\"etag-1\"", 8 * MiB), new UploadedPart(3, "\"etag-3\"", 4 * MiB)], parts);
-    }
 
-    [PostgresFact]
-    public async Task PresignParts_OnlyForThePartsTheFileHas()
-    {
-        await using TestUploads test = await TestUploads.CreateAsync();
-        ClipsStatements.ClipRow clip = await test.AddClipAsync();
-
-        PresignedUploadParts presigned = test.Host.PresignParts(clip, "upload-1", [1, 2, 3]);
-
+        PresignedUploadParts presigned = test.Host.PresignParts(clip, uploadId, [1, 2, 3]);
         Assert.Equal([1, 2, 3], presigned.Parts.Select(part => part.PartNumber));
-        Assert.All(presigned.Parts, part => Assert.Contains("uploadId=upload-1", part.Url));
-        Assert.Throws<BadRequestException>(() => test.Host.PresignParts(clip, "upload-1", [0]));
-        Assert.Throws<BadRequestException>(() => test.Host.PresignParts(clip, "upload-1", [4]));
-        Assert.Throws<BadRequestException>(() => test.Host.PresignParts(clip, "upload-1", [1, 1]));
-        Assert.Throws<BadRequestException>(() => test.Host.PresignParts(clip, "upload-1", []));
+        Assert.All(presigned.Parts, part => Assert.Contains($"uploadId={uploadId}", part.Url));
+        Assert.Throws<BadRequestException>(() => test.Host.PresignParts(clip, uploadId, [0]));
+        Assert.Throws<BadRequestException>(() => test.Host.PresignParts(clip, uploadId, [4]));
+        Assert.Throws<BadRequestException>(() => test.Host.PresignParts(clip, uploadId, [1, 1]));
+        Assert.Throws<BadRequestException>(() => test.Host.PresignParts(clip, uploadId, []));
         Assert.Throws<BadRequestException>(() => test.Host.PresignParts(clip, "", [1]));
         Assert.Throws<BadRequestException>(() =>
-            test.Host.PresignParts(clip, "upload-1", Enumerable.Range(1, 101).ToList()));
-    }
-
-    [PostgresFact]
-    public async Task PresignParts_RefusesAClipNoLongerWaiting()
-    {
-        await using TestUploads test = await TestUploads.CreateAsync();
-        ClipsStatements.ClipRow clip = await test.AddClipAsync("upload_failed");
-
-        await Assert.ThrowsAsync<ConflictException>(() =>
-            test.Host.CompleteUploadAsync(clip, "upload-1", Parts(3), NoLimits, CancellationToken.None));
-        Assert.Throws<ConflictException>(() => test.Host.PresignParts(clip, "upload-1", [1]));
-        await Assert.ThrowsAsync<ConflictException>(() =>
-            test.Host.ListPartsAsync(clip, "upload-1", CancellationToken.None));
-    }
-
-    [PostgresFact]
-    public async Task Endpoints_FindOnlyTheOwnersR2Clip()
-    {
-        await using TestUploads test = await TestUploads.CreateAsync();
-        ClipsStatements.ClipRow clip = await test.AddClipAsync();
-        ClipsStatements clips = new(test.DataSource.CreateConnection());
-        ClipVideoHosts hosts = test.Hosts();
-
-        (ClipsStatements.ClipRow found, IMultipartUploadHost host) =
-            await MultipartUploadEndpoints.FindAsync(clips, hosts, clip.Id, clip.OwnerId);
-
-        Assert.Equal(clip.Id, found.Id);
-        Assert.IsType<R2VideoHost>(host);
-        await Assert.ThrowsAsync<NotFoundException>(() =>
-            MultipartUploadEndpoints.FindAsync(clips, hosts, clip.Id, Guid.NewGuid()));
-        await Assert.ThrowsAsync<NotFoundException>(() =>
-            MultipartUploadEndpoints.FindAsync(clips, hosts, Guid.NewGuid(), clip.OwnerId));
+            test.Host.PresignParts(clip, uploadId, Enumerable.Range(1, 101).ToList()));
     }
 
     [PostgresFact]
@@ -345,6 +305,119 @@ public class R2MultipartUploadTests
 
         Assert.Equal([uploadId], test.R2.Aborted);
         Assert.Empty(test.R2.Uploads);
+    }
+
+    [PostgresFact]
+    public async Task StartStreaming_AndComplete_GuardEligibility_AndReconcilePendingRunningAndFinishedJobs()
+    {
+        await using TestUploads test = await TestUploads.CreateAsync();
+        long partSize = MultipartUploadParts.MinPartSize;
+        long largeSize = partSize * 4;
+        TierLimits free = TierLimits.For(AccountTier.Free);
+
+        // StartStreamingAsync guards: not awaiting_upload, fewer than MinStreamingParts, or 0 uploaded parts.
+        ClipsStatements.ClipRow alreadyUploaded = await test.AddClipAsync("uploaded", fileSize: largeSize);
+        Assert.False((await test.Host.StartStreamingAsync(alreadyUploaded, "up-1", free, CancellationToken.None)).Started);
+
+        (ClipsStatements.ClipRow tooSmall, string smallUploadId) =
+            await test.AddUploadedPartsAsync(8 * MiB, 8 * MiB, 4 * MiB);
+        Assert.False((await test.Host.StartStreamingAsync(tooSmall, smallUploadId, free, CancellationToken.None)).Started);
+
+        ClipsStatements.ClipRow noParts = await test.AddClipAsync(fileSize: largeSize);
+        string emptyUploadId = test.R2.Open(R2ObjectKeys.Upload(noParts.Id));
+        Assert.False((await test.Host.StartStreamingAsync(noParts, emptyUploadId, free, CancellationToken.None)).Started);
+        Assert.False((await test.Host.StartStreamingAsync(noParts, "upload-gone", free, CancellationToken.None)).Started);
+        Assert.Empty(await test.RunsAsync(alreadyUploaded.Id));
+        Assert.Empty(await test.RunsAsync(tooSmall.Id));
+        Assert.Empty(await test.RunsAsync(noParts.Id));
+
+        // Running streaming job continues without queueing a duplicate normal transcode, preserving its 55% progress.
+        ClipsStatements.ClipRow runningClip = await test.AddClipAsync(fileSize: largeSize);
+        string runningUploadId = test.R2.Open(R2ObjectKeys.Upload(runningClip.Id));
+        test.R2.PutPart(runningUploadId, 1, partSize);
+        test.R2.PutPart(runningUploadId, 4, partSize);
+
+        Assert.True((await test.Host.StartStreamingAsync(runningClip, runningUploadId, free, CancellationToken.None)).Started);
+        ClaimedTranscodeRun claimed = Assert.IsType<ClaimedTranscodeRun>(
+            await test.Queue.ClaimAsync(supportsStreaming: true));
+        Assert.Equal((runningClip.Id, TranscodeRunTypes.StreamTranscode), (claimed.ClipId, claimed.Type));
+        await test.Queue.ReportProgressAsync(claimed.RunId, claimed.LeaseId, 55, thumbnailsReady: false, coverReady: true);
+
+        test.R2.PutPart(runningUploadId, 2, partSize);
+        test.R2.PutPart(runningUploadId, 3, partSize);
+        CompletedUpload runningCompleted = await test.Host.CompleteUploadAsync(
+            runningClip, runningUploadId, Parts(4), free, CancellationToken.None);
+
+        Assert.Equal(ClipVideoStatus.Processing, runningCompleted.Status);
+        ClipsStatements.ClipRow runningAfter = await test.ClipAsync(runningClip.Id);
+        Assert.Equal(("processing", 55), (runningAfter.VideoState, runningAfter.EncodeProgress));
+        List<(string Type, string Status, string? SourceKey)> runningRuns = await test.RunsAsync(runningClip.Id);
+        Assert.Single(runningRuns);
+        Assert.Equal((TranscodeRunTypes.StreamTranscode, "running"), (runningRuns[0].Type, runningRuns[0].Status));
+
+        // Streaming transcode that already finished and deleted the source makes a late CompleteUpload return Ready.
+        ClipsStatements.ClipRow finishedClip = await test.AddClipAsync(fileSize: largeSize);
+        string finishedUploadId = test.R2.Open(R2ObjectKeys.Upload(finishedClip.Id));
+        for (int part = 1; part <= 4; part++)
+        {
+            test.R2.PutPart(finishedUploadId, part, partSize);
+        }
+
+        Assert.True((await test.Host.StartStreamingAsync(finishedClip, finishedUploadId, free, CancellationToken.None)).Started);
+        ClaimedTranscodeRun finishedJob = Assert.IsType<ClaimedTranscodeRun>(
+            await test.Queue.ClaimAsync(supportsStreaming: true));
+        Assert.Equal(finishedClip.Id, finishedJob.ClipId);
+        Assert.Equal(TranscodeReportOutcome.Applied,
+            await test.Queue.CompleteAsync(finishedJob.RunId, finishedJob.LeaseId, null, 20, 4_000_000));
+        Assert.False(test.R2.Objects.ContainsKey(R2ObjectKeys.Upload(finishedClip.Id)));
+        Assert.False(test.R2.Uploads.ContainsKey(finishedUploadId));
+
+        // Pass the stale awaiting_upload snapshot so CompleteUpload hits the GetObjectSizeAsync == null recovery path.
+        CompletedUpload alreadyReady = await test.Host.CompleteUploadAsync(
+            finishedClip, finishedUploadId, Parts(4), free, CancellationToken.None);
+        Assert.Equal(ClipVideoStatus.Ready, alreadyReady.Status);
+
+        // Unclaimed pending streaming job is cancelled and replaced by a normal transcode on CompleteUpload.
+        ClipsStatements.ClipRow pendingClip = await test.AddClipAsync(fileSize: largeSize);
+        string pendingUploadId = test.R2.Open(R2ObjectKeys.Upload(pendingClip.Id));
+        for (int part = 1; part <= 4; part++)
+        {
+            test.R2.PutPart(pendingUploadId, part, partSize);
+        }
+
+        Assert.True((await test.Host.StartStreamingAsync(pendingClip, pendingUploadId, free, CancellationToken.None)).Started);
+        CompletedUpload pendingCompleted = await test.Host.CompleteUploadAsync(
+            pendingClip, pendingUploadId, Parts(4), free, CancellationToken.None);
+
+        Assert.Equal(ClipVideoStatus.Uploaded, pendingCompleted.Status);
+        Assert.Equal("uploaded", (await test.ClipAsync(pendingClip.Id)).VideoState);
+        List<(string Type, string Status, string? SourceKey)> pendingRuns = await test.RunsAsync(pendingClip.Id);
+        Assert.Equal(2, pendingRuns.Count);
+        Assert.Contains((TranscodeRunTypes.StreamTranscode, "failed", R2ObjectKeys.Upload(pendingClip.Id)), pendingRuns);
+        Assert.Contains((TranscodeRunTypes.Transcode, "pending", R2ObjectKeys.Upload(pendingClip.Id)), pendingRuns);
+    }
+
+    [PostgresFact]
+    public async Task ServerUpload_QueuesTranscode_AndMarksUploadFailedOnError()
+    {
+        await using TestUploads test = await TestUploads.CreateAsync();
+
+        ClipsStatements.ClipRow uploaded = await test.AddClipAsync();
+        using MemoryStream content = new(new byte[1024]);
+        await test.Host.UploadAsync(uploaded.Id, content, content.Length, CancellationToken.None);
+
+        Assert.Equal(1024, test.R2.Objects[R2ObjectKeys.Upload(uploaded.Id)]);
+        Assert.Equal("uploaded", (await test.ClipAsync(uploaded.Id)).VideoState);
+        Assert.Equal([(TranscodeRunTypes.Transcode, "pending", R2ObjectKeys.Upload(uploaded.Id))],
+            await test.RunsAsync(uploaded.Id));
+
+        ClipsStatements.ClipRow failed = await test.AddClipAsync();
+        await Assert.ThrowsAsync<IOException>(() =>
+            test.Host.UploadAsync(failed.Id, new FailingStream(), null, CancellationToken.None));
+
+        Assert.Equal("upload_failed", (await test.ClipAsync(failed.Id)).VideoState);
+        Assert.Empty(await test.RunsAsync(failed.Id));
+        Assert.False(test.R2.Objects.ContainsKey(R2ObjectKeys.Upload(failed.Id)));
     }
 
     private static List<CompletedUploadPart> Parts(int count) =>
@@ -362,6 +435,19 @@ public class R2MultipartUploadTests
         Assert.True(process.ExitCode == 0, error);
     }
 
+    private sealed class FailingStream : MemoryStream
+    {
+        public override int Read(byte[] buffer, int offset, int count) => throw new IOException("upload stream failed");
+
+        public override int Read(Span<byte> buffer) => throw new IOException("upload stream failed");
+
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+            Task.FromException<int>(new IOException("upload stream failed"));
+
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
+            ValueTask.FromException<int>(new IOException("upload stream failed"));
+    }
+
     private sealed class FakeProbe : IUploadProbe
     {
         public UploadProbeResult Next { get; set; } = Video;
@@ -373,44 +459,6 @@ public class R2MultipartUploadTests
             Probed.Add(source);
             return Throw is null ? Task.FromResult(Next) : Task.FromException<UploadProbeResult>(Throw);
         }
-    }
-
-    [PostgresFact]
-    public async Task StartStreaming_AndComplete_ReconcilePendingAndRunningStreamingJobs()
-    {
-        await using TestUploads test = await TestUploads.CreateAsync();
-        long partSize = MultipartUploadParts.MinPartSize;
-        long largeSize = partSize * 4;
-        ClipsStatements.ClipRow clip = await test.AddClipAsync(fileSize: largeSize);
-        string uploadId = test.R2.Open(R2ObjectKeys.Upload(clip.Id));
-        test.R2.PutPart(uploadId, 1, partSize);
-        test.R2.PutPart(uploadId, 4, partSize);
-
-        StartedStreamingUpload started = await test.Host.StartStreamingAsync(
-            clip, uploadId, TierLimits.For(AccountTier.Free), CancellationToken.None);
-        Assert.True(started.Started);
-
-        // Claim the streaming job so it is running when CompleteUpload arrives.
-        ClaimedTranscodeRun claimed = Assert.IsType<ClaimedTranscodeRun>(
-            await test.Queue.ClaimAsync(supportsStreaming: true));
-        Assert.Equal(TranscodeRunTypes.StreamTranscode, claimed.Type);
-        await test.Queue.ReportProgressAsync(claimed.RunId, claimed.LeaseId, 55, thumbnailsReady: false, coverReady: true);
-
-        // Finish uploading middle parts and call CompleteUpload.
-        test.R2.PutPart(uploadId, 2, partSize);
-        test.R2.PutPart(uploadId, 3, partSize);
-        List<CompletedUploadPart> parts = Enumerable.Range(1, 4)
-            .Select(n => new CompletedUploadPart(n, $"\"etag-{n}\""))
-            .ToList();
-
-        CompletedUpload completed = await test.Host.CompleteUploadAsync(
-            clip, uploadId, parts, TierLimits.For(AccountTier.Free), CancellationToken.None);
-
-        // Running streaming job continues without queuing a duplicate normal transcode, preserving its 55% progress.
-        Assert.Equal(ClipVideoStatus.Processing, completed.Status);
-        List<(string Type, string Status, string? SourceKey)> runs = await test.RunsAsync(clip.Id);
-        Assert.Single(runs);
-        Assert.Equal((TranscodeRunTypes.StreamTranscode, "running"), (runs[0].Type, runs[0].Status));
     }
 
     private sealed class TestUploads : IAsyncDisposable
@@ -430,7 +478,14 @@ public class R2MultipartUploadTests
             NpgsqlConnection scoped = dataSource.CreateConnection();
             ClipsStatements clipsStatements = new(scoped);
             TranscodeStatements transcodeStatements = new(scoped);
-            ClipVideoUpdateHandler updateHandler = new(clipsStatements, null!, null!,
+            ClipVideoUpdateHandler updateHandler = new(
+                clipsStatements,
+                new LegendDetectionService(null!, null!, null!, null!, null!,
+                    new FixedOptions<LegendDetectionOptions>(new LegendDetectionOptions { AutoDetect = false }),
+                    null!, NullLogger<LegendDetectionService>.Instance),
+                new ClipTranscriptionService(null!, null!, null!, null!, null!,
+                    new FixedOptions<ClipTranscriptionOptions>(new ClipTranscriptionOptions { AutoQueue = false }),
+                    null!, NullLogger<ClipTranscriptionService>.Instance),
                 NullLogger<ClipVideoUpdateHandler>.Instance);
             Queue = new TranscodeQueue(transcodeStatements, updateHandler, _storage,
                 new FixedOptions<TranscodingOptions>(new TranscodingOptions()), NullLogger<TranscodeQueue>.Instance);

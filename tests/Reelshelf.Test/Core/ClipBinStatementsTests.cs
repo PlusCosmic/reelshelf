@@ -17,12 +17,13 @@ public class ClipBinStatementsTests
     private static readonly Guid OtherId = Guid.NewGuid();
 
     [PostgresFact]
-    public async Task BinnedClips_LeaveTheLibrary_AndComeBackWhenRestored()
+    public async Task BinnedClips_LeaveTheLibrary_ClearPicks_AndComeBackWhenRestored()
     {
         await using TestDatabase test = await TestDatabase.CreateAsync();
         Guid kept = await test.AddClipAsync(ApexId, "Kept", tag: "clutch", legend: "Wraith");
         Guid binned = await test.AddClipAsync(ApexId, "Binned", tag: "whiff", legend: "Octane");
         Guid someoneElses = await test.AddClipAsync(OtherId, "Theirs", owner: Guid.NewGuid());
+        await test.Connection.ExecuteAsync("UPDATE clip SET kept_at = now()");
 
         Assert.Equal([binned], await test.Clips.BinClips(test.OwnerId, [binned, someoneElses]));
         // Binning again moves nothing.
@@ -48,30 +49,16 @@ public class ClipBinStatementsTests
         Assert.Equal([binned], await test.Clips.RestoreClips(test.OwnerId, [binned, kept]));
         Assert.Equal(2, (await test.Clips.GetClipsWithTags(test.OwnerId, null)).TotalCount);
         Assert.Equal(0, await test.Clips.CountBinnedClips(test.OwnerId));
+
+        // Binning cleared the clip's kept_at pick (even after restore), leaving untouched clips picked.
+        Dictionary<Guid, DateTimeOffset?> picks = (await test.Connection.QueryAsync<(Guid Id, DateTimeOffset? KeptAt)>(
+            "SELECT id, kept_at FROM clip")).ToDictionary(entry => entry.Id, entry => entry.KeptAt);
+        Assert.Null(picks[binned]);
+        Assert.NotNull(picks[kept]);
     }
 
     [PostgresFact]
-    public async Task Binning_ClearsTheClipsPick()
-    {
-        await using TestDatabase test = await TestDatabase.CreateAsync();
-        Guid byId = await test.AddClipAsync(ApexId, "By id");
-        Guid byFilter = await test.AddClipAsync(OtherId, "By filter");
-        Guid untouched = await test.AddClipAsync(ApexId, "Untouched");
-        await test.Connection.ExecuteAsync("UPDATE clip SET kept_at = now()");
-
-        await test.Clips.BinClips(test.OwnerId, [byId]);
-        await test.Clips.BinMatchingClips(test.OwnerId, OtherId, null, null, null, false);
-        await test.Clips.RestoreClips(test.OwnerId, [byId, byFilter]);
-
-        Dictionary<Guid, DateTimeOffset?> kept = (await test.Connection.QueryAsync<(Guid Id, DateTimeOffset? KeptAt)>(
-            "SELECT id, kept_at FROM clip")).ToDictionary(row => row.Id, row => row.KeptAt);
-        Assert.Null(kept[byId]);
-        Assert.Null(kept[byFilter]);
-        Assert.NotNull(kept[untouched]);
-    }
-
-    [PostgresFact]
-    public async Task BinningAFilter_BinsEveryMatch_AndNothingElse()
+    public async Task BinningAFilter_BinsEveryMatch_ClearsPicks_AndTouchesNothingElse()
     {
         await using TestDatabase test = await TestDatabase.CreateAsync();
         List<Guid> whiffs = [];
@@ -82,6 +69,7 @@ public class ClipBinStatementsTests
 
         Guid otherGame = await test.AddClipAsync(OtherId, "Whiff elsewhere", tag: "whiff");
         Guid clutch = await test.AddClipAsync(ApexId, "Clutch", tag: "clutch");
+        await test.Connection.ExecuteAsync("UPDATE clip SET kept_at = now()");
 
         List<Guid> binned = await test.Clips.BinMatchingClips(test.OwnerId, ApexId, ["whiff"], null, null, false);
         Assert.Equal(whiffs.Order(), binned.Order());
@@ -89,6 +77,12 @@ public class ClipBinStatementsTests
         List<Guid> searched = await test.Clips.BinMatchingClips(test.OwnerId, null, null, "elsewhere", null, false);
         Assert.Equal([otherGame], searched);
         Assert.Equal([clutch], (await test.Clips.GetClipsWithTags(test.OwnerId, null)).Rows.Select(row => row.Id));
+
+        Dictionary<Guid, DateTimeOffset?> picks = (await test.Connection.QueryAsync<(Guid Id, DateTimeOffset? KeptAt)>(
+            "SELECT id, kept_at FROM clip")).ToDictionary(entry => entry.Id, entry => entry.KeptAt);
+        Assert.All(whiffs, id => Assert.Null(picks[id]));
+        Assert.Null(picks[otherGame]);
+        Assert.NotNull(picks[clutch]);
     }
 
     [PostgresFact]

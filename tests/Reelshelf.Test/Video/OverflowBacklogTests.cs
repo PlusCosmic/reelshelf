@@ -10,24 +10,32 @@ namespace Reelshelf.Test.Video;
 /// <summary>
 /// Runs the overflow pool's backlog count (<see cref="OverflowBacklogStatements"/>) against a real Postgres, on
 /// <c>transcode_run</c> as V40 and V44 make it, in a schema of the test's own. Only jobs the claim would hand out
-/// count: pending, past <c>available_at</c>, with attempts left.
+/// count: pending, past <c>available_at</c>, with attempts left (and never <c>stream_transcode</c>).
 /// </summary>
 public class OverflowBacklogTests
 {
     private const int MaxAttempts = 3;
 
     [PostgresFact]
-    public async Task Backlog_CountsOnlyClaimableJobs_AndAgesTheOldestFromWhenItBecameClaimable()
+    public async Task Backlog_CountsOnlyClaimableJobs_FiltersByType_AndUsesPendingIndex()
     {
         await using TestSchema test = await TestSchema.CreateAsync();
-        await SeedAsync(test.Connection);
         OverflowBacklogStatements statements = new(test.DataSource);
+
+        // With only a future-available job, the backlog is empty.
+        await AddRunAsync(test.Connection, "transcode", "pending", 1, created: 20, available: -1);
+        Assert.Equal(OverflowBacklog.Empty, await statements.ReadAsync(MaxAttempts, [], CancellationToken.None));
+
+        await SeedRestAsync(test.Connection);
 
         OverflowBacklog all = await statements.ReadAsync(MaxAttempts, [], CancellationToken.None);
         Assert.Equal(4, all.Pending);
         // The released fallback job was queued 3 hours ago but has only been claimable for 30 minutes; the trim job,
-        // claimable for 45, is the oldest.
+        // claimable for 45, is the oldest. stream_transcode (90m ago) is excluded from overflow.
         Assert.InRange(all.OldestPendingAge.TotalMinutes, 44, 46);
+
+        Assert.Equal(OverflowBacklog.Empty,
+            await statements.ReadAsync(MaxAttempts, [TranscodeRunTypes.StreamTranscode], CancellationToken.None));
 
         OverflowBacklog transcodes = await statements.ReadAsync(MaxAttempts, [TranscodeRunTypes.Transcode],
             CancellationToken.None);
@@ -41,16 +49,18 @@ public class OverflowBacklogTests
 
         // A higher attempt limit makes the job out of attempts claimable again, as it would the claim.
         Assert.Equal(5, (await statements.ReadAsync(MaxAttempts + 1, [], CancellationToken.None)).Pending);
-    }
 
-    [PostgresFact]
-    public async Task Backlog_IsEmptyWithNothingClaimable()
-    {
-        await using TestSchema test = await TestSchema.CreateAsync();
-        await AddRunAsync(test.Connection, "transcode", "pending", 0, created: 60, available: -5);
+        // Verify the planner can use transcode_run_pending_idx (enable_seqscan = off only at the end).
+        await test.Connection.ExecuteAsync("ANALYZE transcode_run");
+        await test.Connection.ExecuteAsync("SET enable_seqscan = off");
 
-        Assert.Equal(OverflowBacklog.Empty, await new OverflowBacklogStatements(test.DataSource)
-            .ReadAsync(MaxAttempts, [], CancellationToken.None));
+        // Ask for more than just 'transcode' so Postgres doesn't prefer the smaller transcode_run_active_transcode_key
+        // partial index over transcode_run_pending_idx on this tiny seeded table.
+        string plan = string.Join('\n', await test.Connection.QueryAsync<string>(
+            $"EXPLAIN {OverflowBacklogStatements.Sql}",
+            new { MaxAttempts, JobTypes = new[] { TranscodeRunTypes.Transcode, TranscodeRunTypes.Trim } }));
+
+        Assert.Contains("transcode_run_pending_idx", plan);
     }
 
     [PostgresFact]
@@ -74,30 +84,17 @@ public class OverflowBacklogTests
         Assert.Equal(0, (await backlog.ReadAsync(MaxAttempts, [], CancellationToken.None)).Pending);
     }
 
-    [PostgresFact]
-    public async Task Backlog_CanUseThePendingIndex()
+    private static async Task SeedAsync(NpgsqlConnection connection)
     {
-        await using TestSchema test = await TestSchema.CreateAsync();
-        await SeedAsync(test.Connection);
-        await test.Connection.ExecuteAsync("ANALYZE transcode_run");
-        // A table this small is cheapest to scan whole, so keep the planner off that to see which index it can use.
-        await test.Connection.ExecuteAsync("SET enable_seqscan = off");
-
-        // Ask for more than just 'transcode' so Postgres doesn't prefer the smaller transcode_run_active_transcode_key
-        // partial index over transcode_run_pending_idx on this tiny seeded table.
-        string plan = string.Join('\n', await test.Connection.QueryAsync<string>(
-            $"EXPLAIN {OverflowBacklogStatements.Sql}",
-            new { MaxAttempts, JobTypes = new[] { TranscodeRunTypes.Transcode, TranscodeRunTypes.Trim } }));
-
-        Assert.Contains("transcode_run_pending_idx", plan);
+        await AddRunAsync(connection, "transcode", "pending", 1, created: 20, available: -1); // waiting out the retry
+        await SeedRestAsync(connection);
     }
 
-    private static async Task SeedAsync(NpgsqlConnection connection)
+    private static async Task SeedRestAsync(NpgsqlConnection connection)
     {
         // (type, status, attempts, created, available) as minutes ago; a negative available is still to come.
         await AddRunAsync(connection, "transcode", "pending", 0, created: 10, available: 10); // claimable
         await AddRunAsync(connection, "transcode", "pending", 1, created: 40, available: 1); // retry delay over
-        await AddRunAsync(connection, "transcode", "pending", 1, created: 20, available: -1); // waiting out the retry
         await AddRunAsync(connection, "transcode", "pending", MaxAttempts, created: 90, available: 80); // out of attempts
         await AddRunAsync(connection, "transcode", "running", 1, created: 300, available: 300, heartbeat: 120); // stale
         await AddRunAsync(connection, "transcode", "running", 1, created: 30, available: 30, heartbeat: 1);

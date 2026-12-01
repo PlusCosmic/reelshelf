@@ -7,7 +7,7 @@ namespace Reelshelf.Test.Video;
 public class ClipVideoStatusTests
 {
     [Fact]
-    public void DatabaseSpelling_RoundTrips_AndMatchesTheJson()
+    public void DatabaseSpelling_Json_Playable_AndUploaded_MatchEveryStatus()
     {
         foreach (ClipVideoStatus status in Enum.GetValues<ClipVideoStatus>())
         {
@@ -18,11 +18,11 @@ public class ClipVideoStatusTests
 
         Assert.Equal("awaiting_upload", ClipVideoStatus.AwaitingUpload.ToDatabase());
         Assert.Equal("encode_failed", ClipVideoStatus.EncodeFailed.ToDatabase());
-    }
+        Assert.Throws<InvalidOperationException>(() => ClipVideoStatuses.FromDatabase("unknown"));
 
-    [Fact]
-    public void OnlyReadyIsPlayable()
-    {
         Assert.Equal([ClipVideoStatus.Ready], Enum.GetValues<ClipVideoStatus>().Where(s => s.IsPlayable()));
+        Assert.Equal(
+            [ClipVideoStatus.Uploaded, ClipVideoStatus.Processing, ClipVideoStatus.Ready],
+            Enum.GetValues<ClipVideoStatus>().Where(s => s.IsUploaded()));
     }
 }

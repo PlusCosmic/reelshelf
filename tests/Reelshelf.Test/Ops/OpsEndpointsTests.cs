@@ -18,47 +18,119 @@ public class OpsEndpointsTests
     private static readonly string[] OpsPaths =
         ["/api/admin/ops/storage", "/api/admin/ops/transcoding", "/api/admin/ops/ai", "/api/admin/ops/costs"];
 
+    private static readonly string[] AdminPaths =
+        [.. OpsPaths, "/api/admin/accounts?query=admin", "/api/admin/reports"];
+
     private static readonly Dictionary<string, string?> FlagOn = new() { ["FeatureFlags:Overrides:ops-monitor"] = "true" };
 
     [PostgresFact]
-    public async Task AnAdmin_ReadsTheOpsEndpoints_WithTheCookieOrADeviceToken()
+    public async Task OpsEndpoints_EnforceAdminRbac_WorkUntilTokenRevoked_AndExposeCostsShape()
     {
         await using DeviceApi api = await DeviceApi.StartAsync(FlagOn);
         Guid admin = await AddAdminAsync(api);
-        string token = await api.SignInDeviceAsync(admin, "Monitor", "monitor");
+        Guid editor = await api.AddUserAsync();
+        string adminToken = await api.SignInDeviceAsync(admin, "Monitor", "monitor");
+        // Even signed in as the monitor app, the permission keeps a non-Admin out.
+        string editorToken = await api.SignInDeviceAsync(editor, "Monitor", "monitor");
 
         foreach (string path in OpsPaths)
         {
             using HttpResponseMessage cookie = await api.SendAsync(HttpMethod.Get, path, cookieUser: admin);
             Assert.Equal(HttpStatusCode.OK, cookie.StatusCode);
-            using HttpResponseMessage device = await api.SendAsync(HttpMethod.Get, path, deviceToken: token);
+            using HttpResponseMessage device = await api.SendAsync(HttpMethod.Get, path, deviceToken: adminToken);
             Assert.Equal(HttpStatusCode.OK, device.StatusCode);
-        }
-    }
 
-    [PostgresFact]
-    public async Task SomeoneWhoIsntAnAdmin_IsForbidden_AndNobodySignedIn_IsUnauthorized()
-    {
-        await using DeviceApi api = await DeviceApi.StartAsync(FlagOn);
-        Guid editor = await api.AddUserAsync();
-        // Even signed in as the monitor app, the permission keeps a non-Admin out.
-        string token = await api.SignInDeviceAsync(editor, "Monitor", "monitor");
-
-        foreach (string path in OpsPaths)
-        {
-            using HttpResponseMessage cookie = await api.SendAsync(HttpMethod.Get, path, cookieUser: editor);
-            Assert.Equal(HttpStatusCode.Forbidden, cookie.StatusCode);
-            using HttpResponseMessage device = await api.SendAsync(HttpMethod.Get, path, deviceToken: token);
-            Assert.Equal(HttpStatusCode.Forbidden, device.StatusCode);
+            using HttpResponseMessage editorCookie = await api.SendAsync(HttpMethod.Get, path, cookieUser: editor);
+            Assert.Equal(HttpStatusCode.Forbidden, editorCookie.StatusCode);
+            using HttpResponseMessage editorDevice =
+                await api.SendAsync(HttpMethod.Get, path, deviceToken: editorToken);
+            Assert.Equal(HttpStatusCode.Forbidden, editorDevice.StatusCode);
             using HttpResponseMessage anonymous = await api.SendAsync(HttpMethod.Get, path);
             Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
         }
 
-        using HttpResponseMessage accounts =
-            await api.SendAsync(HttpMethod.Get, "/api/admin/accounts?query=player", deviceToken: token);
-        Assert.Equal(HttpStatusCode.Forbidden, accounts.StatusCode);
-        using HttpResponseMessage reports = await api.SendAsync(HttpMethod.Get, "/api/admin/reports", deviceToken: token);
-        Assert.Equal(HttpStatusCode.Forbidden, reports.StatusCode);
+        using (HttpResponseMessage costsResponse =
+               await api.SendAsync(HttpMethod.Get, "/api/admin/ops/costs", deviceToken: adminToken))
+        {
+            Assert.Equal(HttpStatusCode.OK, costsResponse.StatusCode);
+            using JsonDocument costsBody = await ReadAsync(costsResponse);
+            JsonElement costs = costsBody.RootElement;
+            Assert.True(DateTimeOffset.TryParse(costs.GetProperty("generated_at").GetString(), out _));
+            Assert.Equal(0m, costs.GetProperty("month_to_date_usd").GetDecimal());
+            List<JsonElement> providers = costs.GetProperty("providers").EnumerateArray().ToList();
+            Assert.Equal(["aws", "openrouter", "openai", "anthropic", "stripe"],
+                providers.Select(p => p.GetProperty("provider").GetString()));
+            Assert.All(providers.Take(4), p => Assert.Equal("cost", p.GetProperty("kind").GetString()));
+            Assert.Equal("revenue", providers[^1].GetProperty("kind").GetString());
+            Assert.All(providers, p =>
+            {
+                Assert.Equal("not_configured", p.GetProperty("status").GetString());
+                Assert.Equal(JsonValueKind.Array, p.GetProperty("daily").ValueKind);
+                Assert.Equal(JsonValueKind.Array, p.GetProperty("breakdown").ValueKind);
+            });
+        }
+
+        using (HttpResponseMessage editorAccounts =
+               await api.SendAsync(HttpMethod.Get, "/api/admin/accounts?query=player", deviceToken: editorToken))
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, editorAccounts.StatusCode);
+        }
+
+        using (HttpResponseMessage editorReports =
+               await api.SendAsync(HttpMethod.Get, "/api/admin/reports", deviceToken: editorToken))
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, editorReports.StatusCode);
+        }
+
+        using (HttpResponseMessage me = await api.SendAsync(HttpMethod.Get, "/api/me", deviceToken: adminToken))
+        {
+            Assert.Equal(HttpStatusCode.OK, me.StatusCode);
+            using JsonDocument body = await ReadAsync(me);
+            Assert.Equal(admin, body.RootElement.GetProperty("id").GetGuid());
+            Assert.True(body.RootElement.GetProperty("is_admin").GetBoolean());
+        }
+
+        using (HttpResponseMessage features =
+               await api.SendAsync(HttpMethod.Get, "/api/me/features", deviceToken: adminToken))
+        {
+            Assert.Equal(HttpStatusCode.OK, features.StatusCode);
+            using JsonDocument body = await ReadAsync(features);
+            Assert.Contains("ops-monitor",
+                body.RootElement.GetProperty("enabled").EnumerateArray().Select(flag => flag.GetString()));
+        }
+
+        using (HttpResponseMessage accounts =
+               await api.SendAsync(HttpMethod.Get, "/api/admin/accounts?query=admin", deviceToken: adminToken))
+        {
+            Assert.Equal(HttpStatusCode.OK, accounts.StatusCode);
+        }
+
+        using (HttpResponseMessage account =
+               await api.SendAsync(HttpMethod.Get, $"/api/admin/accounts/{admin}", deviceToken: adminToken))
+        {
+            Assert.Equal(HttpStatusCode.OK, account.StatusCode);
+        }
+
+        using (HttpResponseMessage reports =
+               await api.SendAsync(HttpMethod.Get, "/api/admin/reports", deviceToken: adminToken))
+        {
+            Assert.Equal(HttpStatusCode.OK, reports.StatusCode);
+        }
+
+        // Removing the device in Settings cuts it off everywhere at once.
+        Guid deviceId = await api.Connection.ExecuteScalarAsync<Guid>(
+            "SELECT id FROM device_token WHERE app_user_id = @admin", new { admin });
+        using (HttpResponseMessage revoke =
+               await api.SendAsync(HttpMethod.Delete, $"/api/me/devices/{deviceId}", cookieUser: admin))
+        {
+            Assert.Equal(HttpStatusCode.NoContent, revoke.StatusCode);
+        }
+
+        foreach (string path in OpsPaths.Concat(["/api/me", "/api/me/features", "/api/admin/reports"]))
+        {
+            using HttpResponseMessage refused = await api.SendAsync(HttpMethod.Get, path, deviceToken: adminToken);
+            Assert.Equal(HttpStatusCode.Unauthorized, refused.StatusCode);
+        }
     }
 
     [PostgresFact]
@@ -84,67 +156,7 @@ public class OpsEndpointsTests
     }
 
     [PostgresFact]
-    public async Task AnAdminsDeviceToken_ReachesMe_TheFlags_AccountsAndReports_UntilItIsRevoked()
-    {
-        await using DeviceApi api = await DeviceApi.StartAsync(FlagOn);
-        Guid admin = await AddAdminAsync(api);
-        string token = await api.SignInDeviceAsync(admin, "Monitor", "monitor");
-
-        using (HttpResponseMessage me = await api.SendAsync(HttpMethod.Get, "/api/me", deviceToken: token))
-        {
-            Assert.Equal(HttpStatusCode.OK, me.StatusCode);
-            using JsonDocument body = await ReadAsync(me);
-            Assert.Equal(admin, body.RootElement.GetProperty("id").GetGuid());
-            Assert.True(body.RootElement.GetProperty("is_admin").GetBoolean());
-        }
-
-        using (HttpResponseMessage features =
-               await api.SendAsync(HttpMethod.Get, "/api/me/features", deviceToken: token))
-        {
-            Assert.Equal(HttpStatusCode.OK, features.StatusCode);
-            using JsonDocument body = await ReadAsync(features);
-            Assert.Contains("ops-monitor",
-                body.RootElement.GetProperty("enabled").EnumerateArray().Select(flag => flag.GetString()));
-        }
-
-        using (HttpResponseMessage accounts =
-               await api.SendAsync(HttpMethod.Get, "/api/admin/accounts?query=admin", deviceToken: token))
-        {
-            Assert.Equal(HttpStatusCode.OK, accounts.StatusCode);
-        }
-
-        using (HttpResponseMessage account =
-               await api.SendAsync(HttpMethod.Get, $"/api/admin/accounts/{admin}", deviceToken: token))
-        {
-            Assert.Equal(HttpStatusCode.OK, account.StatusCode);
-        }
-
-        using (HttpResponseMessage reports = await api.SendAsync(HttpMethod.Get, "/api/admin/reports", deviceToken: token))
-        {
-            Assert.Equal(HttpStatusCode.OK, reports.StatusCode);
-        }
-
-        // Removing the device in Settings cuts it off everywhere at once.
-        Guid deviceId = await api.Connection.ExecuteScalarAsync<Guid>(
-            "SELECT id FROM device_token WHERE app_user_id = @admin", new { admin });
-        using (HttpResponseMessage revoke =
-               await api.SendAsync(HttpMethod.Delete, $"/api/me/devices/{deviceId}", cookieUser: admin))
-        {
-            Assert.Equal(HttpStatusCode.NoContent, revoke.StatusCode);
-        }
-
-        foreach (string path in OpsPaths.Concat(["/api/me", "/api/me/features", "/api/admin/reports"]))
-        {
-            using HttpResponseMessage refused = await api.SendAsync(HttpMethod.Get, path, deviceToken: token);
-            Assert.Equal(HttpStatusCode.Unauthorized, refused.StatusCode);
-        }
-    }
-
-    private static readonly string[] AdminPaths =
-        [.. OpsPaths, "/api/admin/accounts?query=admin", "/api/admin/reports"];
-
-    [PostgresFact]
-    public async Task AnAdminsUploaderToken_IsForbidden_OnEveryAdminGroup()
+    public async Task DeviceClientPolicy_AllowsMonitor_RestrictsUploaderAndLegacy_AndRejectsUnknownClients()
     {
         await using DeviceApi api = await DeviceApi.StartAsync(FlagOn);
         Guid admin = await AddAdminAsync(api);
@@ -155,9 +167,18 @@ public class OpsEndpointsTests
             await api.Connection.QueryAsync<string>("SELECT client FROM device_token WHERE app_user_id = @admin",
                 new { admin }));
 
+        // Written as the image before V68 writes it, without the client column.
+        Guid legacyId = Guid.NewGuid();
+        string legacy = DeviceCodes.NewToken();
+        await api.Connection.ExecuteAsync("""
+            INSERT INTO device_token (id, app_user_id, name, token_hash) VALUES (@id, @admin, 'Old PC', @hash)
+            """, new { id = legacyId, admin, hash = DeviceCodes.Hash(legacy) });
+        Assert.Equal("uploader", await api.Connection.ExecuteScalarAsync<string>(
+            "SELECT client FROM device_token WHERE id = @legacyId", new { legacyId }));
+
         foreach (string path in AdminPaths)
         {
-            foreach (string token in new[] { uploader, named })
+            foreach (string token in new[] { uploader, named, legacy })
             {
                 // The token authenticates, so the policy refuses it with 403, not 401.
                 using HttpResponseMessage refused = await api.SendAsync(HttpMethod.Get, path, deviceToken: token);
@@ -165,66 +186,53 @@ public class OpsEndpointsTests
             }
         }
 
-        // It still reaches what the uploader and every device may use.
+        // Uploader and legacy tokens still reach what the uploader and every device may use.
         foreach (string path in new[] { "/api/me", "/api/me/features", "/api/me/plan", "/api/games/categories" })
         {
             using HttpResponseMessage allowed = await api.SendAsync(HttpMethod.Get, path, deviceToken: uploader);
             Assert.Equal(HttpStatusCode.OK, allowed.StatusCode);
         }
-    }
 
-    [PostgresFact]
-    public async Task ATokenIssuedBeforeClientsExisted_IsTheUploaders()
-    {
-        await using DeviceApi api = await DeviceApi.StartAsync(FlagOn);
-        Guid admin = await AddAdminAsync(api);
-        string token = DeviceCodes.NewToken();
-        // Written as the image before V68 writes it, without the column.
-        await api.Connection.ExecuteAsync("""
-            INSERT INTO device_token (id, app_user_id, name, token_hash) VALUES (@id, @admin, 'Old PC', @hash)
-            """, new { id = Guid.NewGuid(), admin, hash = DeviceCodes.Hash(token) });
-
-        Assert.Equal("uploader", await api.Connection.ExecuteScalarAsync<string>(
-            "SELECT client FROM device_token WHERE app_user_id = @admin", new { admin }));
-        foreach (string path in AdminPaths)
+        using (HttpResponseMessage legacyPlan = await api.SendAsync(HttpMethod.Get, "/api/me/plan", deviceToken: legacy))
         {
-            using HttpResponseMessage refused = await api.SendAsync(HttpMethod.Get, path, deviceToken: token);
-            Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
+            Assert.Equal(HttpStatusCode.OK, legacyPlan.StatusCode);
         }
 
-        using HttpResponseMessage plan = await api.SendAsync(HttpMethod.Get, "/api/me/plan", deviceToken: token);
-        Assert.Equal(HttpStatusCode.OK, plan.StatusCode);
+        using (HttpResponseMessage unknown = await api.SendAsync(HttpMethod.Post, "/api/devices/authorize",
+                   json: new { device_name = "Mac", client = "toaster" }))
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, unknown.StatusCode);
+        }
+
+        using (HttpResponseMessage authorize = await api.SendAsync(HttpMethod.Post, "/api/devices/authorize",
+                   json: new { device_name = "Mac", client = "monitor" }))
+        {
+            Assert.Equal(HttpStatusCode.OK, authorize.StatusCode);
+            using JsonDocument started = await ReadAsync(authorize);
+            string userCode = started.RootElement.GetProperty("user_code").GetString()!;
+
+            using HttpResponseMessage shown = await api.SendAsync(HttpMethod.Get, $"/api/devices/authorize/{userCode}",
+                cookieUser: admin);
+            using JsonDocument request = await ReadAsync(shown);
+            Assert.Equal("monitor", request.RootElement.GetProperty("client").GetString());
+        }
+
+        string monitor = await api.SignInDeviceAsync(admin, "Studio Mac", "monitor");
+        using (HttpResponseMessage listed = await api.SendAsync(HttpMethod.Get, "/api/me/devices", cookieUser: admin))
+        {
+            using JsonDocument devices = await ReadAsync(listed);
+            JsonElement studioMac = devices.RootElement.EnumerateArray()
+                .Single(d => d.GetProperty("name").GetString() == "Studio Mac");
+            Assert.Equal("monitor", studioMac.GetProperty("client").GetString());
+        }
+
+        using HttpResponseMessage monitorOps =
+            await api.SendAsync(HttpMethod.Get, "/api/admin/ops/storage", deviceToken: monitor);
+        Assert.Equal(HttpStatusCode.OK, monitorOps.StatusCode);
     }
 
     [PostgresFact]
-    public async Task TheMonitorsSignIn_SaysWhichAppIsAsking_AndAnUnknownAppIsRefused()
-    {
-        await using DeviceApi api = await DeviceApi.StartAsync(FlagOn);
-        Guid admin = await AddAdminAsync(api);
-
-        using HttpResponseMessage unknown = await api.SendAsync(HttpMethod.Post, "/api/devices/authorize",
-            json: new { device_name = "Mac", client = "toaster" });
-        Assert.Equal(HttpStatusCode.BadRequest, unknown.StatusCode);
-
-        using HttpResponseMessage authorize = await api.SendAsync(HttpMethod.Post, "/api/devices/authorize",
-            json: new { device_name = "Mac", client = "monitor" });
-        Assert.Equal(HttpStatusCode.OK, authorize.StatusCode);
-        using JsonDocument started = await ReadAsync(authorize);
-        string userCode = started.RootElement.GetProperty("user_code").GetString()!;
-
-        using HttpResponseMessage shown = await api.SendAsync(HttpMethod.Get, $"/api/devices/authorize/{userCode}",
-            cookieUser: admin);
-        using JsonDocument request = await ReadAsync(shown);
-        Assert.Equal("monitor", request.RootElement.GetProperty("client").GetString());
-
-        await api.SignInDeviceAsync(admin, "Studio Mac", "monitor");
-        using HttpResponseMessage listed = await api.SendAsync(HttpMethod.Get, "/api/me/devices", cookieUser: admin);
-        using JsonDocument devices = await ReadAsync(listed);
-        Assert.Equal("monitor", devices.RootElement[0].GetProperty("client").GetString());
-    }
-
-    [PostgresFact]
-    public async Task Storage_AddsUpClipsByTierAndAccount_AndTheExportsHeld()
+    public async Task Storage_AddsUpClipsByTierAndAccount_ExportsHeld_AndCachesForFifteenSeconds()
     {
         await using DeviceApi api = await DeviceApi.StartAsync(FlagOn);
         Guid admin = await AddAdminAsync(api);
@@ -300,6 +308,13 @@ public class OpsEndpointsTests
         Assert.Equal(1_000, exports.GetProperty("held_bytes").GetInt64());
         Assert.Equal(1, exports.GetProperty("pending").GetInt64());
         Assert.Equal(0, exports.GetProperty("running").GetInt64());
+
+        // A second read inside the 15s cache window returns the cached snapshot without re-querying.
+        await AddSizedClipAsync(api, free, book, fileSize: 10, storageSize: null);
+        using JsonDocument cached = await GetAsync(api, "/api/admin/ops/storage", admin);
+        Assert.Equal(root.GetProperty("generated_at").GetString(),
+            cached.RootElement.GetProperty("generated_at").GetString());
+        Assert.Equal(5, cached.RootElement.GetProperty("total").GetProperty("clips").GetInt64());
     }
 
     [PostgresFact]
@@ -479,22 +494,6 @@ public class OpsEndpointsTests
         Assert.Equal(300, summary.GetProperty("last_day").GetProperty("input_tokens").GetInt64());
         Assert.Equal(JsonValueKind.Null, summary.GetProperty("last_day").GetProperty("cost_usd").ValueKind);
         Assert.True(spend.ContainsKey("clip_transcription/deepgram/nova-3"));
-    }
-
-    [PostgresFact]
-    public async Task AResponse_IsKeptForFifteenSeconds()
-    {
-        await using DeviceApi api = await DeviceApi.StartAsync(FlagOn);
-        Guid admin = await AddAdminAsync(api);
-
-        using JsonDocument first = await GetAsync(api, "/api/admin/ops/storage", admin);
-        Guid owner = await api.AddUserAsync();
-        await AddSizedClipAsync(api, owner, await api.AddBookAsync(owner, "Game"), fileSize: 10, storageSize: null);
-        using JsonDocument second = await GetAsync(api, "/api/admin/ops/storage", admin);
-
-        Assert.Equal(first.RootElement.GetProperty("generated_at").GetString(),
-            second.RootElement.GetProperty("generated_at").GetString());
-        Assert.Equal(0, second.RootElement.GetProperty("total").GetProperty("clips").GetInt64());
     }
 
     private static async Task<Guid> AddAdminAsync(DeviceApi api)

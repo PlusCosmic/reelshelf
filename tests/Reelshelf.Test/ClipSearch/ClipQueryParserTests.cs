@@ -43,39 +43,51 @@ public class ClipQueryParserTests
         Assert.Contains("\"\"\"\nclips from 2025 playing cod where something funny happened\n\"\"\"", message.ReplaceLineEndings("\n"));
         ChatResponseFormatJson format = Assert.IsType<ChatResponseFormatJson>(chat.Options!.ResponseFormat);
         Assert.Equal("clip_search", format.SchemaName);
+
+        // An empty library tells the model there are no games yet.
+        string emptyGamesMessage = new ClipQueryInput("funny", new DateOnly(2026, 11, 11), []).ToMessage();
+        Assert.Contains("Games in the library: none yet.", emptyGamesMessage);
+
+        // The schema's mood tags and prompt stay in step with the summaries' fixed list.
+        List<string> schemaTags = resources.ResponseSchema.GetProperty("properties").GetProperty("mood_tags")
+            .GetProperty("items").GetProperty("enum").EnumerateArray().Select(tag => tag.GetString()!).ToList();
+        Assert.Equal(Reelshelf.ClipSummary.ClipMoodTags.All, schemaTags);
+        Assert.All(schemaTags, tag => Assert.Contains($"`{tag}`", resources.Prompt));
     }
 
     [Fact]
-    public void Parse_KeepsOnlyTheSearchersGames_KnownTags_AndRealDays()
+    public void ParseAndClean_NormalizeDatesGamesTagsPeopleAndCaps()
     {
         Guid someoneElsesGame = Guid.NewGuid();
-        ClipQueryFilters filters = ClipQueryFilters.Parse($$"""
+        ClipQueryFilters parsed = ClipQueryFilters.Parse($$"""
             {"start_date":"2026-10-31","end_date":"2026-10-01",
              "game_ids":["{{Apex.Id}}","{{someoneElsesGame}}","not a guid","{{Apex.Id}}"],
              "mood_tags":["Clutch","sad","funny"],"people":[" Sam ","sam","", "Jake"],"phrase":"  falling off the map "}
             """, Games);
 
         // Backwards dates are swapped rather than matching nothing.
-        Assert.Equal(new DateOnly(2026, 10, 1), filters.StartDate);
-        Assert.Equal(new DateOnly(2026, 10, 31), filters.EndDate);
-        Assert.Equal([Apex.Id], filters.GameCategoryIds);
+        Assert.Equal(new DateOnly(2026, 10, 1), parsed.StartDate);
+        Assert.Equal(new DateOnly(2026, 10, 31), parsed.EndDate);
+        Assert.Equal([Apex.Id], parsed.GameCategoryIds);
         // In the fixed list's order, whatever order the model gave.
-        Assert.Equal(["funny", "clutch"], filters.MoodTags);
-        Assert.Equal(["Sam", "Jake"], filters.People);
-        Assert.Equal("falling off the map", filters.Phrase);
-    }
+        Assert.Equal(["funny", "clutch"], parsed.MoodTags);
+        Assert.Equal(["Sam", "Jake"], parsed.People);
+        Assert.Equal("falling off the map", parsed.Phrase);
 
-    [Fact]
-    public void Parse_DropsDatesThatArentDays_AndAnEmptyPhrase()
-    {
-        ClipQueryFilters filters = ClipQueryFilters.Parse("""
+        ClipQueryFilters badDates = ClipQueryFilters.Parse("""
             {"start_date":"last month","end_date":"2026-02-30","game_ids":[],"mood_tags":[],"people":[],"phrase":"  "}
             """, Games);
+        Assert.Null(badDates.StartDate);
+        Assert.Null(badDates.EndDate);
+        Assert.Empty(badDates.GameCategoryIds);
+        Assert.Null(badDates.Phrase);
 
-        Assert.Null(filters.StartDate);
-        Assert.Null(filters.EndDate);
-        Assert.Empty(filters.GameCategoryIds);
-        Assert.Null(filters.Phrase);
+        ClipQueryFilters cleaned = ClipQueryFilters.Clean(null, null, [Guid.Empty, Apex.Id, Apex.Id], null,
+            Enumerable.Range(0, 10).Select(i => $"Friend {i}"), new string('a', 500));
+        Assert.Equal([Apex.Id], cleaned.GameCategoryIds);
+        Assert.Equal(ClipQueryFilters.MaxPeople, cleaned.People.Count);
+        Assert.Equal(ClipQueryFilters.MaxPhraseLength, cleaned.Phrase!.Length);
+        Assert.Empty(cleaned.MoodTags);
     }
 
     [Fact]
@@ -83,32 +95,6 @@ public class ClipQueryParserTests
     {
         Assert.ThrowsAny<JsonException>(() => ClipQueryFilters.Parse("not json", Games));
         Assert.ThrowsAny<JsonException>(() => ClipQueryFilters.Parse("null", Games));
-    }
-
-    [Fact]
-    public void Clean_CapsThePhraseAndPeople()
-    {
-        ClipQueryFilters filters = ClipQueryFilters.Clean(null, null, [Guid.Empty, Apex.Id, Apex.Id], null,
-            Enumerable.Range(0, 10).Select(i => $"Friend {i}"), new string('a', 500));
-
-        Assert.Equal([Apex.Id], filters.GameCategoryIds);
-        Assert.Equal(ClipQueryFilters.MaxPeople, filters.People.Count);
-        Assert.Equal(ClipQueryFilters.MaxPhraseLength, filters.Phrase!.Length);
-        Assert.Empty(filters.MoodTags);
-    }
-
-    [Fact]
-    public void TheSchemasMoodTags_AreTheSummariesFixedList()
-    {
-        ClipQueryParserResources resources = new();
-        List<string> tags = resources.ResponseSchema.GetProperty("properties").GetProperty("mood_tags")
-            .GetProperty("items").GetProperty("enum").EnumerateArray().Select(tag => tag.GetString()!).ToList();
-
-        Assert.Equal(Reelshelf.ClipSummary.ClipMoodTags.All, tags);
-        foreach (string tag in tags)
-        {
-            Assert.Contains($"`{tag}`", resources.Prompt);
-        }
     }
 
     [Fact]
@@ -122,21 +108,33 @@ public class ClipQueryParserTests
         Assert.Null(ClipSearchService.StartOfDay(null, london));
         Assert.Same(TimeZoneInfo.Utc, ClipSearchService.FindTimeZone("Not/AZone"));
         Assert.Same(TimeZoneInfo.Utc, ClipSearchService.FindTimeZone(null));
+
+        // DST spring-forward at midnight (America/Havana jumps 00:00 -> 01:00 on 2026-03-08).
+        TimeZoneInfo havana = ClipSearchService.FindTimeZone("America/Havana");
+        Assert.Equal(new DateTimeOffset(2026, 3, 8, 1, 0, 0, TimeSpan.FromHours(-4)),
+            ClipSearchService.StartOfDay(new DateOnly(2026, 3, 8), havana));
     }
 
-    [Theory]
-    [InlineData("none", ReasoningEffort.None)]
-    [InlineData("minimal", ReasoningEffort.None)]
-    [InlineData("low", ReasoningEffort.Low)]
-    [InlineData(" Medium ", ReasoningEffort.Medium)]
-    [InlineData("high", ReasoningEffort.High)]
-    [InlineData("xhigh", ReasoningEffort.ExtraHigh)]
-    [InlineData(null, null)]
-    [InlineData("", null)]
-    [InlineData("loud", null)]
-    public void ReasoningEffort_MapsTheSettingsSpelling(string? setting, ReasoningEffort? expected)
+    [Fact]
+    public void ReasoningEffort_MapsTheSettingsSpelling()
     {
-        Assert.Equal(expected, ClipQueryParserFactory.ToReasoningEffort(setting));
+        (string? Setting, ReasoningEffort? Expected)[] cases =
+        [
+            ("none", ReasoningEffort.None),
+            ("minimal", ReasoningEffort.None),
+            ("low", ReasoningEffort.Low),
+            (" Medium ", ReasoningEffort.Medium),
+            ("high", ReasoningEffort.High),
+            ("xhigh", ReasoningEffort.ExtraHigh),
+            (null, null),
+            ("", null),
+            ("loud", null)
+        ];
+
+        foreach ((string? setting, ReasoningEffort? expected) in cases)
+        {
+            Assert.Equal(expected, ClipQueryParserFactory.ToReasoningEffort(setting));
+        }
     }
 
     private sealed class RecordingChatClient(string responseText) : IChatClient

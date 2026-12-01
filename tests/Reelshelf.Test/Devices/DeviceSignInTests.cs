@@ -16,11 +16,23 @@ namespace Reelshelf.Test.Devices;
 public class DeviceSignInTests
 {
     [PostgresFact]
-    public async Task TheWholeFlow_EndsWithATokenThatListsTheBooks()
+    public async Task FullFlow_ValidatesDeviceName_AndEndsWithATokenThatListsBooksAndPlan()
     {
         await using DeviceApi api = await StartAsync();
         Guid user = await api.AddUserAsync();
         Guid book = await api.AddBookAsync(user, "Apex Legends");
+
+        using (HttpResponseMessage empty = await api.SendAsync(HttpMethod.Post, "/api/devices/authorize",
+                   json: new { device_name = "   " }))
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, empty.StatusCode);
+        }
+
+        using (HttpResponseMessage tooLong = await api.SendAsync(HttpMethod.Post, "/api/devices/authorize",
+                   json: new { device_name = new string('x', 65) }))
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, tooLong.StatusCode);
+        }
 
         using HttpResponseMessage authorize = await api.SendAsync(HttpMethod.Post, "/api/devices/authorize",
             json: new { device_name = "  Gaming PC  " });
@@ -86,86 +98,77 @@ public class DeviceSignInTests
     }
 
     [PostgresFact]
-    public async Task ADeniedRequest_AnswersAccessDenied_AndCantBeApprovedAfter()
+    public async Task DeniedExpiredReusedAndConcurrentExchange_NeverIssueExtraTokens()
     {
         await using DeviceApi api = await StartAsync();
         Guid user = await api.AddUserAsync();
-        DeviceAuthorizationJson started = await AuthorizeAsync(api);
 
-        using HttpResponseMessage deny = await api.SendAsync(HttpMethod.Post,
-            $"/api/devices/authorize/{started.user_code}/deny", cookieUser: user);
-        Assert.Equal(HttpStatusCode.NoContent, deny.StatusCode);
-
-        using HttpResponseMessage approve = await api.SendAsync(HttpMethod.Post,
-            $"/api/devices/authorize/{started.user_code}/approve", cookieUser: user);
-        Assert.Equal(HttpStatusCode.Conflict, approve.StatusCode);
-        using HttpResponseMessage denyAgain = await api.SendAsync(HttpMethod.Post,
-            $"/api/devices/authorize/{started.user_code}/deny", cookieUser: user);
-        Assert.Equal(HttpStatusCode.Conflict, denyAgain.StatusCode);
-        using HttpResponseMessage shown = await api.SendAsync(HttpMethod.Get,
-            $"/api/devices/authorize/{started.user_code}", cookieUser: user);
-        Assert.Equal(HttpStatusCode.NotFound, shown.StatusCode);
-
-        Assert.Equal("access_denied", await PollErrorAsync(api, started.device_code));
-        Assert.Equal(0, await api.Connection.ExecuteScalarAsync<int>("SELECT count(*) FROM device_token"));
-    }
-
-    [PostgresFact]
-    public async Task AnExpiredRequest_IsUnknownOnTheWebsite_AndAnswersExpiredToken()
-    {
-        await using DeviceApi api = await StartAsync();
-        Guid user = await api.AddUserAsync();
-        DeviceAuthorizationJson started = await AuthorizeAsync(api);
-        await api.Connection.ExecuteAsync("UPDATE device_authorization SET expires_at = now() - interval '1 second'");
-
-        using HttpResponseMessage shown = await api.SendAsync(HttpMethod.Get,
-            $"/api/devices/authorize/{started.user_code}", cookieUser: user);
-        Assert.Equal(HttpStatusCode.NotFound, shown.StatusCode);
-        using HttpResponseMessage approve = await api.SendAsync(HttpMethod.Post,
-            $"/api/devices/authorize/{started.user_code}/approve", cookieUser: user);
-        Assert.Equal(HttpStatusCode.NotFound, approve.StatusCode);
-        Assert.Equal("expired_token", await PollErrorAsync(api, started.device_code));
-    }
-
-    [PostgresFact]
-    public async Task ACodeUsedTwice_GetsNoSecondToken()
-    {
-        await using DeviceApi api = await StartAsync();
-        Guid user = await api.AddUserAsync();
-        DeviceAuthorizationJson started = await AuthorizeAsync(api);
-        using (HttpResponseMessage approve = await api.SendAsync(HttpMethod.Post,
-                   $"/api/devices/authorize/{started.user_code}/approve", cookieUser: user))
+        // Denied request cannot be approved or denied again, hides from /device, and answers access_denied.
+        DeviceAuthorizationJson denied = await AuthorizeAsync(api);
+        using (HttpResponseMessage deny = await api.SendAsync(HttpMethod.Post,
+                   $"/api/devices/authorize/{denied.user_code}/deny", cookieUser: user))
         {
-            Assert.Equal(HttpStatusCode.NoContent, approve.StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent, deny.StatusCode);
         }
 
-        using (HttpResponseMessage first = await api.SendAsync(HttpMethod.Post, "/api/devices/token",
-                   json: new { device_code = started.device_code }))
+        Assert.Equal(HttpStatusCode.Conflict,
+            (await api.SendAsync(HttpMethod.Post, $"/api/devices/authorize/{denied.user_code}/approve", cookieUser: user))
+            .StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict,
+            (await api.SendAsync(HttpMethod.Post, $"/api/devices/authorize/{denied.user_code}/deny", cookieUser: user))
+            .StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,
+            (await api.SendAsync(HttpMethod.Get, $"/api/devices/authorize/{denied.user_code}", cookieUser: user))
+            .StatusCode);
+        Assert.Equal("access_denied", await PollErrorAsync(api, denied.device_code));
+        Assert.Equal(0, await api.Connection.ExecuteScalarAsync<int>("SELECT count(*) FROM device_token"));
+
+        // Expired request is 404 on the website and answers expired_token on poll.
+        DeviceAuthorizationJson expired = await AuthorizeAsync(api);
+        await api.Connection.ExecuteAsync(
+            "UPDATE device_authorization SET expires_at = now() - interval '1 second' WHERE user_code = @code",
+            new { code = expired.user_code.Replace("-", "") });
+        Assert.Equal(HttpStatusCode.NotFound,
+            (await api.SendAsync(HttpMethod.Get, $"/api/devices/authorize/{expired.user_code}", cookieUser: user))
+            .StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,
+            (await api.SendAsync(HttpMethod.Post, $"/api/devices/authorize/{expired.user_code}/approve", cookieUser: user))
+            .StatusCode);
+        Assert.Equal("expired_token", await PollErrorAsync(api, expired.device_code));
+
+        // Concurrent double-exchange race: only one of two simultaneous /token polls receives a token, and reuse fails.
+        DeviceAuthorizationJson race = await AuthorizeAsync(api);
+        using (HttpResponseMessage approveRace = await api.SendAsync(HttpMethod.Post,
+                   $"/api/devices/authorize/{race.user_code}/approve", cookieUser: user))
         {
-            Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent, approveRace.StatusCode);
+        }
+
+        HttpResponseMessage[] concurrent = await Task.WhenAll(
+            api.SendAsync(HttpMethod.Post, "/api/devices/token", json: new { device_code = race.device_code }),
+            api.SendAsync(HttpMethod.Post, "/api/devices/token", json: new { device_code = race.device_code }));
+        try
+        {
+            Assert.Single(concurrent, r => r.StatusCode == HttpStatusCode.OK);
+            HttpResponseMessage loser = Assert.Single(concurrent, r => r.StatusCode != HttpStatusCode.OK);
+            Assert.Equal(HttpStatusCode.BadRequest, loser.StatusCode);
+            Assert.Equal("expired_token", (await loser.Content.ReadFromJsonAsync<DeviceTokenErrorJson>())!.error);
+        }
+        finally
+        {
+            foreach (HttpResponseMessage response in concurrent)
+            {
+                response.Dispose();
+            }
         }
 
         await PassPollIntervalAsync(api);
-        Assert.Equal("expired_token", await PollErrorAsync(api, started.device_code));
+        Assert.Equal("expired_token", await PollErrorAsync(api, race.device_code));
         Assert.Equal("expired_token", await PollErrorAsync(api, "not-a-code"));
-        using HttpResponseMessage approveAgain = await api.SendAsync(HttpMethod.Post,
-            $"/api/devices/authorize/{started.user_code}/approve", cookieUser: user);
-        Assert.Equal(HttpStatusCode.NotFound, approveAgain.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,
+            (await api.SendAsync(HttpMethod.Post, $"/api/devices/authorize/{race.user_code}/approve", cookieUser: user))
+            .StatusCode);
         Assert.Equal(1, await api.Connection.ExecuteScalarAsync<int>("SELECT count(*) FROM device_token"));
-    }
-
-    [PostgresFact]
-    public async Task ADeviceName_MustBeGiven_AndFitIn64Characters()
-    {
-        await using DeviceApi api = await StartAsync();
-
-        using HttpResponseMessage empty = await api.SendAsync(HttpMethod.Post, "/api/devices/authorize",
-            json: new { device_name = "   " });
-        using HttpResponseMessage tooLong = await api.SendAsync(HttpMethod.Post, "/api/devices/authorize",
-            json: new { device_name = new string('x', 65) });
-
-        Assert.Equal(HttpStatusCode.BadRequest, empty.StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest, tooLong.StatusCode);
     }
 
     [PostgresFact]
@@ -188,96 +191,79 @@ public class DeviceSignInTests
     }
 
     [PostgresFact]
-    public async Task RemovingADevice_InSettings_SignsItOutAtOnce()
+    public async Task RevokingSigningOutSuspendingOrDeletingAccount_CutsOffDeviceAccess()
     {
         await using DeviceApi api = await StartAsync();
         Guid user = await api.AddUserAsync();
         Guid stranger = await api.AddUserAsync("stranger");
-        string token = await api.SignInDeviceAsync(user, "Gaming PC");
-        await api.SignInDeviceAsync(user, "Laptop");
+        Guid deletingUser = await api.AddUserAsync("leaving");
+
+        // Listing and revoking from Settings.
+        string pcToken = await api.SignInDeviceAsync(user, "Gaming PC");
+        string laptopToken = await api.SignInDeviceAsync(user, "Laptop");
+        string thirdToken = await api.SignInDeviceAsync(user, "Deck");
 
         using HttpResponseMessage listed = await api.SendAsync(HttpMethod.Get, "/api/me/devices", cookieUser: user);
         Assert.Equal(HttpStatusCode.OK, listed.StatusCode);
         using JsonDocument list = JsonDocument.Parse(await listed.Content.ReadAsStringAsync());
-        Assert.Equal(["Laptop", "Gaming PC"],
+        Assert.Equal(["Deck", "Laptop", "Gaming PC"],
             list.RootElement.EnumerateArray().Select(device => device.GetProperty("name").GetString()));
-        JsonElement gamingPc = list.RootElement[1];
+        JsonElement gamingPc = list.RootElement[2];
         foreach (string field in new[] { "id", "created_at", "last_used_at" })
         {
             Assert.True(gamingPc.TryGetProperty(field, out _), field);
         }
 
         Assert.Equal("uploader", gamingPc.GetProperty("client").GetString());
+        string pcId = gamingPc.GetProperty("id").GetString()!;
 
-        string id = gamingPc.GetProperty("id").GetString()!;
-        using HttpResponseMessage strangers = await api.SendAsync(HttpMethod.Delete, $"/api/me/devices/{id}",
-            cookieUser: stranger);
-        Assert.Equal(HttpStatusCode.NotFound, strangers.StatusCode);
-        using (HttpResponseMessage stillWorks = await api.SendAsync(HttpMethod.Get, "/api/games/categories",
-                   deviceToken: token))
-        {
-            Assert.Equal(HttpStatusCode.OK, stillWorks.StatusCode);
-        }
+        Assert.Equal(HttpStatusCode.NotFound,
+            (await api.SendAsync(HttpMethod.Delete, $"/api/me/devices/{pcId}", cookieUser: stranger)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK,
+            (await api.SendAsync(HttpMethod.Get, "/api/games/categories", deviceToken: pcToken)).StatusCode);
 
-        using HttpResponseMessage removed = await api.SendAsync(HttpMethod.Delete, $"/api/me/devices/{id}",
-            cookieUser: user);
-        Assert.Equal(HttpStatusCode.NoContent, removed.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent,
+            (await api.SendAsync(HttpMethod.Delete, $"/api/me/devices/{pcId}", cookieUser: user)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized,
+            (await api.SendAsync(HttpMethod.Get, "/api/games/categories", deviceToken: pcToken)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,
+            (await api.SendAsync(HttpMethod.Delete, $"/api/me/devices/{pcId}", cookieUser: user)).StatusCode);
 
-        using HttpResponseMessage refused = await api.SendAsync(HttpMethod.Get, "/api/games/categories",
-            deviceToken: token);
-        Assert.Equal(HttpStatusCode.Unauthorized, refused.StatusCode);
-        using HttpResponseMessage again = await api.SendAsync(HttpMethod.Delete, $"/api/me/devices/{id}",
-            cookieUser: user);
-        Assert.Equal(HttpStatusCode.NotFound, again.StatusCode);
-        using HttpResponseMessage remaining = await api.SendAsync(HttpMethod.Get, "/api/me/devices", cookieUser: user);
-        Assert.DoesNotContain("Gaming PC", await remaining.Content.ReadAsStringAsync());
-    }
+        // Self sign-out via DELETE /api/devices/current (refuses cookie, revokes only own token).
+        Assert.Equal(HttpStatusCode.Unauthorized,
+            (await api.SendAsync(HttpMethod.Delete, "/api/devices/current", cookieUser: user)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent,
+            (await api.SendAsync(HttpMethod.Delete, "/api/devices/current", deviceToken: laptopToken)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized,
+            (await api.SendAsync(HttpMethod.Get, "/api/me/plan", deviceToken: laptopToken)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK,
+            (await api.SendAsync(HttpMethod.Get, "/api/me/plan", deviceToken: thirdToken)).StatusCode);
 
-    [PostgresFact]
-    public async Task SigningOutFromTheApp_RevokesItsOwnToken()
-    {
-        await using DeviceApi api = await StartAsync();
-        Guid user = await api.AddUserAsync();
-        string token = await api.SignInDeviceAsync(user);
-        string other = await api.SignInDeviceAsync(user, "Laptop");
-
-        using HttpResponseMessage cookie = await api.SendAsync(HttpMethod.Delete, "/api/devices/current",
-            cookieUser: user);
-        Assert.Equal(HttpStatusCode.Unauthorized, cookie.StatusCode);
-
-        using HttpResponseMessage signOut = await api.SendAsync(HttpMethod.Delete, "/api/devices/current",
-            deviceToken: token);
-        Assert.Equal(HttpStatusCode.NoContent, signOut.StatusCode);
-
-        using HttpResponseMessage refused = await api.SendAsync(HttpMethod.Get, "/api/me/plan", deviceToken: token);
-        Assert.Equal(HttpStatusCode.Unauthorized, refused.StatusCode);
-        using HttpResponseMessage otherWorks = await api.SendAsync(HttpMethod.Get, "/api/me/plan", deviceToken: other);
-        Assert.Equal(HttpStatusCode.OK, otherWorks.StatusCode);
-    }
-
-    [PostgresFact]
-    public async Task ASuspendedAccountsToken_IsRefused()
-    {
-        await using DeviceApi api = await StartAsync();
-        Guid user = await api.AddUserAsync();
-        string token = await api.SignInDeviceAsync(user);
+        // Suspending the account immediately cuts off remaining tokens.
         await api.Connection.ExecuteAsync("UPDATE app_user SET suspended_at = now() WHERE id = @user", new { user });
+        Assert.Equal(HttpStatusCode.Unauthorized,
+            (await api.SendAsync(HttpMethod.Get, "/api/games/categories", deviceToken: thirdToken)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized,
+            (await api.SendAsync(HttpMethod.Get, "/api/me/plan", deviceToken: thirdToken)).StatusCode);
 
-        using HttpResponseMessage books = await api.SendAsync(HttpMethod.Get, "/api/games/categories",
-            deviceToken: token);
-        using HttpResponseMessage plan = await api.SendAsync(HttpMethod.Get, "/api/me/plan", deviceToken: token);
-
-        Assert.Equal(HttpStatusCode.Unauthorized, books.StatusCode);
-        Assert.Equal(HttpStatusCode.Unauthorized, plan.StatusCode);
+        // Requesting account deletion also immediately cuts off device tokens.
+        string deletingToken = await api.SignInDeviceAsync(deletingUser, "Workstation");
+        Assert.Equal(HttpStatusCode.OK,
+            (await api.SendAsync(HttpMethod.Get, "/api/me/plan", deviceToken: deletingToken)).StatusCode);
+        await api.Connection.ExecuteAsync("UPDATE app_user SET deletion_requested_at = now() WHERE id = @deletingUser",
+            new { deletingUser });
+        Assert.Equal(HttpStatusCode.Unauthorized,
+            (await api.SendAsync(HttpMethod.Get, "/api/me/plan", deviceToken: deletingToken)).StatusCode);
     }
 
     [PostgresFact]
-    public async Task ADeviceToken_IsRefusedEverywhereItIsntListed()
+    public async Task DeviceTokenScope_RefusesUnlistedAndDecisionEndpoints_AndAllowsListedOnes()
     {
         await using DeviceApi api = await StartAsync();
         Guid user = await api.AddUserAsync();
-        Guid book = await api.AddBookAsync(user, "Valorant");
+        Guid book = await api.AddBookAsync(user, "Apex Legends");
         string token = await api.SignInDeviceAsync(user);
+        DeviceAuthorizationJson pending = await AuthorizeAsync(api);
 
         (HttpMethod Method, string Path, object? Json)[] unlisted =
         [
@@ -286,7 +272,9 @@ public class DeviceSignInTests
             (HttpMethod.Put, "/api/me/email", new { email = "new@example.test" }),
             (HttpMethod.Get, "/api/me/devices", null),
             (HttpMethod.Get, $"/api/games/categories/{book}", null),
-            (HttpMethod.Get, "/api/devices/authorize/BCDFGHJK", null),
+            (HttpMethod.Get, $"/api/devices/authorize/{pending.user_code}", null),
+            (HttpMethod.Post, $"/api/devices/authorize/{pending.user_code}/approve", null),
+            (HttpMethod.Post, $"/api/devices/authorize/{pending.user_code}/deny", null),
             (HttpMethod.Post, "/api/clips/bin", new { clip_ids = Array.Empty<Guid>() })
         ];
         foreach ((HttpMethod method, string path, object? json) in unlisted)
@@ -295,36 +283,27 @@ public class DeviceSignInTests
             Assert.True(withToken.StatusCode == HttpStatusCode.Unauthorized, $"{method} {path}: {withToken.StatusCode}");
         }
 
-        using HttpResponseMessage clipsWithCookie = await api.SendAsync(HttpMethod.Get, "/api/clips", cookieUser: user);
-        Assert.Equal(HttpStatusCode.OK, clipsWithCookie.StatusCode);
-    }
+        Assert.Equal(HttpStatusCode.OK,
+            (await api.SendAsync(HttpMethod.Get, "/api/clips", cookieUser: user)).StatusCode);
 
-    [PostgresFact]
-    public async Task TheListedEndpoints_TakeTheCookie_AndADeviceToken()
-    {
-        await using DeviceApi api = await StartAsync();
-        Guid user = await api.AddUserAsync();
-        Guid book = await api.AddBookAsync(user, "Apex Legends");
-        string token = await api.SignInDeviceAsync(user);
-
+        // Listed endpoints accept both the site cookie and a device token.
         foreach ((Guid? cookie, string? bearer, string title) in new (Guid?, string?, string)[]
                  {
                      (user, null, "from-browser"),
                      (null, token, "from-uploader")
                  })
         {
-            using HttpResponseMessage books = await api.SendAsync(HttpMethod.Get, "/api/games/categories",
-                cookieUser: cookie, deviceToken: bearer);
-            Assert.Equal(HttpStatusCode.OK, books.StatusCode);
-            using HttpResponseMessage plan = await api.SendAsync(HttpMethod.Get, "/api/me/plan",
-                cookieUser: cookie, deviceToken: bearer);
-            Assert.Equal(HttpStatusCode.OK, plan.StatusCode);
-            using HttpResponseMessage me = await api.SendAsync(HttpMethod.Get, "/api/me",
-                cookieUser: cookie, deviceToken: bearer);
-            Assert.Equal(HttpStatusCode.OK, me.StatusCode);
-            using HttpResponseMessage features = await api.SendAsync(HttpMethod.Get, "/api/me/features",
-                cookieUser: cookie, deviceToken: bearer);
-            Assert.Equal(HttpStatusCode.OK, features.StatusCode);
+            Assert.Equal(HttpStatusCode.OK,
+                (await api.SendAsync(HttpMethod.Get, "/api/games/categories", cookieUser: cookie, deviceToken: bearer))
+                .StatusCode);
+            Assert.Equal(HttpStatusCode.OK,
+                (await api.SendAsync(HttpMethod.Get, "/api/me/plan", cookieUser: cookie, deviceToken: bearer))
+                .StatusCode);
+            Assert.Equal(HttpStatusCode.OK,
+                (await api.SendAsync(HttpMethod.Get, "/api/me", cookieUser: cookie, deviceToken: bearer)).StatusCode);
+            Assert.Equal(HttpStatusCode.OK,
+                (await api.SendAsync(HttpMethod.Get, "/api/me/features", cookieUser: cookie, deviceToken: bearer))
+                .StatusCode);
 
             using HttpResponseMessage prepared = await api.SendAsync(HttpMethod.Post,
                 $"/api/clips/categories/{book}/videos?videoTitle={title}&fileSize=1048576&md5Hash={Guid.NewGuid():N}",
@@ -336,25 +315,21 @@ public class DeviceSignInTests
             string uploadId = upload.GetProperty("multipart").GetProperty("upload_id").GetString()!;
             string clipId = clip.RootElement.GetProperty("clip_id").GetString()!;
 
-            using HttpResponseMessage parts = await api.SendAsync(HttpMethod.Post,
-                $"/api/clips/videos/{clipId}/upload/parts", cookieUser: cookie, deviceToken: bearer,
-                json: new { upload_id = uploadId, part_numbers = new[] { 1 } });
-            Assert.Equal(HttpStatusCode.OK, parts.StatusCode);
-            using HttpResponseMessage listed = await api.SendAsync(HttpMethod.Get,
-                $"/api/clips/videos/{clipId}/upload/parts?uploadId={uploadId}", cookieUser: cookie,
-                deviceToken: bearer);
-            Assert.Equal(HttpStatusCode.OK, listed.StatusCode);
-            // Nothing was uploaded, so completing is refused, but by the upload's own checks, not for want of a sign-in.
+            Assert.Equal(HttpStatusCode.OK,
+                (await api.SendAsync(HttpMethod.Post, $"/api/clips/videos/{clipId}/upload/parts", cookieUser: cookie,
+                    deviceToken: bearer, json: new { upload_id = uploadId, part_numbers = new[] { 1 } })).StatusCode);
+            Assert.Equal(HttpStatusCode.OK,
+                (await api.SendAsync(HttpMethod.Get, $"/api/clips/videos/{clipId}/upload/parts?uploadId={uploadId}",
+                    cookieUser: cookie, deviceToken: bearer)).StatusCode);
             using HttpResponseMessage complete = await api.SendAsync(HttpMethod.Post,
                 $"/api/clips/videos/{clipId}/upload/complete", cookieUser: cookie, deviceToken: bearer,
                 json: new { upload_id = uploadId, parts = Array.Empty<object>() });
             Assert.NotEqual(HttpStatusCode.Unauthorized, complete.StatusCode);
             Assert.NotEqual(HttpStatusCode.Forbidden, complete.StatusCode);
 
-            // Cancelling: the clip is still awaiting its upload, so either may delete it.
-            using HttpResponseMessage cancelled = await api.SendAsync(HttpMethod.Delete, $"/api/clips/videos/{clipId}",
-                cookieUser: cookie, deviceToken: bearer);
-            Assert.Equal(HttpStatusCode.OK, cancelled.StatusCode);
+            Assert.Equal(HttpStatusCode.OK,
+                (await api.SendAsync(HttpMethod.Delete, $"/api/clips/videos/{clipId}", cookieUser: cookie,
+                    deviceToken: bearer)).StatusCode);
         }
     }
 
@@ -388,7 +363,7 @@ public class DeviceSignInTests
     }
 
     [PostgresFact]
-    public async Task TheVersionGate_RefusesOnlyOlderUploaders()
+    public async Task TheVersionGate_RefusesOnlyOlderUploaders_AndAllowsMonitor()
     {
         await using DeviceApi api = await StartAsync(new Dictionary<string, string?>
         {
@@ -409,25 +384,30 @@ public class DeviceSignInTests
             json: new { device_name = "Gaming PC" }, client: "uploader/1.0.0");
         Assert.Equal((HttpStatusCode)426, authorize.StatusCode);
 
-        using HttpResponseMessage current = await api.SendAsync(HttpMethod.Get, "/api/me/plan", deviceToken: token,
-            client: "uploader/1.2.0");
-        using HttpResponseMessage newer = await api.SendAsync(HttpMethod.Get, "/api/me/plan", deviceToken: token,
-            client: "uploader/1.10.0");
-        using HttpResponseMessage browser = await api.SendAsync(HttpMethod.Get, "/api/me/plan", cookieUser: user);
-        Assert.Equal(HttpStatusCode.OK, current.StatusCode);
-        Assert.Equal(HttpStatusCode.OK, newer.StatusCode);
-        Assert.Equal(HttpStatusCode.OK, browser.StatusCode);
+        Assert.Equal(HttpStatusCode.OK,
+            (await api.SendAsync(HttpMethod.Get, "/api/me/plan", deviceToken: token, client: "uploader/1.2.0"))
+            .StatusCode);
+        Assert.Equal(HttpStatusCode.OK,
+            (await api.SendAsync(HttpMethod.Get, "/api/me/plan", deviceToken: token, client: "uploader/1.10.0"))
+            .StatusCode);
+        Assert.Equal(HttpStatusCode.OK,
+            (await api.SendAsync(HttpMethod.Get, "/api/me/plan", deviceToken: token, client: "monitor/0.1.0"))
+            .StatusCode);
+        Assert.Equal(HttpStatusCode.OK,
+            (await api.SendAsync(HttpMethod.Get, "/api/me/plan", cookieUser: user)).StatusCode);
     }
 
     [PostgresFact]
-    public async Task ATokensUse_IsRecorded_AtMostOnceAnHour()
+    public async Task TokenUsageDebounceAndStaleSweep_RecordOnceAnHourAndCleanUpExpiredOrUnused()
     {
         await using DeviceApi api = await StartAsync();
         Guid user = await api.AddUserAsync();
-        string token = await api.SignInDeviceAsync(user);
+
+        // Usage recording is debounced to at most once an hour.
+        string fresh = await api.SignInDeviceAsync(user, "Gaming PC");
         await api.Connection.ExecuteAsync("UPDATE device_token SET last_used_at = now() - interval '2 hours'");
 
-        using (await api.SendAsync(HttpMethod.Get, "/api/me/plan", deviceToken: token, client: "uploader/1.0.3"))
+        using (await api.SendAsync(HttpMethod.Get, "/api/me/plan", deviceToken: fresh, client: "uploader/1.0.3"))
         {
         }
 
@@ -436,21 +416,15 @@ public class DeviceSignInTests
         Assert.True(lastUsed > DateTime.UtcNow.AddMinutes(-5));
         Assert.Equal("uploader/1.0.3", version);
 
-        using (await api.SendAsync(HttpMethod.Get, "/api/me/plan", deviceToken: token, client: "uploader/1.0.4"))
+        using (await api.SendAsync(HttpMethod.Get, "/api/me/plan", deviceToken: fresh, client: "uploader/1.0.4"))
         {
         }
 
         Assert.Equal("uploader/1.0.3",
             await api.Connection.ExecuteScalarAsync<string>("SELECT client_version FROM device_token"));
-    }
 
-    [PostgresFact]
-    public async Task TheSweep_DeletesExpiredRequests_AndRevokesUnusedTokens()
-    {
-        await using DeviceApi api = await StartAsync();
-        Guid user = await api.AddUserAsync();
+        // Sweep deletes expired authorizations and revokes + deletes unused/signed-out tokens.
         string stale = await api.SignInDeviceAsync(user, "Old laptop");
-        string fresh = await api.SignInDeviceAsync(user, "Gaming PC");
         string removed = await api.SignInDeviceAsync(user, "Signed out");
         using (await api.SendAsync(HttpMethod.Delete, "/api/devices/current", deviceToken: removed))
         {
@@ -474,12 +448,11 @@ public class DeviceSignInTests
         }
 
         Assert.Equal(1, await api.Connection.ExecuteScalarAsync<int>("SELECT count(*) FROM device_authorization"));
-        // Signed-out devices, the one revoked by the sweep included, are deleted.
         Assert.Equal(["Gaming PC"], await api.Connection.QueryAsync<string>("SELECT name FROM device_token"));
-        using HttpResponseMessage staleUse = await api.SendAsync(HttpMethod.Get, "/api/me/plan", deviceToken: stale);
-        using HttpResponseMessage freshUse = await api.SendAsync(HttpMethod.Get, "/api/me/plan", deviceToken: fresh);
-        Assert.Equal(HttpStatusCode.Unauthorized, staleUse.StatusCode);
-        Assert.Equal(HttpStatusCode.OK, freshUse.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized,
+            (await api.SendAsync(HttpMethod.Get, "/api/me/plan", deviceToken: stale)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK,
+            (await api.SendAsync(HttpMethod.Get, "/api/me/plan", deviceToken: fresh)).StatusCode);
     }
 
     private static async Task<DeviceAuthorizationJson> AuthorizeAsync(DeviceApi api)

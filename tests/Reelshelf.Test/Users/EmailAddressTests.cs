@@ -5,33 +5,49 @@ namespace Reelshelf.Test.Users;
 
 public class EmailAddressTests
 {
-    [Theory]
-    [InlineData("Harry@Example.com", "harry@example.com")]
-    [InlineData("  harry+clips@example.co.uk ", "harry+clips@example.co.uk")]
-    public void Normalizes_ValidAddresses(string input, string expected)
+    private static readonly string MaxLengthAddress =
+        $"{new string('a', 60)}@{new string('b', 60)}.{new string('c', 60)}.{new string('d', 60)}.abcdef.com";
+
+    [Fact]
+    public void TryNormalize_AcceptsValidBlankAndMaxLengthAddresses()
     {
-        Assert.True(EmailAddress.TryNormalize(input, out string? email));
-        Assert.Equal(expected, email);
+        Assert.Equal(EmailAddress.MaxLength, MaxLengthAddress.Length);
+
+        foreach ((string input, string expected) in new[]
+                 {
+                     ("Harry@Example.com", "harry@example.com"),
+                     ("  harry+clips@example.co.uk ", "harry+clips@example.co.uk"),
+                     (MaxLengthAddress.ToUpperInvariant(), MaxLengthAddress)
+                 })
+        {
+            Assert.True(EmailAddress.TryNormalize(input, out string? email));
+            Assert.Equal(expected, email);
+        }
+
+        foreach (string? blank in new string?[] { null, "", "   " })
+        {
+            Assert.True(EmailAddress.TryNormalize(blank, out string? email));
+            Assert.Null(email);
+        }
     }
 
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("   ")]
-    public void BlankInput_IsAllowedAndClearsTheAddress(string? input)
+    [Fact]
+    public void TryNormalize_RejectsNonPlainAndOverlongAddresses()
     {
-        Assert.True(EmailAddress.TryNormalize(input, out string? email));
-        Assert.Null(email);
-    }
+        string tooLong = MaxLengthAddress.Replace("abcdef.com", "abcdefg.com");
+        Assert.Equal(EmailAddress.MaxLength + 1, tooLong.Length);
 
-    [Theory]
-    [InlineData("harry")]
-    [InlineData("harry@localhost")]
-    [InlineData("Harry <harry@example.com>")]
-    [InlineData("harry@example.com, other@example.com")]
-    public void Rejects_AnythingButOnePlainMailbox(string input)
-    {
-        Assert.False(EmailAddress.TryNormalize(input, out string? email));
-        Assert.Null(email);
+        foreach (string invalid in new[]
+                 {
+                     "harry",
+                     "harry@localhost",
+                     "Harry <harry@example.com>",
+                     "harry@example.com, other@example.com",
+                     tooLong
+                 })
+        {
+            Assert.False(EmailAddress.TryNormalize(invalid, out string? email));
+            Assert.Null(email);
+        }
     }
 }

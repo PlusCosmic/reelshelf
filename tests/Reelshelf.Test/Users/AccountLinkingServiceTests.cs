@@ -15,107 +15,73 @@ public class AccountLinkingServiceTests
         new(AuthProvider.Google, "3003", "harry@gmail.example", "Harry Smith", "https://lh3.googleusercontent.com/a/harry", "harry@gmail.example");
 
     [Fact]
-    public async Task SignIn_WithGoogle_StartsWithAUsernameFromTheNameNotTheAddress()
+    public async Task SignIn_CreatesAccount_RefreshesPrimaryProfile_AndLeavesSecondaryAlone()
     {
         FakeStore store = new();
         AccountLinkingService service = new(store);
 
-        SignInOutcome outcome = await service.SignIn(GoogleHarry);
-
-        Assert.True(outcome.Created);
-        Assert.Equal("harrysmith", outcome.User.Username);
-        Assert.Equal("Harry Smith", outcome.User.GlobalName);
-        Assert.Equal("harry@gmail.example", Assert.Single(store.Identities.Values).Username);
-    }
-
-    [Fact]
-    public async Task SignIn_WithGooglePrimary_KeepsTheAccountUsername()
-    {
-        FakeStore store = new();
-        AccountLinkingService service = new(store);
-        SignInOutcome created = await service.SignIn(GoogleHarry);
-        store.Users[created.User.Id].Username = "harry";
-
-        SignInOutcome again = await service.SignIn(GoogleHarry with { DisplayName = "Harry S" });
-
-        Assert.Equal("harry", again.User.Username);
-        Assert.Equal("Harry S", again.User.GlobalName);
-    }
-
-    [Fact]
-    public async Task SignIn_AfterChoosingAUsername_ProviderNoLongerRenamesTheAccount()
-    {
-        FakeStore store = new();
-        AccountLinkingService service = new(store);
         SignInOutcome created = await service.SignIn(DiscordHarry);
-        store.Users[created.User.Id].Username = "chosen";
-        store.Users[created.User.Id].UsernameChosenAt = DateTimeOffset.UtcNow;
-
-        SignInOutcome again = await service.SignIn(DiscordHarry with { Username = "harry2", DisplayName = "Harry II" });
-
-        Assert.Equal("chosen", again.User.Username);
-        Assert.Equal("Harry II", again.User.GlobalName);
-    }
-
-    [Fact]
-    public async Task Unlink_PrimaryIdentity_PromotingGoogle_KeepsTheAccountUsername()
-    {
-        FakeStore store = new();
-        AccountLinkingService service = new(store);
-        SignInOutcome harry = await service.SignIn(DiscordHarry);
-        await service.Link(harry.User.Id, GoogleHarry);
-
-        Assert.Equal(UnlinkOutcome.Unlinked, await service.Unlink(harry.User.Id, AuthProvider.Discord));
-
-        UserStatements.UserRow user = store.Users[harry.User.Id];
-        Assert.Equal("harry", user.Username);
-        Assert.Equal("Harry Smith", user.GlobalName);
-    }
-
-    [Fact]
-    public async Task SignIn_CreatesAccountForUnknownIdentity()
-    {
-        FakeStore store = new();
-        AccountLinkingService service = new(store);
-
-        SignInOutcome outcome = await service.SignIn(DiscordHarry);
-
-        Assert.True(outcome.Created);
-        Assert.Equal("harry", outcome.User.Username);
-        Assert.Equal("Harry", outcome.User.GlobalName);
-        Assert.Equal(DiscordHarry.AvatarUrl, outcome.User.AvatarUrl);
-        Assert.Null(outcome.User.Email);
+        Assert.True(created.Created);
+        Assert.Equal(("harry", "Harry", DiscordHarry.AvatarUrl, (string?)null),
+            (created.User.Username, created.User.GlobalName, created.User.AvatarUrl, created.User.Email));
         Assert.Equal("harry@example.com", Assert.Single(store.Identities.Values).Email);
-        UserStatements.UserIdentityRow identity = Assert.Single(store.Identities.Values);
-        Assert.Equal(outcome.User.Id, identity.UserId);
+
+        // Signing in with the primary identity refreshes account and identity profiles and commits.
+        SignInOutcome refreshed = await service.SignIn(DiscordHarry with
+        {
+            Username = "harry2", DisplayName = "Harry II", AvatarUrl = null
+        });
+        Assert.False(refreshed.Created);
+        Assert.Equal(created.User.Id, refreshed.User.Id);
+        Assert.Equal(("harry2", "Harry II", (string?)null),
+            (refreshed.User.Username, refreshed.User.GlobalName, refreshed.User.AvatarUrl));
+        Assert.Equal(1, store.Commits);
+
+        // Signing in with a secondary identity updates only that identity's own profile.
+        Assert.Equal(LinkOutcome.Linked, await service.Link(created.User.Id, TwitchHarry));
+        SignInOutcome viaTwitch = await service.SignIn(TwitchHarry with { Username = "harry_live" });
+        Assert.Equal(created.User.Id, viaTwitch.User.Id);
+        Assert.Equal("harry2", viaTwitch.User.Username);
+        Assert.Equal("harry_live", store.Identities.Values.Single(i => i.Provider == AuthProvider.Twitch).Username);
+        Assert.Equal(3, store.Commits);
     }
 
     [Fact]
-    public async Task SignIn_WithPrimaryIdentity_RefreshesAccountProfile()
+    public async Task SignIn_WithGoogleOrChosenUsername_NeverOverwritesAccountUsername()
     {
-        FakeStore store = new();
-        AccountLinkingService service = new(store);
-        SignInOutcome first = await service.SignIn(DiscordHarry);
+        // Google starts with a suggested username (not the email) and never overwrites it on later sign-ins.
+        FakeStore googleStore = new();
+        AccountLinkingService googleService = new(googleStore);
+        SignInOutcome googleCreated = await googleService.SignIn(GoogleHarry);
+        Assert.True(googleCreated.Created);
+        Assert.Equal("harrysmith", googleCreated.User.Username);
+        Assert.Equal("harry@gmail.example", Assert.Single(googleStore.Identities.Values).Username);
 
-        ExternalIdentity renamed = DiscordHarry with { Username = "harry2", DisplayName = "Harry II", AvatarUrl = null };
-        SignInOutcome second = await service.SignIn(renamed);
+        googleStore.Users[googleCreated.User.Id].Username = "harry";
+        SignInOutcome googleAgain = await googleService.SignIn(GoogleHarry with { DisplayName = "Harry S" });
+        Assert.Equal(("harry", "Harry S"), (googleAgain.User.Username, googleAgain.User.GlobalName));
 
-        Assert.False(second.Created);
-        Assert.Equal(first.User.Id, second.User.Id);
-        Assert.Equal("harry2", second.User.Username);
-        Assert.Equal("Harry II", second.User.GlobalName);
-        Assert.Null(second.User.AvatarUrl);
+        // Once the owner has chosen a username, even a primary Discord sign-in leaves it alone.
+        FakeStore chosenStore = new();
+        AccountLinkingService chosenService = new(chosenStore);
+        SignInOutcome discordCreated = await chosenService.SignIn(DiscordHarry);
+        chosenStore.Users[discordCreated.User.Id].Username = "chosen";
+        chosenStore.Users[discordCreated.User.Id].UsernameChosenAt = DateTimeOffset.UtcNow;
+
+        SignInOutcome discordAgain =
+            await chosenService.SignIn(DiscordHarry with { Username = "harry2", DisplayName = "Harry II" });
+        Assert.Equal(("chosen", "Harry II"), (discordAgain.User.Username, discordAgain.User.GlobalName));
     }
 
     [Fact]
-    public async Task SignIn_WhenIdentityIsUnlinkedBeforeTheLock_CreatesAFreshAccount()
+    public async Task SignIn_WhenIdentityIsUnlinkedBeforeTheLock_CreatesAFreshAccountWithoutCommittingOldScope()
     {
         FakeStore store = new();
         AccountLinkingService service = new(store);
         SignInOutcome harry = await service.SignIn(DiscordHarry);
         await service.Link(harry.User.Id, TwitchHarry);
+        int commitsBefore = store.Commits;
 
-        // The Discord identity is found by the lookup, then unlinked by another request before the lock is taken.
         store.OnLockAccount = () =>
         {
             Guid discordId = store.Identities.Values.Single(i => i.Provider == AuthProvider.Discord).Id;
@@ -128,6 +94,7 @@ public class AccountLinkingServiceTests
         Assert.True(outcome.Created);
         Assert.NotEqual(harry.User.Id, outcome.User.Id);
         Assert.Equal(outcome.User.Id, store.Identities.Values.Single(i => i.Provider == AuthProvider.Discord).UserId);
+        Assert.Equal(commitsBefore, store.Commits);
     }
 
     [Fact]
@@ -137,87 +104,68 @@ public class AccountLinkingServiceTests
         AccountLinkingService service = new(store);
         SignInOutcome winner = await service.SignIn(DiscordHarry);
 
-        // This callback looked the identity up before the winner committed, so it tries to create and conflicts.
         store.HideFromLookup = DiscordHarry;
         SignInOutcome loser = await service.SignIn(DiscordHarry);
 
         Assert.False(loser.Created);
         Assert.Equal(winner.User.Id, loser.User.Id);
         Assert.Single(store.Users);
+        Assert.Equal(1, store.Commits);
     }
 
     [Fact]
-    public async Task SignIn_WithSecondaryIdentity_LeavesAccountProfileAlone()
+    public async Task SignIn_AfterThreeFailedRetryAttempts_ThrowsInvalidOperationException()
+    {
+        FakeStore store = new() { AlwaysFailCreate = true };
+        AccountLinkingService service = new(store);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.SignIn(DiscordHarry));
+        Assert.Equal(3, store.CreateAttempts);
+        Assert.Equal(0, store.Commits);
+    }
+
+    [Fact]
+    public async Task Link_LinksNewIdentity_AndRefreshesProfileWhenAlreadyLinked()
     {
         FakeStore store = new();
         AccountLinkingService service = new(store);
-        SignInOutcome created = await service.SignIn(DiscordHarry);
-        Assert.Equal(LinkOutcome.Linked, await service.Link(created.User.Id, TwitchHarry));
+        SignInOutcome harry = await service.SignIn(DiscordHarry);
 
-        SignInOutcome viaTwitch = await service.SignIn(TwitchHarry with { Username = "harry_live" });
+        Assert.Equal(LinkOutcome.Linked, await service.Link(harry.User.Id, TwitchHarry));
+        Assert.Equal(1, store.Commits);
 
-        Assert.Equal(created.User.Id, viaTwitch.User.Id);
-        Assert.Equal("harry", viaTwitch.User.Username);
-        Assert.Equal("harry_live", store.Identities.Values.Single(i => i.Provider == AuthProvider.Twitch).Username);
+        // Re-linking the same identity returns AlreadyLinked, refreshes its stored profile, and commits.
+        Assert.Equal(LinkOutcome.AlreadyLinked,
+            await service.Link(harry.User.Id, TwitchHarry with { Username = "harry_renamed", DisplayName = "Harry New" }));
+        Assert.Equal(2, store.Commits);
+        Assert.Equal(2, store.Identities.Count);
+        UserStatements.UserIdentityRow twitch = store.Identities.Values.Single(i => i.Provider == AuthProvider.Twitch);
+        Assert.Equal(("harry_renamed", "Harry New"), (twitch.Username, twitch.DisplayName));
     }
 
     [Fact]
-    public async Task Link_RefusesIdentityOwnedByAnotherAccount()
+    public async Task Link_RefusesAnotherAccountsIdentityRaceOrDuplicateProvider_WithoutCommitting()
     {
         FakeStore store = new();
         AccountLinkingService service = new(store);
         SignInOutcome harry = await service.SignIn(DiscordHarry);
         SignInOutcome other = await service.SignIn(TwitchHarry);
 
-        LinkOutcome outcome = await service.Link(harry.User.Id, TwitchHarry);
-
-        Assert.Equal(LinkOutcome.LinkedToAnotherAccount, outcome);
+        Assert.Equal(LinkOutcome.LinkedToAnotherAccount, await service.Link(harry.User.Id, TwitchHarry));
         Assert.Equal(other.User.Id, store.Identities.Values.Single(i => i.Provider == AuthProvider.Twitch).UserId);
-    }
 
-    [Fact]
-    public async Task Link_LosingTheRaceForAnIdentity_ReportsAnotherAccount()
-    {
-        FakeStore store = new();
-        AccountLinkingService service = new(store);
-        SignInOutcome harry = await service.SignIn(DiscordHarry);
-        await service.SignIn(TwitchHarry);
         store.HideFromLookup = TwitchHarry;
+        Assert.Equal(LinkOutcome.LinkedToAnotherAccount, await service.Link(harry.User.Id, TwitchHarry));
 
-        LinkOutcome outcome = await service.Link(harry.User.Id, TwitchHarry);
+        Assert.Equal(LinkOutcome.ProviderAlreadyLinked,
+            await service.Link(harry.User.Id, DiscordHarry with { ProviderUserId = "1002" }));
 
-        Assert.Equal(LinkOutcome.LinkedToAnotherAccount, outcome);
-    }
-
-    [Fact]
-    public async Task Link_SameIdentityAgain_IsIdempotent()
-    {
-        FakeStore store = new();
-        AccountLinkingService service = new(store);
-        SignInOutcome harry = await service.SignIn(DiscordHarry);
-        await service.Link(harry.User.Id, TwitchHarry);
-
-        LinkOutcome outcome = await service.Link(harry.User.Id, TwitchHarry);
-
-        Assert.Equal(LinkOutcome.AlreadyLinked, outcome);
+        Assert.Equal(0, store.Commits);
         Assert.Equal(2, store.Identities.Count);
     }
 
     [Fact]
-    public async Task Link_SecondIdentityForSameProvider_IsRefused()
-    {
-        FakeStore store = new();
-        AccountLinkingService service = new(store);
-        SignInOutcome harry = await service.SignIn(DiscordHarry);
-
-        LinkOutcome outcome = await service.Link(harry.User.Id, DiscordHarry with { ProviderUserId = "1002" });
-
-        Assert.Equal(LinkOutcome.ProviderAlreadyLinked, outcome);
-        Assert.Single(store.Identities);
-    }
-
-    [Fact]
-    public async Task Unlink_RefusesLastIdentity()
+    public async Task Unlink_RefusesLastOrMissingWithoutCommitting_AndUnlinksSecondaryLeavingPrimaryIntact()
     {
         FakeStore store = new();
         AccountLinkingService service = new(store);
@@ -225,45 +173,60 @@ public class AccountLinkingServiceTests
 
         Assert.Equal(UnlinkOutcome.LastIdentity, await service.Unlink(harry.User.Id, AuthProvider.Discord));
         Assert.Equal(UnlinkOutcome.NotLinked, await service.Unlink(harry.User.Id, AuthProvider.Twitch));
-        Assert.Single(store.Identities);
+        Assert.Equal(0, store.Commits);
+
+        // Link Twitch as secondary and unlink it: primary Discord stays intact and the unlink commits.
+        await service.Link(harry.User.Id, TwitchHarry);
+        int commitsBefore = store.Commits;
+
+        Assert.Equal(UnlinkOutcome.Unlinked, await service.Unlink(harry.User.Id, AuthProvider.Twitch));
+
+        Assert.Equal(commitsBefore + 1, store.Commits);
+        LinkedIdentity remaining = Assert.Single(await service.GetLinkedIdentities(harry.User.Id));
+        Assert.Equal((AuthProvider.Discord, true), (remaining.Provider, remaining.IsPrimary));
+        Assert.Equal(("harry", "Harry"), (store.Users[harry.User.Id].Username, store.Users[harry.User.Id].GlobalName));
     }
 
     [Fact]
-    public async Task Unlink_PrimaryIdentity_PromotesNextAndFollowsItsProfile()
+    public async Task Unlink_PrimaryIdentity_PromotesNext_AndPreservesUsernameWhenPromotingGoogle()
     {
-        FakeStore store = new();
-        AccountLinkingService service = new(store);
-        SignInOutcome harry = await service.SignIn(DiscordHarry);
-        await service.Link(harry.User.Id, TwitchHarry);
+        // Promoting Twitch copies Twitch's username and display name.
+        FakeStore twitchStore = new();
+        AccountLinkingService twitchService = new(twitchStore);
+        SignInOutcome harry = await twitchService.SignIn(DiscordHarry);
+        await twitchService.Link(harry.User.Id, TwitchHarry);
 
-        UnlinkOutcome outcome = await service.Unlink(harry.User.Id, AuthProvider.Discord);
+        Assert.Equal(UnlinkOutcome.Unlinked, await twitchService.Unlink(harry.User.Id, AuthProvider.Discord));
+        Assert.Equal(2, twitchStore.Commits);
+        Assert.Equal(("harry_tv", "HarryTV"),
+            (twitchStore.Users[harry.User.Id].Username, twitchStore.Users[harry.User.Id].GlobalName));
+        Assert.True(Assert.Single(await twitchService.GetLinkedIdentities(harry.User.Id)).IsPrimary);
 
-        Assert.Equal(UnlinkOutcome.Unlinked, outcome);
-        UserStatements.UserRow user = store.Users[harry.User.Id];
-        Assert.Equal("harry_tv", user.Username);
-        Assert.Equal("HarryTV", user.GlobalName);
-        List<LinkedIdentity> remaining = await service.GetLinkedIdentities(harry.User.Id);
-        LinkedIdentity twitch = Assert.Single(remaining);
-        Assert.True(twitch.IsPrimary);
+        // Promoting Google updates display name but keeps the account's existing username.
+        FakeStore googleStore = new();
+        AccountLinkingService googleService = new(googleStore);
+        SignInOutcome harryGoogle = await googleService.SignIn(DiscordHarry);
+        await googleService.Link(harryGoogle.User.Id, GoogleHarry);
+
+        Assert.Equal(UnlinkOutcome.Unlinked, await googleService.Unlink(harryGoogle.User.Id, AuthProvider.Discord));
+        Assert.Equal(2, googleStore.Commits);
+        Assert.Equal(("harry", "Harry Smith"),
+            (googleStore.Users[harryGoogle.User.Id].Username, googleStore.Users[harryGoogle.User.Id].GlobalName));
     }
 
     private sealed class FakeStore : IUserIdentityStore
     {
         private DateTimeOffset _clock = new(2026, 9, 1, 0, 0, 0, TimeSpan.Zero);
 
-        /// <summary>
-        /// Simulates another request inserting this identity right after the lookup: the next GetIdentity misses
-        /// once, the insert then conflicts, and later lookups see the identity.
-        /// </summary>
         public ExternalIdentity? HideFromLookup { get; set; }
+        public bool AlwaysFailCreate { get; set; }
+        public int CreateAttempts { get; private set; }
+        public int Commits { get; private set; }
 
         public Dictionary<Guid, UserStatements.UserRow> Users { get; } = [];
         public Dictionary<Guid, UserStatements.UserIdentityRow> Identities { get; } = [];
 
-        public Task<UserStatements.UserRow?> GetUserById(Guid id)
-        {
-            return Task.FromResult(Users.GetValueOrDefault(id));
-        }
+        public Task<UserStatements.UserRow?> GetUserById(Guid id) => Task.FromResult(Users.GetValueOrDefault(id));
 
         public Task<UserStatements.UserIdentityRow?> GetIdentity(string provider, string providerUserId)
         {
@@ -277,26 +240,24 @@ public class AccountLinkingServiceTests
                 i.Provider == provider && i.ProviderUserId == providerUserId));
         }
 
-        public Task<List<UserStatements.UserIdentityRow>> GetIdentitiesForUser(Guid userId)
-        {
-            return Task.FromResult(Identities.Values
+        public Task<List<UserStatements.UserIdentityRow>> GetIdentitiesForUser(Guid userId) =>
+            Task.FromResult(Identities.Values
                 .Where(i => i.UserId == userId)
                 .OrderBy(i => i.LinkedAt)
                 .ThenBy(i => i.Id)
                 .ToList());
-        }
 
         public Task<UserStatements.UserRow?> CreateUserWithIdentity(ExternalIdentity identity, string accountUsername)
         {
+            CreateAttempts++;
             if (_activeScopes > 0)
             {
-                // Npgsql rejects a second transaction on the same connection; the real store would throw here.
                 throw new InvalidOperationException("CreateUserWithIdentity started inside an account lock");
             }
 
-            if (Identities.Values.Any(i => i.Provider == identity.Provider && i.ProviderUserId == identity.ProviderUserId))
+            if (AlwaysFailCreate ||
+                Identities.Values.Any(i => i.Provider == identity.Provider && i.ProviderUserId == identity.ProviderUserId))
             {
-                // Unique violation on the identity: the real store rolls the account row back and reports null.
                 return Task.FromResult<UserStatements.UserRow?>(null);
             }
 
@@ -319,7 +280,6 @@ public class AccountLinkingServiceTests
             return Task.FromResult<UserStatements.UserIdentityRow?>(duplicate ? null : Insert(userId, identity));
         }
 
-        /// <summary>Runs when a lock is taken, before the caller re-reads; lets a test simulate a concurrent change.</summary>
         public Action? OnLockAccount { get; set; }
 
         private int _activeScopes;
@@ -333,7 +293,11 @@ public class AccountLinkingServiceTests
 
         private sealed class FakeScope(FakeStore owner) : IAccountScope
         {
-            public Task CommitAsync() => Task.CompletedTask;
+            public Task CommitAsync()
+            {
+                owner.Commits++;
+                return Task.CompletedTask;
+            }
 
             public ValueTask DisposeAsync()
             {

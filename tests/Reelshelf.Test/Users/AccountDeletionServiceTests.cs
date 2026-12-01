@@ -3,9 +3,8 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Reelshelf.Billing;
 using Reelshelf.Email;
 using Reelshelf.FeatureFlags;
-using Reelshelf.Plans;
-using Reelshelf.Test.Plans;
 using Reelshelf.Games;
+using Reelshelf.Plans;
 using Reelshelf.Users;
 using Reelshelf.Video;
 using Xunit;
@@ -16,165 +15,90 @@ public class AccountDeletionServiceTests
 {
     private static readonly Guid UserId = Guid.NewGuid();
 
-    private static (AccountDeletionService Service, FakeStore Store, FakeVideoHost Host, FakeSender Sender, AccountDeletionSignal Signal) Build(
-        string? email = "harry@example.com", IAccountSubscriptions? subscriptions = null, IExportStorage? exports = null,
-        IPostHogPeople? posthog = null)
+    private static (AccountDeletionService Service, FakeStore Store, FakeVideoHost Host, FakeSender Sender,
+        AccountDeletionSignal Signal, FakeSubscriptions Subscriptions, FakeExportStorage Exports,
+        FakePostHogPeople PostHog, List<string> Order) Build(string? email = "harry@example.com")
     {
-        FakeStore store = new() { Email = email };
-        FakeVideoHost host = new();
+        List<string> order = [];
+        FakeStore store = new(order) { Email = email };
+        FakeVideoHost host = new(order);
         ServiceCollection services = new();
         services.AddKeyedSingleton<IClipVideoHost>(VideoHostNames.R2, host);
         ClipVideoHosts hosts = new(services.BuildServiceProvider());
         FakeSender sender = new();
         AccountDeletionSignal signal = new();
-        AccountDeletionService service = new(store, hosts, sender, signal, subscriptions ?? new NoAccountSubscriptions(),
-            exports ?? new UnconfiguredExportStorage(), posthog ?? new NoPostHogPeople(),
+        FakeSubscriptions subscriptions = new(order);
+        FakeExportStorage exports = new(order);
+        FakePostHogPeople posthog = new(order);
+        AccountDeletionService service = new(store, hosts, sender, signal, subscriptions, exports, posthog,
             NullLogger<AccountDeletionService>.Instance);
-        return (service, store, host, sender, signal);
-    }
-
-    [Theory]
-    [InlineData("delete my account", true)]
-    [InlineData("  Delete My Account ", true)]
-    [InlineData("delete", false)]
-    [InlineData("", false)]
-    [InlineData(null, false)]
-    public void IsConfirmed_RequiresThePhrase(string? confirmation, bool expected)
-    {
-        Assert.Equal(expected, AccountDeletionService.IsConfirmed(confirmation));
+        return (service, store, host, sender, signal, subscriptions, exports, posthog, order);
     }
 
     [Fact]
-    public async Task Request_MarksTheAccountEmailsTheOwnerAndWakesTheWorker()
+    public void IsConfirmed_RequiresExactPhraseIgnoringCaseAndWhitespace()
     {
-        var (service, store, _, sender, signal) = Build();
+        Assert.True(AccountDeletionService.IsConfirmed("delete my account"));
+        Assert.True(AccountDeletionService.IsConfirmed("  Delete My Account "));
+        Assert.False(AccountDeletionService.IsConfirmed("delete"));
+        Assert.False(AccountDeletionService.IsConfirmed(""));
+        Assert.False(AccountDeletionService.IsConfirmed(null));
+    }
+
+    [Fact]
+    public async Task Request_MarksEmailsWakesOnce_AndHandlesMissingEmail()
+    {
+        var (service, store, _, sender, signal, _, _, _, _) = Build();
 
         await service.Request(UserId);
-
         Assert.True(store.Marked);
         EmailMessage message = Assert.Single(sender.Sent);
         Assert.Equal("harry@example.com", message.To);
         Assert.Contains("being deleted", message.Subject);
         Assert.True(await signal.WaitAsync(TimeSpan.Zero, CancellationToken.None));
-    }
 
-    [Fact]
-    public async Task Request_WhenAlreadyMarked_SendsNothing()
-    {
-        var (service, store, _, sender, _) = Build();
+        // Second request for an already-marked account is a no-op.
         await service.Request(UserId);
-
-        await service.Request(UserId);
-
         Assert.Single(sender.Sent);
-        Assert.True(store.Marked);
+        Assert.False(await signal.WaitAsync(TimeSpan.Zero, CancellationToken.None));
+
+        // An account without an email is still marked and wakes the worker.
+        var (noEmailService, noEmailStore, _, noEmailSender, noEmailSignal, _, _, _, _) = Build(email: null);
+        await noEmailService.Request(UserId);
+        Assert.True(noEmailStore.Marked);
+        Assert.Empty(noEmailSender.Sent);
+        Assert.True(await noEmailSignal.WaitAsync(TimeSpan.Zero, CancellationToken.None));
     }
 
     [Fact]
-    public async Task Request_WithoutAnEmail_StillMarks()
+    public async Task Process_ExecutesFullDeletionInStrictOrder()
     {
-        var (service, store, _, sender, _) = Build(email: null);
-
-        await service.Request(UserId);
-
-        Assert.True(store.Marked);
-        Assert.Empty(sender.Sent);
-    }
-
-    [Fact]
-    public async Task Process_DeletesEveryVideoThenTheAccount()
-    {
-        var (service, store, host, _, _) = Build();
-        store.AddClips(5);
-        await service.Request(UserId);
-
-        bool deleted = await service.Process(UserId, CancellationToken.None);
-
-        Assert.True(deleted);
-        Assert.Empty(store.Clips);
-        Assert.True(store.AccountDeleted);
-        Assert.Equal(5, host.DeletedVideos.Count);
-    }
-
-    [Fact]
-    public async Task Process_CancelsTheSubscriptionsBeforeDeletingAnything()
-    {
-        FakeSubscriptions subscriptions = new();
-        var (service, store, host, _, _) = Build(subscriptions: subscriptions);
-        store.AddClips(2);
+        var (service, store, host, _, _, subscriptions, exports, posthog, order) = Build();
+        store.AddClips(3);
+        string ownExport = ExportParts.Key(UserId, Guid.NewGuid(), 1);
+        string otherExport = ExportParts.Key(Guid.NewGuid(), Guid.NewGuid(), 1);
+        exports.Objects[ownExport] = [1];
+        exports.Objects[otherExport] = [2];
         await service.Request(UserId);
 
         Assert.True(await service.Process(UserId, CancellationToken.None));
 
         Assert.Equal([UserId], subscriptions.Cancelled);
-        Assert.True(store.AccountDeleted);
-    }
-
-    [Fact]
-    public async Task Process_DeletesTheAccountsExports()
-    {
-        ClipExportBuilderTests.FakeStorage exports = new();
-        exports.Objects[ExportParts.Key(UserId, Guid.NewGuid(), 1)] = [1];
-        exports.Objects[ExportParts.Key(Guid.NewGuid(), Guid.NewGuid(), 1)] = [2];
-        var (service, store, _, _, _) = Build(exports: exports);
-        await service.Request(UserId);
-
-        Assert.True(await service.Process(UserId, CancellationToken.None));
-
-        Assert.DoesNotContain(exports.Objects.Keys, key => key.StartsWith(ExportParts.AccountPrefix(UserId)));
-        Assert.Single(exports.Objects);
-        Assert.True(store.AccountDeleted);
-    }
-
-    [Fact]
-    public async Task Process_DeletesThePostHogPersonBeforeTheAccount()
-    {
-        FakePostHogPeople posthog = new();
-        var (service, store, _, _, _) = Build(posthog: posthog);
-        await service.Request(UserId);
-
-        Assert.True(await service.Process(UserId, CancellationToken.None));
-
+        Assert.Equal(3, host.DeletedVideos.Count);
+        Assert.Empty(store.Clips);
+        Assert.Equal([otherExport], exports.Objects.Keys);
         Assert.Equal([UserId], posthog.Deleted);
         Assert.True(store.AccountDeleted);
+
+        // Strict execution order: subscriptions -> videos -> clip rows -> exports -> PostHog -> account row.
+        Assert.Equal(["subscriptions", "video", "video", "video", "clips", "exports", "posthog", "account"], order);
     }
 
     [Fact]
-    public async Task Process_WhenDeletingThePostHogPersonFails_KeepsTheAccountForTheNextPass()
+    public async Task Process_WhenCancellingSubscriptionsFails_DeletesNothingAndRecoversNextPass()
     {
-        var (service, store, _, _, _) = Build(posthog: new FakePostHogPeople { Fail = true });
-        await service.Request(UserId);
-
-        Assert.False(await service.Process(UserId, CancellationToken.None));
-
-        Assert.False(store.AccountDeleted);
-    }
-
-    private sealed class FakePostHogPeople : IPostHogPeople
-    {
-        public bool Fail { get; init; }
-        public List<Guid> Deleted { get; } = [];
-
-        public Task IdentifyAsync(IReadOnlyList<FeatureFlagSubject> subjects, CancellationToken cancellationToken) =>
-            Task.CompletedTask;
-
-        public Task DeleteAsync(Guid accountId, CancellationToken cancellationToken)
-        {
-            if (Fail)
-            {
-                throw new HttpRequestException("PostHog is down");
-            }
-
-            Deleted.Add(accountId);
-            return Task.CompletedTask;
-        }
-    }
-
-    [Fact]
-    public async Task Process_WhenCancellingFails_DeletesNothingAndTriesAgainNextPass()
-    {
-        FakeSubscriptions subscriptions = new() { Fail = true };
-        var (service, store, host, _, _) = Build(subscriptions: subscriptions);
+        var (service, store, host, _, _, subscriptions, _, _, _) = Build();
+        subscriptions.Fail = true;
         store.AddClips(2);
         await service.Request(UserId);
 
@@ -189,17 +113,15 @@ public class AccountDeletionServiceTests
     }
 
     [Fact]
-    public async Task Process_WhenAVideoDeleteFails_KeepsThatClipAndTheAccountForTheNextPass()
+    public async Task Process_WhenAVideoDeleteFails_KeepsThatClipAndRecoversNextPass()
     {
-        var (service, store, host, _, _) = Build();
+        var (service, store, host, _, _, _, _, _, _) = Build();
         store.AddClips(3);
         OwnedClipVideo failing = store.Clips[1];
         host.FailingVideos.Add(failing.VideoId);
         await service.Request(UserId);
 
-        bool deleted = await service.Process(UserId, CancellationToken.None);
-
-        Assert.False(deleted);
+        Assert.False(await service.Process(UserId, CancellationToken.None));
         Assert.Equal(failing, Assert.Single(store.Clips));
         Assert.False(store.AccountDeleted);
 
@@ -210,9 +132,34 @@ public class AccountDeletionServiceTests
     }
 
     [Fact]
+    public async Task Process_WhenExportOrPostHogDeleteFails_KeepsAccount_AndPropagatesCancellation()
+    {
+        // Export deletion failure stops before PostHog and keeps the account.
+        var (service, store, _, _, _, _, exports, posthog, _) = Build();
+        exports.Fail = true;
+        await service.Request(UserId);
+        Assert.False(await service.Process(UserId, CancellationToken.None));
+        Assert.Empty(posthog.Deleted);
+        Assert.False(store.AccountDeleted);
+
+        // PostHog deletion failure keeps the account for the next pass.
+        exports.Fail = false;
+        posthog.Fail = true;
+        Assert.False(await service.Process(UserId, CancellationToken.None));
+        Assert.False(store.AccountDeleted);
+
+        // Cancellation propagates instead of being swallowed as a retryable false.
+        posthog.Fail = false;
+        posthog.ThrowCanceled = true;
+        await Assert.ThrowsAsync<OperationCanceledException>(() =>
+            service.Process(UserId, CancellationToken.None));
+        Assert.False(store.AccountDeleted);
+    }
+
+    [Fact]
     public async Task Process_WhenAClipAppearsMidPass_LeavesTheAccountForTheNextPass()
     {
-        var (service, store, host, _, _) = Build();
+        var (service, store, host, _, _, _, _, _, _) = Build();
         store.AddClips(2);
         await service.Request(UserId);
 
@@ -230,64 +177,45 @@ public class AccountDeletionServiceTests
     }
 
     [Fact]
-    public async Task Process_WhileAClipIsHeldForReview_CancelsTheSubscriptionsButDeletesNothing()
+    public async Task Process_WhileHeldForReviewOrEvidencePending_CancelsSubscriptionsAndWaitsUntilCleared()
     {
-        FakeSubscriptions subscriptions = new();
-        ClipExportBuilderTests.FakeStorage exports = new();
+        var (service, store, host, _, _, subscriptions, exports, _, _) = Build();
         exports.Objects[ExportParts.Key(UserId, Guid.NewGuid(), 1)] = [1];
-        var (service, store, host, _, _) = Build(subscriptions: subscriptions, exports: exports);
         store.AddClips(3);
         await service.Request(UserId);
-        // A child-safety report filed after the account asked to be deleted.
-        store.HeldClips.Add(store.Clips[1].ClipId);
+        OwnedClipVideo reported = store.Clips[0];
+        store.HeldClips.Add(reported.ClipId);
 
+        // Held by open report: cancels subscriptions but deletes no videos, clips, exports, or account.
         Assert.False(await service.Process(UserId, CancellationToken.None));
         Assert.False(await service.Process(UserId, CancellationToken.None));
-
         Assert.Equal([UserId, UserId], subscriptions.Cancelled);
         Assert.Equal(3, store.Clips.Count);
         Assert.Empty(host.DeletedVideos);
         Assert.Single(exports.Objects);
         Assert.False(store.AccountDeleted);
 
-        // Dismissed: the next pass deletes everything.
-        store.HeldClips.Clear();
-        Assert.True(await service.Process(UserId, CancellationToken.None));
-        Assert.Empty(store.Clips);
-        Assert.Equal(3, host.DeletedVideos.Count);
-        Assert.Empty(exports.Objects);
-        Assert.True(store.AccountDeleted);
-    }
-
-    [Fact]
-    public async Task Process_AfterTheHeldClipIsRemoved_WaitsForItsEvidenceThenDeletesTheRest()
-    {
-        var (service, store, host, _, _) = Build();
-        store.AddClips(2);
-        await service.Request(UserId);
-        OwnedClipVideo reported = store.Clips[0];
-        store.HeldClips.Add(reported.ClipId);
-        Assert.False(await service.Process(UserId, CancellationToken.None));
-
-        // An admin removes it: the row goes, and its video waits for the evidence processor to copy it.
+        // Admin removes the reported clip; evidence copy is still pending -> still deletes nothing.
         store.Clips.Remove(reported);
         store.HeldClips.Clear();
         store.EvidencePending = true;
         Assert.False(await service.Process(UserId, CancellationToken.None));
-        Assert.Single(store.Clips);
+        Assert.Equal(2, store.Clips.Count);
         Assert.Empty(host.DeletedVideos);
 
+        // Evidence copy finishes -> remaining clips, exports, and account are deleted (reported video untouched).
         store.EvidencePending = false;
         Assert.True(await service.Process(UserId, CancellationToken.None));
         Assert.DoesNotContain(reported.VideoId, host.DeletedVideos);
-        Assert.Single(host.DeletedVideos);
+        Assert.Equal(2, host.DeletedVideos.Count);
+        Assert.Empty(exports.Objects);
         Assert.True(store.AccountDeleted);
     }
 
     [Fact]
     public async Task Process_WhenAReportIsFiledMidPass_StopsBeforeTheNextBatchAndKeepsTheHeldClip()
     {
-        var (service, store, host, _, _) = Build();
+        var (service, store, host, _, _, _, _, _, _) = Build();
         store.AddClips(50);
         await service.Request(UserId);
         OwnedClipVideo late = store.Clips[^1];
@@ -309,7 +237,34 @@ public class AccountDeletionServiceTests
         Assert.False(store.AccountDeleted);
     }
 
-    private sealed class FakeSubscriptions : IAccountSubscriptions
+    private sealed class FakePostHogPeople(List<string> order) : IPostHogPeople
+    {
+        public bool Fail { get; set; }
+        public bool ThrowCanceled { get; set; }
+        public List<Guid> Deleted { get; } = [];
+
+        public Task IdentifyAsync(IReadOnlyList<FeatureFlagSubject> subjects, CancellationToken cancellationToken) =>
+            Task.CompletedTask;
+
+        public Task DeleteAsync(Guid accountId, CancellationToken cancellationToken)
+        {
+            if (ThrowCanceled)
+            {
+                throw new OperationCanceledException();
+            }
+
+            if (Fail)
+            {
+                throw new HttpRequestException("PostHog is down");
+            }
+
+            order.Add("posthog");
+            Deleted.Add(accountId);
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class FakeSubscriptions(List<string> order) : IAccountSubscriptions
     {
         public bool Fail { get; set; }
         public List<Guid> Cancelled { get; } = [];
@@ -321,26 +276,49 @@ public class AccountDeletionServiceTests
                 throw new InvalidOperationException("Stripe is down");
             }
 
+            order.Add("subscriptions");
             Cancelled.Add(userId);
             return Task.CompletedTask;
         }
     }
 
-    private sealed class FakeStore : IAccountDeletionStore
+    private sealed class FakeExportStorage(List<string> order) : IExportStorage
+    {
+        public Dictionary<string, byte[]> Objects { get; } = [];
+        public bool Fail { get; set; }
+        public bool IsConfigured => true;
+
+        public Task UploadAsync(string key, Stream content, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task DeletePrefixAsync(string prefix)
+        {
+            if (Fail)
+            {
+                throw new IOException("R2 is down");
+            }
+
+            order.Add("exports");
+            foreach (string key in Objects.Keys.Where(k => k.StartsWith(prefix, StringComparison.Ordinal)).ToList())
+            {
+                Objects.Remove(key);
+            }
+
+            return Task.CompletedTask;
+        }
+
+        public string DownloadUrl(string key, string fileName) => $"https://r2.test/{key}";
+    }
+
+    private sealed class FakeStore(List<string> order) : IAccountDeletionStore
     {
         public string? Email { get; init; }
         public bool Marked { get; private set; }
         public bool AccountDeleted { get; private set; }
         public List<OwnedClipVideo> Clips { get; } = [];
         public Action? OnClipsDeleted { get; set; }
-
-        /// <summary>Clips under an open child-safety or terrorism report.</summary>
         public HashSet<Guid> HeldClips { get; } = [];
-
-        /// <summary>A removed clip's video still waits to be copied as evidence.</summary>
         public bool EvidencePending { get; set; }
-
-        /// <summary>Called after each hold check has been answered, with how many checks came before it.</summary>
         public Action<int>? AfterHoldCheck { get; set; }
 
         private int _holdChecks;
@@ -364,10 +342,8 @@ public class AccountDeletionServiceTests
             return Task.FromResult<AccountDeletionRequest?>(new AccountDeletionRequest(Email));
         }
 
-        public Task<List<Guid>> GetAccountsPendingDeletion()
-        {
-            return Task.FromResult(Marked && !AccountDeleted ? new List<Guid> { UserId } : []);
-        }
+        public Task<List<Guid>> GetAccountsPendingDeletion() =>
+            Task.FromResult(Marked && !AccountDeleted ? new List<Guid> { UserId } : []);
 
         public Task<List<OwnedClipVideo>> GetClipVideos(Guid userId) => Task.FromResult(Clips.ToList());
 
@@ -380,6 +356,7 @@ public class AccountDeletionServiceTests
 
         public Task DeleteClips(Guid userId, IReadOnlyCollection<Guid> clipIds)
         {
+            order.Add("clips");
             Clips.RemoveAll(clip => clipIds.Contains(clip.ClipId) && !HeldClips.Contains(clip.ClipId));
             OnClipsDeleted?.Invoke();
             return Task.CompletedTask;
@@ -392,12 +369,13 @@ public class AccountDeletionServiceTests
                 return Task.FromResult(false);
             }
 
+            order.Add("account");
             AccountDeleted = true;
             return Task.FromResult(true);
         }
     }
 
-    private sealed class FakeVideoHost : IClipVideoHost
+    private sealed class FakeVideoHost(List<string> order) : IClipVideoHost
     {
         private readonly Lock _lock = new();
         public List<Guid> DeletedVideos { get; } = [];
@@ -412,31 +390,23 @@ public class AccountDeletionServiceTests
 
             lock (_lock)
             {
+                order.Add("video");
                 DeletedVideos.Add(videoId);
             }
 
             return Task.CompletedTask;
         }
 
-        public Task<HostedVideo> CreateVideoAsync(Guid clipId, Guid ownerId, GameCategory gameCategory, string title)
-        {
+        public Task<HostedVideo> CreateVideoAsync(Guid clipId, Guid ownerId, GameCategory gameCategory, string title) =>
             throw new NotSupportedException();
-        }
 
-        public Task<UploadTarget> CreateUploadTargetAsync(HostedVideo video, string title, long fileSize)
-        {
+        public Task<UploadTarget> CreateUploadTargetAsync(HostedVideo video, string title, long fileSize) =>
             throw new NotSupportedException();
-        }
 
-        public Task UploadAsync(Guid videoId, Stream content, long? contentLength, CancellationToken cancellationToken)
-        {
+        public Task UploadAsync(Guid videoId, Stream content, long? contentLength, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
-        }
 
-        public Task<HostedVideoInfo?> GetVideoAsync(Guid videoId)
-        {
-            throw new NotSupportedException();
-        }
+        public Task<HostedVideoInfo?> GetVideoAsync(Guid videoId) => throw new NotSupportedException();
     }
 
     private sealed class FakeSender : IEmailSender

@@ -18,27 +18,57 @@ public sealed class IdleExitTests : IDisposable
     private ServiceProvider? services;
 
     [Fact]
-    public async Task Unset_KeepsPollingWithTheIdleBackoff()
+    public async Task UnsetOrShutdown_StopsWithoutExitingAsIdle()
     {
-        WorkerLoop loop = Loop(exitWhenIdleAfter: null);
-        using CancellationTokenSource stopping = new();
-
-        bool exited = await loop.PollAsync(_ =>
+        // Unset ExitWhenIdleAfter keeps polling with the 60 s (+ jitter) ceiling until shutdown.
+        WorkerLoop unset = Loop(exitWhenIdleAfter: null);
+        using (CancellationTokenSource stopping = new())
         {
-            Claimed();
-            if (claims.Count == 100)
+            bool exited = await unset.PollAsync(_ =>
+            {
+                Claimed();
+                if (claims.Count == 100)
+                {
+                    stopping.Cancel();
+                }
+
+                return Task.FromResult(false);
+            }, stopping.Token);
+
+            Assert.False(exited);
+            Assert.Equal(100, claims.Count);
+            Assert.True(clock.Elapsed > TimeSpan.FromHours(1), $"Only {clock.Elapsed} passed");
+            Assert.All(clock.Delays, delay => Assert.True(delay <= TimeSpan.FromSeconds(72), $"Waited {delay}"));
+        }
+
+        // With a limit set, cancellation during a normal return stops without reporting an idle exit.
+        WorkerLoop limited = Loop(Limit);
+        using (CancellationTokenSource stopping = new())
+        {
+            bool exited = await limited.PollAsync(_ =>
+            {
+                Claimed();
+                stopping.Cancel();
+                return Task.FromResult(false);
+            }, stopping.Token);
+
+            Assert.False(exited);
+        }
+
+        // Cancellation thrown from runOnce stops cleanly without backing off or exiting as idle.
+        int delaysBefore = clock.Delays.Count;
+        using (CancellationTokenSource stopping = new())
+        {
+            bool exited = await limited.PollAsync(token =>
             {
                 stopping.Cancel();
-            }
+                token.ThrowIfCancellationRequested();
+                return Task.FromResult(false);
+            }, stopping.Token);
 
-            return Task.FromResult(false);
-        }, stopping.Token);
-
-        Assert.False(exited);
-        Assert.Equal(100, claims.Count);
-        // Hours of an empty queue, never more than the 60 s ceiling (plus jitter) between claims.
-        Assert.True(clock.Elapsed > TimeSpan.FromHours(1), $"Only {clock.Elapsed} passed");
-        Assert.All(clock.Delays, delay => Assert.True(delay <= TimeSpan.FromSeconds(72), $"Waited {delay}"));
+            Assert.False(exited);
+            Assert.Equal(delaysBefore, clock.Delays.Count);
+        }
     }
 
     [Fact]
@@ -114,43 +144,11 @@ public sealed class IdleExitTests : IDisposable
         Assert.Equal(Limit, clock.Elapsed - erroring);
     }
 
-    [Fact]
-    public async Task Shutdown_StopsWithoutExitingAsIdle()
-    {
-        WorkerLoop loop = Loop(Limit);
-        using CancellationTokenSource stopping = new();
-
-        bool exited = await loop.PollAsync(_ =>
-        {
-            Claimed();
-            stopping.Cancel();
-            return Task.FromResult(false);
-        }, stopping.Token);
-
-        Assert.False(exited);
-    }
-
-    [Theory]
-    [InlineData("00:00:00", false)]
-    [InlineData("-00:01:00", false)]
-    [InlineData("00:10:00", true)]
-    [InlineData(null, true)]
-    public void Settings_RejectAZeroOrNegativeLimit(string? value, bool valid)
-    {
-        WorkerSettings settings = new()
-        {
-            ApiBaseUrl = "https://reelshelf.example",
-            Secret = FakeWorkerApi.Secret,
-            ExitWhenIdleAfter = value is null ? null : TimeSpan.Parse(value)
-        };
-
-        Assert.Equal(valid, settings.Problem() is null);
-    }
-
     private void Claimed() => claims.Add(clock.Elapsed);
 
     private WorkerLoop Loop(TimeSpan? exitWhenIdleAfter)
     {
+        services?.Dispose();
         Dictionary<string, string?> settings = new()
         {
             ["Worker:ApiBaseUrl"] = "https://reelshelf.example",

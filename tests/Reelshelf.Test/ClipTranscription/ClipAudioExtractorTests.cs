@@ -36,9 +36,10 @@ public class ClipAudioExtractorTests
     }
 
     [Fact]
-    public async Task Extract_ReportsNoAudio_ForAVideoWithoutAnAudioTrack()
+    public async Task Extract_ReportsNoAudio_AndRejectsCorruptInputWithoutCreatingOutput()
     {
         string clip = await GenerateClipAsync(withAudio: false);
+        string corrupt = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.mp4");
         string output = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.m4a");
         try
         {
@@ -47,10 +48,17 @@ public class ClipAudioExtractorTests
             Assert.False(audio.HasAudio);
             Assert.Null(audio.Path);
             Assert.False(File.Exists(output));
+
+            await File.WriteAllBytesAsync(corrupt, [0x00, 0x01, 0x02, 0x03]);
+            await Assert.ThrowsAnyAsync<Exception>(() =>
+                ClipAudioExtractor.ExtractAsync(new Uri(corrupt), output, CancellationToken.None));
+            Assert.False(File.Exists(output));
         }
         finally
         {
             File.Delete(clip);
+            File.Delete(corrupt);
+            File.Delete(output);
         }
     }
 

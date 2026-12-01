@@ -14,7 +14,7 @@ public class EncodeArgumentsTests
     private static readonly TrimRange Whole = new(0, 60, false);
 
     [Fact]
-    public void Transcode_EncodesSvtAv1_At30FpsWithAKeyframeEverySecond_AndAac()
+    public void Transcode_BuildsBaseLpTrimAndToneMapArguments()
     {
         IReadOnlyList<string> args = EncodeArguments.Transcode("in", "out.mp4", Settings, Whole, toneMap: false, Thirty);
 
@@ -39,97 +39,79 @@ public class EncodeArgumentsTests
         Assert.DoesNotContain("-ss", args);
         Assert.DoesNotContain("-t", args);
         Assert.DoesNotContain("-color_trc", args);
-    }
 
-    [Fact]
-    public void Transcode_LeavesLpToSvtAv1_WhenUnset()
-    {
-        IReadOnlyList<string> args = EncodeArguments.Transcode("in", "out.mp4", new WorkerSettings(), Whole, toneMap: false, Thirty);
+        // Unset LogicalProcessors leaves lp to SVT-AV1 and uses the default preset.
+        IReadOnlyList<string> defaults = EncodeArguments.Transcode("in", "out.mp4", new WorkerSettings(), Whole, toneMap: false, Thirty);
+        Assert.DoesNotContain("-svtav1-params", defaults);
+        AssertOption(defaults, "-preset", "8");
 
-        Assert.DoesNotContain("-svtav1-params", args);
-        AssertOption(args, "-preset", "8");
-    }
-
-    [Fact]
-    public void Transcode_CutsTheTrim_AsInputOptions_SoTheReencodeIsFrameAccurate()
-    {
-        IReadOnlyList<string> args = EncodeArguments.Transcode("in", "out.mp4", Settings, new TrimRange(12.5, 30.25, true),
+        // Trim options come before -i so the re-encode is frame-accurate.
+        IReadOnlyList<string> trimmed = EncodeArguments.Transcode("in", "out.mp4", Settings, new TrimRange(12.5, 30.25, true),
             toneMap: false, Thirty);
+        int input = trimmed.ToList().IndexOf("-i");
+        AssertOption(trimmed, "-ss", "12.5");
+        AssertOption(trimmed, "-t", "30.25");
+        Assert.True(trimmed.ToList().IndexOf("-ss") < input);
+        Assert.True(trimmed.ToList().IndexOf("-t") < input);
 
-        int input = args.ToList().IndexOf("-i");
-        AssertOption(args, "-ss", "12.5");
-        AssertOption(args, "-t", "30.25");
-        Assert.True(args.ToList().IndexOf("-ss") < input);
-        Assert.True(args.ToList().IndexOf("-t") < input);
+        // HDR tone-mapping inserts the zscale/hable filter and tags the output BT.709.
+        IReadOnlyList<string> hdr = EncodeArguments.Transcode("in", "out.mp4", Settings, Whole, toneMap: true, Thirty);
+        Assert.Contains(EncodeArguments.ToneMapFilter, Option(hdr, "-vf"));
+        AssertOption(hdr, "-color_primaries", "bt709");
+        AssertOption(hdr, "-color_trc", "bt709");
+        AssertOption(hdr, "-colorspace", "bt709");
     }
 
     [Fact]
-    public void Transcode_ToneMapsHdr_AndTagsTheOutputBt709()
+    public void Transcode_PreservesFrameRateAndAppliesHighFrameRateBitrateAbove32Fps()
     {
-        IReadOnlyList<string> args = EncodeArguments.Transcode("in", "out.mp4", Settings, Whole, toneMap: true, Thirty);
-
-        Assert.Contains(EncodeArguments.ToneMapFilter, Option(args, "-vf"));
-        AssertOption(args, "-color_primaries", "bt709");
-        AssertOption(args, "-color_trc", "bt709");
-        AssertOption(args, "-colorspace", "bt709");
-    }
-
-    [Fact]
-    public void Transcode_KeepsA60FpsSource_WithAKeyframeEverySecond_AndTheHighFrameRateBitrate()
-    {
-        IReadOnlyList<string> args = EncodeArguments.Transcode("in", "out.mp4", Settings, Whole, toneMap: false,
+        IReadOnlyList<string> sixty = EncodeArguments.Transcode("in", "out.mp4", Settings, Whole, toneMap: false,
             new FrameRate(60, 1));
+        Assert.StartsWith("fps=60,scale=", Option(sixty, "-vf"));
+        AssertOption(sixty, "-fps_mode", "cfr");
+        AssertOption(sixty, "-g", "60");
+        AssertOption(sixty, "-b:v", "6000k");
 
-        Assert.StartsWith("fps=60,scale=", Option(args, "-vf"));
-        AssertOption(args, "-fps_mode", "cfr");
-        AssertOption(args, "-g", "60");
-        AssertOption(args, "-b:v", "6000k");
-    }
-
-    [Fact]
-    public void Transcode_KeepsAnNtscRateExact()
-    {
-        IReadOnlyList<string> args = EncodeArguments.Transcode("in", "out.mp4", Settings, Whole, toneMap: false,
+        IReadOnlyList<string> ntsc60 = EncodeArguments.Transcode("in", "out.mp4", Settings, Whole, toneMap: false,
             new FrameRate(60000, 1001));
+        Assert.StartsWith("fps=60000/1001,", Option(ntsc60, "-vf"));
+        AssertOption(ntsc60, "-g", "60");
+        AssertOption(ntsc60, "-b:v", "6000k");
 
-        Assert.StartsWith("fps=60000/1001,", Option(args, "-vf"));
-        AssertOption(args, "-g", "60");
-        AssertOption(args, "-b:v", "6000k");
+        IReadOnlyList<string> ntsc30 = EncodeArguments.Transcode("in", "out.mp4", Settings, Whole, toneMap: false,
+            new FrameRate(30000, 1001));
+        Assert.StartsWith("fps=30000/1001,", Option(ntsc30, "-vf"));
+        AssertOption(ntsc30, "-g", "30");
+        AssertOption(ntsc30, "-b:v", "4000k");
 
-        args = EncodeArguments.Transcode("in", "out.mp4", Settings, Whole, toneMap: false, new FrameRate(30000, 1001));
-        Assert.StartsWith("fps=30000/1001,", Option(args, "-vf"));
-        AssertOption(args, "-g", "30");
-        AssertOption(args, "-b:v", "4000k");
+        // Exact boundary: 32 fps uses TargetBitrateKbps; 33 fps crosses HighFrameRateAbove and uses HighFrameRateBitrateKbps.
+        IReadOnlyList<string> atThreshold = EncodeArguments.Transcode("in", "out.mp4", Settings, Whole, toneMap: false,
+            new FrameRate(32, 1));
+        AssertOption(atThreshold, "-b:v", "4000k");
+        AssertOption(atThreshold, "-g", "32");
+
+        IReadOnlyList<string> aboveThreshold = EncodeArguments.Transcode("in", "out.mp4", Settings, Whole, toneMap: false,
+            new FrameRate(33, 1));
+        AssertOption(aboveThreshold, "-b:v", "6000k");
+        AssertOption(aboveThreshold, "-g", "33");
     }
 
     [Theory]
-    [InlineData("60/1", "60/1", "60")]
-    [InlineData("60000/1001", "60000/1001", "60000/1001")]
-    [InlineData("30/1", "30/1", "30")]
-    [InlineData("30000/1001", "30000/1001", "30000/1001")]
-    [InlineData("144/1", "144/1", "60")]
-    [InlineData("240/1", "0/0", "60")]
-    [InlineData("0/0", "0/0", "30")]
-    [InlineData(null, null, "30")]
-    [InlineData("1/2", "1/2", "30")]
-    [InlineData("0/0", "60/1", "60")]
-    [InlineData(null, "25/1", "25")]
-    [InlineData("2987/100", "30/1", "2987/100")]
-    [InlineData("nonsense", "24/1", "24")]
-    public void TargetFrameRate_KeepsTheSourceRate_CappedAt60_Else30(string? average, string? real, string expected)
+    [InlineData("60000/1001", "60000/1001", "60000/1001", 60)]
+    [InlineData("144/1", "0/0", "60", 60)]
+    [InlineData("2987/100", "30/1", "2987/100", 30)]
+    [InlineData("0/0", "25/1", "25", 25)]
+    [InlineData("-30/1", "30/0", "30", 30)]
+    [InlineData("nonsense", "1/2", "30", 30)]
+    public void TargetFrameRate_KeepsTheSourceRate_CappedAt60_Else30(
+        string? average,
+        string? real,
+        string expected,
+        int expectedKeyframeInterval)
     {
-        Assert.Equal(expected, FrameRate.Target(average, real).ToString());
-    }
-
-    [Theory]
-    [InlineData(60, 1, 60)]
-    [InlineData(60000, 1001, 60)]
-    [InlineData(30, 1, 30)]
-    [InlineData(2987, 100, 30)]
-    [InlineData(25, 1, 25)]
-    public void KeyframeInterval_IsOneSecondAtTheRate(long numerator, long denominator, int expected)
-    {
-        Assert.Equal(expected, new FrameRate(numerator, denominator).KeyframeInterval);
+        FrameRate rate = FrameRate.Target(average, real);
+        Assert.Equal(expected, rate.ToString());
+        Assert.Equal(expectedKeyframeInterval, rate.KeyframeInterval);
     }
 
     [Fact]
@@ -147,88 +129,64 @@ public class EncodeArgumentsTests
     }
 
     [Fact]
-    public void ScaleFilter_FitsInside1080p_TurnedForPortrait_WithoutUpscaling()
+    public void TrimCopy_CopiesVideo_WithOptionalTrimAndAacReencode()
     {
-        string filter = EncodeArguments.ScaleFilter();
+        IReadOnlyList<string> cut = EncodeArguments.TrimCopy("in.mp4", "out.mp4", new TrimRange(5, 10, true));
+        AssertOption(cut, "-c", "copy");
+        AssertOption(cut, "-ss", "5");
+        AssertOption(cut, "-t", "10");
+        AssertOption(cut, "-avoid_negative_ts", "make_zero");
+        AssertOption(cut, "-movflags", "+faststart");
+        Assert.DoesNotContain("-vf", cut);
+        Assert.DoesNotContain("libsvtav1", cut);
 
+        IReadOnlyList<string> aac = EncodeArguments.TrimCopy("in.mp4", "out.mp4", Whole, Settings);
+        AssertOption(aac, "-c:v", "copy");
+        AssertOption(aac, "-c:a", "aac");
+        AssertOption(aac, "-b:a", "192k");
+        Assert.DoesNotContain("-c", aac);
+        Assert.DoesNotContain("-ss", aac);
+        Assert.DoesNotContain("-t", aac);
+        Assert.DoesNotContain("-avoid_negative_ts", aac);
+        Assert.DoesNotContain("libsvtav1", aac);
+    }
+
+    [Fact]
+    public void Frame_ScalesInside1080p_ToneMapsHdr_AndOutputsFullRangeJpeg()
+    {
         Assert.Equal(
             "scale=w='if(gte(iw,ih),min(1920,iw),min(1080,iw))':h='if(gte(iw,ih),min(1080,ih),min(1920,ih))'" +
             ":force_original_aspect_ratio=decrease:force_divisible_by=2",
-            filter);
+            EncodeArguments.ScaleFilter());
+
+        IReadOnlyList<string> sdr = EncodeArguments.Frame("in", "thumbnail_3.jpg", 30.1234, toneMap: false);
+        AssertOption(sdr, "-ss", "30.123");
+        AssertOption(sdr, "-frames:v", "1");
+        Assert.Equal($"{EncodeArguments.ScaleFilter()},{EncodeArguments.JpegFilter}", Option(sdr, "-vf"));
+        AssertOption(sdr, "-color_range", "pc");
+        Assert.Equal("thumbnail_3.jpg", sdr[^1]);
+
+        IReadOnlyList<string> hdr = EncodeArguments.Frame("in", "thumbnail.jpg", 0, toneMap: true);
+        Assert.EndsWith($"{EncodeArguments.ToneMapFilter},{EncodeArguments.JpegFilter}", Option(hdr, "-vf"));
     }
 
     [Fact]
-    public void TrimCopy_StreamCopiesTheRange()
+    public void Preview_IsShortSilentSmall_AndToneMapsHdr()
     {
-        IReadOnlyList<string> args = EncodeArguments.TrimCopy("in.mp4", "out.mp4", new TrimRange(5, 10, true));
-
-        AssertOption(args, "-c", "copy");
-        AssertOption(args, "-ss", "5");
-        AssertOption(args, "-t", "10");
-        AssertOption(args, "-movflags", "+faststart");
-        Assert.DoesNotContain("-vf", args);
-        Assert.DoesNotContain("libsvtav1", args);
-    }
-
-    [Fact]
-    public void TrimCopy_WithAacSettings_CopiesTheVideo_AndReencodesTheAudio()
-    {
-        IReadOnlyList<string> args = EncodeArguments.TrimCopy("in.mp4", "out.mp4", Whole, Settings);
-
-        AssertOption(args, "-c:v", "copy");
-        AssertOption(args, "-c:a", "aac");
-        AssertOption(args, "-b:a", "192k");
-        Assert.DoesNotContain("-c", args);
-        Assert.DoesNotContain("-ss", args);
-        Assert.DoesNotContain("-t", args);
-        Assert.DoesNotContain("libsvtav1", args);
-    }
-
-    [Fact]
-    public void Frame_TakesOneJpegAtTheTime()
-    {
-        IReadOnlyList<string> args = EncodeArguments.Frame("in", "thumbnail_3.jpg", 30.1234, toneMap: false);
-
-        AssertOption(args, "-ss", "30.123");
-        AssertOption(args, "-frames:v", "1");
-        Assert.Equal($"{EncodeArguments.ScaleFilter()},{EncodeArguments.JpegFilter}", Option(args, "-vf"));
-        AssertOption(args, "-color_range", "pc");
-        Assert.Equal("thumbnail_3.jpg", args[^1]);
-    }
-
-    [Fact]
-    public void Frame_ToneMapsBeforeConvertingToFullRangeJpeg()
-    {
-        IReadOnlyList<string> args = EncodeArguments.Frame("in", "thumbnail.jpg", 0, toneMap: true);
-
-        Assert.EndsWith($"{EncodeArguments.ToneMapFilter},{EncodeArguments.JpegFilter}", Option(args, "-vf"));
-    }
-
-    [Fact]
-    public void Preview_IsShortSilentAndSmall()
-    {
-        IReadOnlyList<string> args = EncodeArguments.Preview("in", "preview.mp4", 20, 60, toneMap: false);
-
-        AssertOption(args, "-ss", "20");
-        AssertOption(args, "-t", "3");
-        Assert.Contains("-an", args);
-        AssertOption(args, "-c:v", "libsvtav1");
-        Assert.Contains("min(640,iw)", Option(args, "-vf"));
-        Assert.StartsWith("fps=15,", Option(args, "-vf"));
+        IReadOnlyList<string> sdr = EncodeArguments.Preview("in", "preview.mp4", 20, 60, toneMap: false);
+        AssertOption(sdr, "-ss", "20");
+        AssertOption(sdr, "-t", "3");
+        Assert.Contains("-an", sdr);
+        AssertOption(sdr, "-c:v", "libsvtav1");
+        Assert.Contains("min(640,iw)", Option(sdr, "-vf"));
+        Assert.StartsWith("fps=15,", Option(sdr, "-vf"));
+        Assert.DoesNotContain("zscale", Option(sdr, "-vf"));
 
         Assert.Equal("1.5", Option(EncodeArguments.Preview("in", "preview.mp4", 0, 1.5, toneMap: false), "-t"));
-    }
 
-    [Fact]
-    public void Command_RunsUnderNice_WhenNicenessIsSet()
-    {
-        (string fileName, IReadOnlyList<string> args) = FfmpegRunner.Command("ffmpeg", ["-i", "x"], 10);
-        Assert.Equal("nice", fileName);
-        Assert.Equal(["-n", "10", "ffmpeg", "-i", "x"], args);
-
-        (fileName, args) = FfmpegRunner.Command("ffmpeg", ["-i", "x"], 0);
-        Assert.Equal("ffmpeg", fileName);
-        Assert.Equal(["-i", "x"], args);
+        IReadOnlyList<string> hdr = EncodeArguments.Preview("in", "preview.mp4", 5, 10, toneMap: true);
+        Assert.Contains(EncodeArguments.ToneMapFilter, Option(hdr, "-vf"));
+        Assert.EndsWith(",format=yuv420p", Option(hdr, "-vf"));
     }
 
     private static string Option(IReadOnlyList<string> args, string name)

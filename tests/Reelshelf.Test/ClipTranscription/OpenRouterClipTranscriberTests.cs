@@ -25,32 +25,39 @@ public class OpenRouterClipTranscriberTests
     {
         RecordingHandler handler = new(HttpStatusCode.OK, ResponseJson);
         string audioPath = await WriteAudioAsync();
-        TranscriptionPrompt prompt = TranscriptionPrompt.For("Apex Legends", "apex-legends", "google/gemini-3.5-transcribe");
+        try
+        {
+            TranscriptionPrompt prompt = TranscriptionPrompt.For("Apex Legends", "apex-legends", "google/gemini-3.5-transcribe");
 
-        ClipTranscript transcript = await CreateTranscriber(handler)
-            .TranscribeAsync(audioPath, "google/gemini-3.5-transcribe", prompt, CancellationToken.None);
+            ClipTranscript transcript = await CreateTranscriber(handler)
+                .TranscribeAsync(audioPath, "google/gemini-3.5-transcribe", prompt, CancellationToken.None);
 
-        Assert.Equal("no way, he's one shot, push Wraith!", transcript.Text);
-        Assert.Equal(3000, transcript.InputTokens);
-        Assert.Equal(14, transcript.OutputTokens);
+            Assert.Equal("no way, he's one shot, push Wraith!", transcript.Text);
+            Assert.Equal(3000, transcript.InputTokens);
+            Assert.Equal(14, transcript.OutputTokens);
 
-        Assert.Equal("https://openrouter.ai/api/v1/audio/transcriptions", handler.RequestUri!.ToString());
-        Assert.Equal("Bearer test-key", handler.Authorization);
-        JsonElement request = handler.Body!.Value;
-        Assert.Equal("google/gemini-3.5-transcribe", request.GetProperty("model").GetString());
-        Assert.Equal("m4a", request.GetProperty("input_audio").GetProperty("format").GetString());
-        Assert.Equal([0, 1, 2, 3], Convert.FromBase64String(request.GetProperty("input_audio").GetProperty("data").GetString()!));
+            Assert.Equal("https://openrouter.ai/api/v1/audio/transcriptions", handler.RequestUri!.ToString());
+            Assert.Equal("Bearer test-key", handler.Authorization);
+            JsonElement request = handler.Body!.Value;
+            Assert.Equal("google/gemini-3.5-transcribe", request.GetProperty("model").GetString());
+            Assert.Equal("m4a", request.GetProperty("input_audio").GetProperty("format").GetString());
+            Assert.Equal([0, 1, 2, 3], Convert.FromBase64String(request.GetProperty("input_audio").GetProperty("data").GetString()!));
 
-        JsonElement options = request.GetProperty("provider").GetProperty("options");
-        List<string> vocabulary = options.GetProperty("google-ai-studio").GetProperty("custom_vocabulary")
-            .EnumerateArray().Select(term => term.GetString()!).ToList();
-        Assert.Equal("Apex Legends", vocabulary[0]);
-        Assert.Contains("Mad Maggie", vocabulary);
-        Assert.Null(prompt.Prompt);
+            JsonElement options = request.GetProperty("provider").GetProperty("options");
+            List<string> vocabulary = options.GetProperty("google-ai-studio").GetProperty("custom_vocabulary")
+                .EnumerateArray().Select(term => term.GetString()!).ToList();
+            Assert.Equal("Apex Legends", vocabulary[0]);
+            Assert.Contains("Mad Maggie", vocabulary);
+            Assert.Null(prompt.Prompt);
+        }
+        finally
+        {
+            File.Delete(audioPath);
+        }
     }
 
     [Fact]
-    public void OpenAI_GetsChunkingAndThePrompt_AndKeywordsOnlyForGptTranscribe()
+    public void OpenAIAndDeepgram_GetProviderSpecificOptions()
     {
         JsonElement gptTranscribe = Options("openai/gpt-transcribe").GetProperty("openai");
         Assert.Equal("auto", gptTranscribe.GetProperty("chunking_strategy").GetString());
@@ -60,44 +67,58 @@ public class OpenRouterClipTranscriberTests
         JsonElement gpt4o = Options("openai/gpt-4o-transcribe").GetProperty("openai");
         Assert.Equal("auto", gpt4o.GetProperty("chunking_strategy").GetString());
         Assert.False(gpt4o.TryGetProperty("keywords", out _));
-    }
 
-    [Fact]
-    public void Deepgram_GetsOnlyFormatting()
-    {
         JsonElement deepgram = Options("deepgram/nova-3").GetProperty("deepgram");
         Assert.True(deepgram.GetProperty("smart_format").GetBoolean());
         Assert.Single(deepgram.EnumerateObject());
     }
 
-    [Theory]
-    [InlineData(HttpStatusCode.BadRequest, false)]
-    [InlineData(HttpStatusCode.RequestEntityTooLarge, false)]
-    [InlineData(HttpStatusCode.Unauthorized, false)]
-    [InlineData(HttpStatusCode.TooManyRequests, true)]
-    [InlineData((HttpStatusCode)520, true)]
-    public async Task ErrorResponses_ReportTheMessage_AndWhetherToRetry(HttpStatusCode status, bool retryable)
+    [Fact]
+    public async Task ErrorResponses_ReportTheMessage_HandleNonJson_AndMarkRetryability()
     {
-        RecordingHandler handler = new(status, """{ "error": { "message": "Provider returned an error", "code": 1 } }""");
         string audioPath = await WriteAudioAsync();
+        try
+        {
+            (HttpStatusCode Status, string Body, bool Retryable, string ExpectedSnippet)[] cases =
+            [
+                (HttpStatusCode.BadRequest, """{ "error": { "message": "Provider returned an error", "code": 1 } }""", false, "Provider returned an error"),
+                (HttpStatusCode.RequestEntityTooLarge, """{ "error": { "message": "Audio too large" } }""", false, "Audio too large"),
+                (HttpStatusCode.Unauthorized, """{ "error": { "message": "Invalid key" } }""", false, "Invalid key"),
+                (HttpStatusCode.TooManyRequests, """{ "error": { "message": "Rate limited" } }""", true, "Rate limited"),
+                ((HttpStatusCode)520, """{ "error": { "message": "Origin error" } }""", true, "Origin error"),
+                (HttpStatusCode.BadGateway, "<html><body>502 Bad Gateway</body></html>", true, "502 Bad Gateway")
+            ];
 
-        ClipTranscriptionException ex = await Assert.ThrowsAsync<ClipTranscriptionException>(() =>
-            CreateTranscriber(handler).TranscribeAsync(
-                audioPath, "deepgram/nova-3", new TranscriptionPrompt(null, []), CancellationToken.None));
+            foreach ((HttpStatusCode status, string body, bool retryable, string expectedSnippet) in cases)
+            {
+                RecordingHandler handler = new(status, body);
+                ClipTranscriptionException ex = await Assert.ThrowsAsync<ClipTranscriptionException>(() =>
+                    CreateTranscriber(handler).TranscribeAsync(
+                        audioPath, "deepgram/nova-3", new TranscriptionPrompt(null, []), CancellationToken.None));
 
-        Assert.Equal(retryable, ex.Retryable);
-        Assert.Contains("Provider returned an error", ex.Message);
-        Assert.Contains(((int)status).ToString(), ex.Message);
+                Assert.Equal(retryable, ex.Retryable);
+                Assert.Contains(expectedSnippet, ex.Message);
+                Assert.Contains(((int)status).ToString(), ex.Message);
+            }
+        }
+        finally
+        {
+            File.Delete(audioPath);
+        }
     }
 
     [Fact]
-    public void Parse_ToleratesMissingUsage_AndReadsALanguage()
+    public void Parse_ToleratesMissingUsage_AndReadsLanguages()
     {
-        ClipTranscript transcript = OpenRouterClipTranscriber.Parse("""{ "text": "", "language": "en" }""");
+        ClipTranscript withLanguage = OpenRouterClipTranscriber.Parse("""{ "text": "  hello  ", "language": "en" }""");
+        Assert.Equal("hello", withLanguage.Text);
+        Assert.Equal(["en"], withLanguage.Languages);
+        Assert.Null(withLanguage.InputTokens);
+        Assert.Null(withLanguage.OutputTokens);
 
-        Assert.Equal("", transcript.Text);
-        Assert.Equal(["en"], transcript.Languages);
-        Assert.Null(transcript.InputTokens);
+        ClipTranscript noLanguage = OpenRouterClipTranscriber.Parse("""{ "text": "" }""");
+        Assert.Equal("", noLanguage.Text);
+        Assert.Empty(noLanguage.Languages);
     }
 
     private static JsonElement Options(string model)
@@ -121,7 +142,7 @@ public class OpenRouterClipTranscriberTests
         return path;
     }
 
-    private sealed class RecordingHandler(HttpStatusCode status, string responseJson) : HttpMessageHandler
+    private sealed class RecordingHandler(HttpStatusCode status, string responseBody) : HttpMessageHandler
     {
         public Uri? RequestUri { get; private set; }
         public string? Authorization { get; private set; }
@@ -136,7 +157,7 @@ public class OpenRouterClipTranscriberTests
             Body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(cancellationToken)).RootElement.Clone();
             return new HttpResponseMessage(status)
             {
-                Content = new StringContent(responseJson, Encoding.UTF8, "application/json")
+                Content = new StringContent(responseBody, Encoding.UTF8, "application/json")
             };
         }
     }

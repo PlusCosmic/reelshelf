@@ -28,8 +28,14 @@ public class ClipSearchStatementsTests
     public async Task APhrase_RanksClosestFirst_AndLeavesOutFarClipsAndClipsWithoutASummary()
     {
         await using TestDatabase test = await TestDatabase.CreateAsync();
-        Guid exact = await test.AddClipAsync(CallOfDuty, "Exact", daysAgo: 30);
+        Guid exact = await test.AddClipAsync(Apex, "Exact", daysAgo: 30);
         await test.AddSummaryAsync(exact, Direction(0));
+        await test.Connection.ExecuteAsync("""
+            INSERT INTO tag (id, name) VALUES (@TagId, 'clutch');
+            INSERT INTO clip_tag (clip_id, tag_id) VALUES (@ClipId, @TagId);
+            INSERT INTO legend_detection_run (clip_id, status, player_legend, completed_at)
+            VALUES (@ClipId, 'succeeded', 'Wraith', now());
+            """, new { ClipId = exact, TagId = Guid.NewGuid() });
         Guid near = await test.AddClipAsync(CallOfDuty, "Near", daysAgo: 1);
         await test.AddSummaryAsync(near, Blend(0, 1));
         Guid far = await test.AddClipAsync(CallOfDuty, "Far");
@@ -48,10 +54,12 @@ public class ClipSearchStatementsTests
         Assert.Equal([exact, near], rows.Select(row => row.Id));
         Assert.Equal(0, rows[0].Distance!.Value, precision: 5);
         Assert.Equal(1 - Math.Sqrt(0.5), rows[1].Distance!.Value, precision: 5);
-        // Rows carry everything the library's projection needs.
+        // Rows carry everything the library's projection needs, including tags and resolved legend.
         Assert.Equal("Exact", rows[0].Title);
         Assert.Equal("r2", rows[0].VideoHost);
         Assert.Equal("ready", rows[0].VideoState);
+        Assert.Equal("clutch", rows[0].TagNames);
+        Assert.Equal("Wraith", ApexLegendNames.Canonicalize(rows[0].PlayerLegend));
     }
 
     [PostgresFact]
@@ -61,6 +69,12 @@ public class ClipSearchStatementsTests
         Guid old = await test.AddClipAsync(CallOfDuty, "Old", createdAt: Day(2025, 1, 1));
         Guid newer = await test.AddClipAsync(Apex, "Newer", createdAt: Day(2025, 12, 31).AddHours(23));
         await test.AddSummaryAsync(newer, Direction(3));
+        await test.Connection.ExecuteAsync("""
+            INSERT INTO legend_detection_run (clip_id, status, player_legend, completed_at)
+            VALUES (@ClipId, 'succeeded', 'Wraith', now());
+            INSERT INTO legend_detection_label (clip_id, player_legend)
+            VALUES (@ClipId, 'Mad Maggie');
+            """, new { ClipId = newer });
         await test.AddClipAsync(CallOfDuty, "Before", createdAt: Day(2024, 12, 31).AddHours(23));
         await test.AddClipAsync(CallOfDuty, "After", createdAt: Day(2026, 1, 1));
         await test.AddClipAsync(CallOfDuty, "Binned", createdAt: Day(2025, 6, 1), binned: true);
@@ -70,6 +84,8 @@ public class ClipSearchStatementsTests
 
         Assert.Equal([newer, old], rows.Select(row => row.Id));
         Assert.All(rows, row => Assert.Null(row.Distance));
+        // A manual legend label overrides the succeeded detection run.
+        Assert.Equal("Mad Maggie", ApexLegendNames.Canonicalize(rows[0].PlayerLegend));
 
         // The cap.
         Assert.Single(await test.Search.SearchAsync(test.OwnerId, NoFilters, null, 1));
@@ -82,7 +98,7 @@ public class ClipSearchStatementsTests
         Guid funnyWithSam = await test.AddClipAsync(CallOfDuty, "Funny with Sammy", daysAgo: 2);
         await test.AddSummaryAsync(funnyWithSam, Direction(0), moodTags: ["funny", "chaotic"], people: ["Sammy", "Jake"]);
         Guid funnyApex = await test.AddClipAsync(Apex, "Funny in Apex", daysAgo: 1);
-        await test.AddSummaryAsync(funnyApex, Direction(0), moodTags: ["funny"], people: ["sam"]);
+        await test.AddSummaryAsync(funnyApex, Direction(0), moodTags: ["funny"], people: ["sam", "100%_real"]);
         Guid noLongerFunny = await test.AddClipAsync(CallOfDuty, "Was funny once");
         await test.AddSummaryAsync(noLongerFunny, Direction(0), moodTags: ["funny"], people: ["Sam"], completedDaysAgo: 3);
         await test.AddSummaryAsync(noLongerFunny, Direction(0), moodTags: ["chill"], people: [], completedDaysAgo: 2);
@@ -100,37 +116,23 @@ public class ClipSearchStatementsTests
             (await test.Search.SearchAsync(test.OwnerId,
                 NoFilters with { GameCategoryIds = [CallOfDuty], MoodTags = ["funny"] }, null, 50))
             .Select(row => row.Id));
-        // Part of a name, ignoring case, and every name asked for.
+        // Part of a name, ignoring case, every name asked for, and LIKE metacharacters treated literally.
         Assert.Equal([funnyApex, funnyWithSam],
             (await test.Search.SearchAsync(test.OwnerId, NoFilters with { People = ["SAM"] }, null, 50))
             .Select(row => row.Id));
         Assert.Equal([funnyWithSam],
             (await test.Search.SearchAsync(test.OwnerId, NoFilters with { People = ["sam", "jake"] }, null, 50))
             .Select(row => row.Id));
+        Assert.Equal([funnyApex],
+            (await test.Search.SearchAsync(test.OwnerId, NoFilters with { People = ["%_"] }, null, 50))
+            .Select(row => row.Id));
+        Assert.Empty(await test.Search.SearchAsync(test.OwnerId, NoFilters with { People = ["sam%"] }, null, 50));
         // Filters and a phrase together, ties newest first. The failed run's embedding is never compared.
         Assert.Equal([funnyApex, funnyWithSam],
             (await test.Search.SearchAsync(test.OwnerId, NoFilters with { MoodTags = ["funny"] },
                 Phrase(Direction(0)), 50)).Select(row => row.Id));
         Assert.Empty(await test.Search.SearchAsync(test.OwnerId, NoFilters with { MoodTags = ["funny"] },
             Phrase(Direction(1)), 50));
-    }
-
-    [PostgresFact]
-    public async Task ResultsCarryTheirTagsAndLegend()
-    {
-        await using TestDatabase test = await TestDatabase.CreateAsync();
-        Guid clip = await test.AddClipAsync(Apex, "Tagged");
-        await test.Connection.ExecuteAsync("""
-            INSERT INTO tag (id, name) VALUES (@TagId, 'clutch');
-            INSERT INTO clip_tag (clip_id, tag_id) VALUES (@ClipId, @TagId);
-            INSERT INTO legend_detection_run (clip_id, status, player_legend, completed_at)
-            VALUES (@ClipId, 'succeeded', 'Wraith', now());
-            """, new { ClipId = clip, TagId = Guid.NewGuid() });
-
-        ClipSearchStatements.ClipSearchRow row = Assert.Single(
-            await test.Search.SearchAsync(test.OwnerId, NoFilters, null, 50));
-        Assert.Equal("clutch", row.TagNames);
-        Assert.Equal("Wraith", ApexLegendNames.Canonicalize(row.PlayerLegend));
     }
 
     private static DateTimeOffset Day(int year, int month, int day) => new(year, month, day, 0, 0, 0, TimeSpan.Zero);

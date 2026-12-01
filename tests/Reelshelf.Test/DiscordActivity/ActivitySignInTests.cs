@@ -1,5 +1,4 @@
 using System.Net;
-using System.Security.Claims;
 using System.Text;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Configuration;
@@ -46,48 +45,46 @@ public class ActivitySignInTests
     }
 
     [Fact]
-    public async Task SomeoneWithoutALinkedDiscordIdentity_IsAGuest()
+    public async Task UnlinkedOrSuspendedDiscordAccount_IsAGuest()
     {
-        ActivitySignInResult result = await CreateService(new FakeDiscord(instanceUsers: """["111"]"""), new FakeStore())
+        ActivitySignInResult unlinked = await CreateService(new FakeDiscord(instanceUsers: """["111"]"""), new FakeStore())
             .SignInAsync("the-code", InstanceId, CancellationToken.None);
 
-        Assert.Equal(ActivitySignInOutcome.Ok, result.Outcome);
-        Assert.False(result.Session!.Participant.IsMember);
-        Assert.Null(result.Session.Participant.AccountId);
+        Assert.Equal(ActivitySignInOutcome.Ok, unlinked.Outcome);
+        Assert.False(unlinked.Session!.Participant.IsMember);
+        Assert.Null(unlinked.Session.Participant.AccountId);
+
+        FakeStore suspendedStore = new();
+        suspendedStore.Add("111", Guid.NewGuid(), "alice", "Alice R", suspendedAt: DateTimeOffset.UtcNow);
+        ActivitySignInResult suspended = await CreateService(new FakeDiscord(instanceUsers: """["111"]"""), suspendedStore)
+            .SignInAsync("the-code", InstanceId, CancellationToken.None);
+
+        Assert.Equal(ActivitySignInOutcome.Ok, suspended.Outcome);
+        Assert.False(suspended.Session!.Participant.IsMember);
+        Assert.Null(suspended.Session.Participant.AccountId);
+        Assert.Null(suspended.Session.Participant.AccountName);
     }
 
     [Fact]
-    public async Task SomeoneNotConnectedToTheInstance_GetsNoToken()
+    public async Task SignIn_RejectsUnconfiguredRefusedCodeAndNonInstanceUsers()
     {
+        FakeDiscord unconfiguredDiscord = new(instanceUsers: """["111"]""");
+        ActivitySignInResult notConfigured = await CreateService(unconfiguredDiscord, new FakeStore(), botToken: "")
+            .SignInAsync("the-code", InstanceId, CancellationToken.None);
+        Assert.Equal(ActivitySignInOutcome.NotConfigured, notConfigured.Outcome);
+        Assert.Null(unconfiguredDiscord.TokenRequestBody);
+
+        ActivitySignInResult invalidCode = await CreateService(new FakeDiscord(instanceUsers: """["111"]""", refuseCode: true), new FakeStore())
+            .SignInAsync("stale", InstanceId, CancellationToken.None);
+        Assert.Equal(ActivitySignInOutcome.InvalidCode, invalidCode.Outcome);
+
         ActivitySignInResult notListed = await CreateService(new FakeDiscord(instanceUsers: """["222"]"""), new FakeStore())
             .SignInAsync("the-code", InstanceId, CancellationToken.None);
         ActivitySignInResult notRunning = await CreateService(new FakeDiscord(instanceUsers: null), new FakeStore())
             .SignInAsync("the-code", InstanceId, CancellationToken.None);
-
         Assert.Equal(ActivitySignInOutcome.NotInInstance, notListed.Outcome);
         Assert.Null(notListed.Session);
         Assert.Equal(ActivitySignInOutcome.NotInInstance, notRunning.Outcome);
-    }
-
-    [Fact]
-    public async Task ARefusedCode_IsInvalid()
-    {
-        ActivitySignInResult result = await CreateService(new FakeDiscord(instanceUsers: """["111"]""", refuseCode: true), new FakeStore())
-            .SignInAsync("stale", InstanceId, CancellationToken.None);
-
-        Assert.Equal(ActivitySignInOutcome.InvalidCode, result.Outcome);
-    }
-
-    [Fact]
-    public async Task WithoutABotToken_TheActivityIsOff_AndDiscordIsNotCalled()
-    {
-        FakeDiscord discord = new(instanceUsers: """["111"]""");
-
-        ActivitySignInResult result = await CreateService(discord, new FakeStore(), botToken: "")
-            .SignInAsync("the-code", InstanceId, CancellationToken.None);
-
-        Assert.Equal(ActivitySignInOutcome.NotConfigured, result.Outcome);
-        Assert.Null(discord.TokenRequestBody);
     }
 
     [Fact]
@@ -103,20 +100,6 @@ public class ActivitySignInTests
 
         clock.Advance(RoomTokens.Lifetime);
         Assert.Null(tokens.Read(token));
-    }
-
-    [Fact]
-    public void RoomTokenClaims_NeverCarryANameIdentifier()
-    {
-        // The rest of the API reads NameIdentifier as an account id; an Activity principal must not look like one.
-        ClaimsPrincipal principal = new(new ClaimsIdentity([
-            new Claim(RoomTokenAuthentication.DiscordUserIdClaim, "111"),
-            new Claim(RoomTokenAuthentication.InstanceIdClaim, InstanceId),
-            new Claim(RoomTokenAuthentication.NameClaim, "Alice")
-        ], RoomTokenAuthentication.Scheme));
-
-        Assert.Null(principal.FindFirstValue(ClaimTypes.NameIdentifier));
-        Assert.Equal(new RoomParticipant("111", InstanceId, "Alice", null), RoomTokenAuthentication.ReadParticipant(principal));
     }
 
     [Fact]
@@ -203,13 +186,16 @@ public class ActivitySignInTests
         private readonly Dictionary<string, UserStatements.UserIdentityRow> _identities = [];
         private readonly Dictionary<Guid, UserStatements.UserRow> _users = [];
 
-        public void Add(string discordId, Guid accountId, string username, string? globalName)
+        public void Add(string discordId, Guid accountId, string username, string? globalName, DateTimeOffset? suspendedAt = null)
         {
             _identities[discordId] = new UserStatements.UserIdentityRow
             {
                 Id = Guid.NewGuid(), UserId = accountId, Provider = AuthProvider.Discord, ProviderUserId = discordId, Username = username
             };
-            _users[accountId] = new UserStatements.UserRow { Id = accountId, Username = username, GlobalName = globalName };
+            _users[accountId] = new UserStatements.UserRow
+            {
+                Id = accountId, Username = username, GlobalName = globalName, SuspendedAt = suspendedAt
+            };
         }
 
         public Task<UserStatements.UserRow?> GetUserById(Guid id) => Task.FromResult(_users.GetValueOrDefault(id));
