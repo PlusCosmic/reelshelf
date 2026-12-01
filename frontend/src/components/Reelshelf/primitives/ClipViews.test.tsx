@@ -38,15 +38,11 @@ function clip(thumbnailUrl: string | null): Clip {
 }
 
 describe("ClipThumb", () => {
-  it("asks for no image until the clip has a thumbnail", () => {
+  it("renders no image until a thumbnail exists and recovers when a new URL arrives after an error", () => {
     const view = render(<ClipThumb clip={clip(null)} />);
     expect(view.container.querySelector("img")).toBeNull();
-  });
 
-  it("shows a thumbnail that arrives later, even after an earlier one failed", () => {
-    const view = render(
-      <ClipThumb clip={clip("https://cdn.example/old.jpg")} />,
-    );
+    view.rerender(<ClipThumb clip={clip("https://cdn.example/old.jpg")} />);
     const failed = view.container.querySelector("img")!;
     fireEvent.error(failed);
     expect(failed.style.display).toBe("none");
@@ -69,9 +65,13 @@ function rowClip(clipId: string, legend: string | null): Clip {
 }
 
 describe("ClipGrid legend column", () => {
-  const clips = [rowClip("a", "Mad Maggie"), rowClip("b", null)];
+  const clips = [
+    rowClip("a", "Mad Maggie"),
+    rowClip("w", "Wraith"),
+    rowClip("b", null),
+  ];
 
-  it("shows the legend in one game's list, keeping the column for a clip without one", () => {
+  it("shows the legend portrait in one game's list, keeping the column for a clip without one", () => {
     const view = render(
       <ClipGrid
         clips={clips}
@@ -81,12 +81,15 @@ describe("ClipGrid legend column", () => {
       />,
     );
     const cells = view.container.querySelectorAll(".rs-row-legend");
-    expect(cells).toHaveLength(2);
+    expect(cells).toHaveLength(3);
     expect(cells[0].textContent).toContain("Mad Maggie");
     expect(cells[0].querySelector("img")?.getAttribute("src")).toBe(
       "/apex-legends/mad-maggie.png",
     );
-    expect(cells[1].textContent).toBe("");
+    expect(cells[1].querySelector("img")?.getAttribute("src")).toBe(
+      "/apex-legends/wraith.png",
+    );
+    expect(cells[2].textContent).toBe("");
   });
 
   it("leaves the legend out of a list that shows each clip's game", () => {

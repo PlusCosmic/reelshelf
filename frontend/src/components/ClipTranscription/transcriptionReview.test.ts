@@ -55,8 +55,8 @@ function clip(
   };
 }
 
-describe("transcriptOutcome", () => {
-  it("tells silent clips apart from clips without an audio track", () => {
+describe("transcriptionReview", () => {
+  it("classifies transcript outcomes and counts both silent and no-audio clips under silent", () => {
     expect(transcriptOutcome(run({ transcript: "" }))).toBe("silent");
     expect(transcriptOutcome(run({ hasAudio: false, transcript: "" }))).toBe(
       "no-audio",
@@ -64,11 +64,7 @@ describe("transcriptOutcome", () => {
     expect(transcriptOutcome(run({}))).toBe("transcribed");
     expect(transcriptOutcome(run({ status: "running" }))).toBe("queued");
     expect(transcriptOutcome(null)).toBe("not-run");
-  });
-});
 
-describe("countByTranscriptionFilter", () => {
-  it("counts clips without audio as no speech", () => {
     const counts = countByTranscriptionFilter([
       clip(run({})),
       clip(run({ transcript: "" })),
@@ -84,10 +80,8 @@ describe("countByTranscriptionFilter", () => {
       "not-run": 1,
     });
   });
-});
 
-describe("formatCost", () => {
-  it("shows fractions of a cent as under a cent", () => {
+  it("formats cost, showing sub-cent amounts as <$0.01", () => {
     expect(formatCost(0.0045)).toBe("<$0.01");
     expect(formatCost(0)).toBe("$0.00");
     expect(formatCost(1.234)).toBe("$1.23");

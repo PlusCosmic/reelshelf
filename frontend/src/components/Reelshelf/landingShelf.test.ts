@@ -25,25 +25,20 @@ function seeded(seed: number) {
 }
 
 describe("shelfFromPopularGames", () => {
-  it("shelves the asked-for number of different games", () => {
-    const shelf = shelfFromPopularGames(popular, 12, seeded(1));
-
-    expect(shelf).toHaveLength(12);
-    expect(new Set(shelf.map((book) => book.id)).size).toBe(12);
-  });
-
-  it("picks a different shelf on a different visit", () => {
+  it("picks the requested number of unique games, varies across seeds, and handles empty input", () => {
     const first = shelfFromPopularGames(popular, 12, seeded(1));
     const second = shelfFromPopularGames(popular, 12, seeded(2));
 
+    expect(first).toHaveLength(12);
+    expect(new Set(first.map((book) => book.id)).size).toBe(12);
     expect(first.map((book) => book.id)).not.toEqual(
       second.map((book) => book.id),
     );
+    expect(shelfFromPopularGames([], 12)).toEqual([]);
   });
 
-  it("keeps each game's cover and cloth, and gives it some clips", () => {
+  it("keeps cover/cloth/clip counts and deduplicates games listed twice regardless of case", () => {
     const [book] = shelfFromPopularGames([game(7, "Rust")], 12, seeded(3));
-
     expect(book).toMatchObject({
       id: "igdb-7",
       name: "Rust",
@@ -53,16 +48,13 @@ describe("shelfFromPopularGames", () => {
     });
     expect(book.clipCount).toBeGreaterThanOrEqual(3);
     expect(book.unviewedCount).toBeLessThanOrEqual(book.clipCount);
-  });
 
-  it("shelves a game listed twice only once", () => {
-    const shelf = shelfFromPopularGames(
+    const deduped = shelfFromPopularGames(
       [game(1, "Rust"), game(2, "rust"), game(3, "Dota 2")],
       12,
       seeded(4),
     );
-
-    expect(shelf.map((book) => book.name.toLowerCase()).sort()).toEqual([
+    expect(deduped.map((item) => item.name.toLowerCase()).sort()).toEqual([
       "dota 2",
       "rust",
     ]);
@@ -88,21 +80,13 @@ describe("shelfFromPopularGames", () => {
     expect(sizes.filter((size) => size === 12).length).toBeGreaterThan(150);
     expect(Math.min(...sizes)).toBeGreaterThanOrEqual(10);
   });
-
-  it("shelves nothing when there are no popular games yet", () => {
-    expect(shelfFromPopularGames([], 12)).toEqual([]);
-  });
 });
 
 describe("nextBookId", () => {
-  const ids = ["a", "b", "c"];
-
-  it("moves along the shelf and round again", () => {
+  it("cycles along the shelf, wraps around, and falls back to the first book or null", () => {
+    const ids = ["a", "b", "c"];
     expect(nextBookId(ids, "a")).toBe("b");
     expect(nextBookId(ids, "c")).toBe("a");
-  });
-
-  it("starts at the first book when none is out", () => {
     expect(nextBookId(ids, null)).toBe("a");
     expect(nextBookId(ids, "gone")).toBe("a");
     expect(nextBookId([], null)).toBeNull();

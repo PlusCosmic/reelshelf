@@ -19,11 +19,22 @@ const toggle = (clipId: string, range = false): ClipSelectionAction => ({
 });
 
 describe("clipSelectionReducer", () => {
-  it("toggles one clip at a time and starts choosing", () => {
-    const state = run(toggle("b"), toggle("d"), toggle("b"));
-    expect([...state.selected]).toEqual(["d"]);
-    expect(state.active).toBe(true);
-    expect(state.anchor).toBe("b");
+  it("toggles individual clips, selects a batch with set, and clears", () => {
+    const toggled = run(toggle("b"), toggle("d"), toggle("b"));
+    expect([...toggled.selected]).toEqual(["d"]);
+    expect(toggled.active).toBe(true);
+    expect(toggled.anchor).toBe("b");
+
+    const grouped = run({
+      type: "set",
+      clipIds: ["c", "d"],
+      selected: true,
+      order,
+    });
+    expect(chosenCount(grouped, 99)).toBe(2);
+    expect(clipSelectionReducer(grouped, { type: "clear" })).toBe(
+      emptySelection,
+    );
   });
 
   it("chooses a run with shift, either way from the anchor", () => {
@@ -57,16 +68,5 @@ describe("clipSelectionReducer", () => {
     const lessOne = clipSelectionReducer(all, toggle("c"));
     expect(lessOne.allMatching).toBe(false);
     expect([...lessOne.selected]).toEqual(["a", "b", "d", "e"]);
-  });
-
-  it("chooses a whole month and clears", () => {
-    const state = run({
-      type: "set",
-      clipIds: ["c", "d"],
-      selected: true,
-      order,
-    });
-    expect(chosenCount(state, 99)).toBe(2);
-    expect(clipSelectionReducer(state, { type: "clear" })).toBe(emptySelection);
   });
 });

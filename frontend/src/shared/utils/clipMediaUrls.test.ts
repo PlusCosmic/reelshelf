@@ -15,7 +15,7 @@ const r2: ActivityMediaRef = {
 };
 
 describe("clipMediaUrls", () => {
-  it("puts an R2 clip on the /media URL Mapping, under its version", () => {
+  it("maps ready R2 clips to /media and returns null for unready assets or unmapped hosts", () => {
     expect(activityStreamSource(r2)).toEqual({
       url: `/media/clips/${videoId}/v2/av1.mp4`,
       type: 'video/mp4; codecs="av01.0.08M.08,opus"',
@@ -23,9 +23,7 @@ describe("clipMediaUrls", () => {
     expect(activityThumbnailUrl(r2)).toBe(
       `/media/clips/${videoId}/v2/thumbnail.jpg`,
     );
-  });
 
-  it("has no stream or thumbnail for a clip that hasn't got them yet", () => {
     const processing: ActivityMediaRef = {
       ...r2,
       type: null,
@@ -36,9 +34,7 @@ describe("clipMediaUrls", () => {
     expect(activityThumbnailUrl({ ...processing, hasThumbnail: true })).toBe(
       `/media/clips/${videoId}/v2/thumbnail.jpg`,
     );
-  });
 
-  it("has nothing for a host without a mapping", () => {
     const elsewhere = { ...r2, host: "bunny" };
     expect(activityStreamSource(elsewhere)).toBeNull();
     expect(activityThumbnailUrl(elsewhere)).toBeNull();

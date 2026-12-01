@@ -20,8 +20,8 @@ const interpretation: ClipSearchInterpretation = {
   phrase: "falling off the map",
 };
 
-describe("dateLabel", () => {
-  it("names a whole year, a whole month or one day in the fewest words", () => {
+describe("clipSearchModel", () => {
+  it("formats whole years, whole months, single days, ranges, open ends, and empty dates", () => {
     expect(dateLabel(day("2025-01-01"), day("2025-12-31"))).toBe("2025");
     expect(dateLabel(day("2026-10-01"), day("2026-10-31"))).toBe(
       "October 2026",
@@ -30,9 +30,6 @@ describe("dateLabel", () => {
       "February 2024",
     );
     expect(dateLabel(day("2026-11-10"), day("2026-11-10"))).toBe("10 Nov 2026");
-  });
-
-  it("gives other ranges and open ends their days", () => {
     expect(dateLabel(day("2026-11-02"), day("2026-11-08"))).toBe(
       "2 Nov 2026 – 8 Nov 2026",
     );
@@ -40,10 +37,8 @@ describe("dateLabel", () => {
     expect(dateLabel(null, day("2026-03-01"))).toBe("Until 1 Mar 2026");
     expect(dateLabel(null, null)).toBeNull();
   });
-});
 
-describe("chipsFor", () => {
-  it("reads when, the games, the mood, who, then what, each taking only itself away", () => {
+  it("builds ordered chips that each remove only themselves, and none for an empty interpretation", () => {
     const chips = chipsFor(interpretation);
 
     expect(chips.map((chip) => chip.label)).toEqual([
@@ -66,9 +61,7 @@ describe("chipsFor", () => {
       phrase: null,
       people: ["Sam"],
     });
-  });
 
-  it("has no chips for a search read into nothing", () => {
     expect(
       chipsFor({
         startDate: null,
@@ -80,10 +73,8 @@ describe("chipsFor", () => {
       }),
     ).toEqual([]);
   });
-});
 
-describe("hasAnyFilter", () => {
-  it("is false once every filter is gone", () => {
+  it("reports whether any filter remains", () => {
     expect(
       hasAnyFilter({
         startDate: null,
@@ -105,10 +96,8 @@ describe("hasAnyFilter", () => {
       }),
     ).toBe(true);
   });
-});
 
-describe("the saved search", () => {
-  it("comes back with its dates as dates", () => {
+  it("round-trips saved searches with Date values, clears on null, and ignores corrupt storage", () => {
     saveClipSearch({
       query: "funny cod 2025",
       filters: chipsFor(interpretation)[4].without,
@@ -124,9 +113,7 @@ describe("the saved search", () => {
 
     saveClipSearch(null);
     expect(loadClipSearch()).toBeNull();
-  });
 
-  it("ignores something else stored under its key", () => {
     sessionStorage.setItem("reelshelf.clipSearch", "{not json");
     expect(loadClipSearch()).toBeNull();
   });

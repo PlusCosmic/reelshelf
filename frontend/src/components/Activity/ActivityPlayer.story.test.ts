@@ -1,12 +1,10 @@
 import { Component } from "@effect/ui";
 import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing";
-import { Story } from "@effect/ui/testing";
-import { assert, describe, it } from "@effect/vitest";
+import { describe, it } from "@effect/vitest";
 import { Effect } from "effect";
 import {
   ActivityPlayer,
   ActivityPlayerEvents,
-  ActivityPlayerMessage,
   AttachActivityVideo,
   SaveActivityVolume,
 } from "./ActivityPlayer";
@@ -34,37 +32,9 @@ const samplePlayback: RoomPlayback = {
   },
 };
 
-describe("ActivityPlayer (Story & Scene)", () => {
+describe("ActivityPlayer (Scene)", () => {
   it.effect(
-    "story: emits host playback events and persists volume changes",
-    () =>
-      Effect.gen(function* () {
-        const s = yield* Story.make(ActivityPlayer, {
-          playback: samplePlayback,
-          isHost: true,
-        });
-
-        s.send(
-          ActivityPlayerMessage.ReportedHostPlay({ positionSeconds: 12 }),
-        ).emitted(ActivityPlayerEvents.RequestedPlay({ positionSeconds: 12 }));
-
-        s.send(
-          ActivityPlayerMessage.ReportedHostEnded({ itemId: "item-1" }),
-        ).emitted(ActivityPlayerEvents.RequestedEnded({ itemId: "item-1" }));
-
-        s.send(ActivityPlayerMessage.MutedForAutoplay());
-        assert.isTrue(s.model.mutedForAutoplay);
-
-        s.send(ActivityPlayerMessage.ClickedTurnSoundOn())
-          .expectExact(SaveActivityVolume)
-          .resolve(SaveActivityVolume, Component.noop);
-        assert.isFalse(s.model.mutedForAutoplay);
-        assert.isFalse(s.model.muted);
-      }),
-  );
-
-  it.effect(
-    "scene: renders autoplay unmute button and playback error alert",
+    "emits host events, handles autoplay unmute, follower volume controls, and playback errors",
     () =>
       Effect.gen(function* () {
         const s = yield* HtmlScene.make(
@@ -83,6 +53,18 @@ describe("ActivityPlayer (Story & Scene)", () => {
           }),
         );
 
+        // Mounted playback events forward to parent room actions.
+        s.mounted(AttachActivityVideo, {
+          _tag: "ReportedPlay",
+          positionSeconds: 12,
+        }).emitted(ActivityPlayerEvents.RequestedPlay({ positionSeconds: 12 }));
+
+        s.mounted(AttachActivityVideo, {
+          _tag: "ReportedEnded",
+          itemId: "item-1",
+        }).emitted(ActivityPlayerEvents.RequestedEnded({ itemId: "item-1" }));
+
+        // Autoplay mute shows unmute button and clears on click while saving preference.
         s.mounted(AttachActivityVideo, { _tag: "MutedForAutoplay" })
           .expectMount(
             AttachActivityVideo({
@@ -97,20 +79,32 @@ describe("ActivityPlayer (Story & Scene)", () => {
           .toExist();
 
         s.click(HtmlLocator.role("button", { name: "Turn sound on" }))
-          .expectExact(SaveActivityVolume)
+          .expectExact(SaveActivityVolume.make({ volume: 1, muted: false }))
+          .resolve(SaveActivityVolume, Component.noop)
+          .expect(HtmlLocator.role("button", { name: "Turn sound on" }))
+          .toBeAbsent();
+
+        // Follower mute toggle and volume slider persist volume changes.
+        s.click(HtmlLocator.role("button", { name: "Mute" }))
+          .expectExact(SaveActivityVolume.make({ volume: 1, muted: true }))
+          .resolve(SaveActivityVolume, Component.noop)
+          .expect(HtmlLocator.role("button", { name: "Unmute" }))
+          .toExist();
+
+        s.type(HtmlLocator.role("slider", { name: "Volume" }), "0.4")
+          .expectExact(SaveActivityVolume.make({ volume: 0.4, muted: false }))
           .resolve(SaveActivityVolume, Component.noop)
           .expectMount(
             AttachActivityVideo({
               playback: samplePlayback,
               isHost: false,
-              volume: 1,
+              volume: 0.4,
               muted: false,
               mutedForAutoplay: false,
             }),
-          )
-          .expect(HtmlLocator.role("button", { name: "Turn sound on" }))
-          .toBeAbsent();
+          );
 
+        // Playback failure surfaces the alert.
         s.mounted(AttachActivityVideo, {
           _tag: "FailedPlayback",
           itemId: "item-1",

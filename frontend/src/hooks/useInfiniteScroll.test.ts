@@ -31,13 +31,12 @@ class FakeIntersectionObserver {
     );
   }
 
-  /** Stands in for the sentinel scrolling into view. */
-  static scrollSentinelIntoView() {
+  static emit(isIntersecting: boolean) {
     for (const observer of [...FakeIntersectionObserver.live]) {
       observer.callback(
         [...observer.elements].map((target) => ({
           target,
-          isIntersecting: true,
+          isIntersecting,
         })),
       );
     }
@@ -72,53 +71,45 @@ afterEach(() => {
 });
 
 describe("useInfiniteScroll", () => {
-  it("fetches the next page when the sentinel comes into view", () => {
-    const props = target();
-    mountSentinel(props);
-
-    act(() => FakeIntersectionObserver.scrollSentinelIntoView());
-
-    expect(props.fetchNextPage).toHaveBeenCalledTimes(1);
-  });
-
-  it("keeps loading while the sentinel stays in view", () => {
+  it("fetches when the sentinel enters view and keeps loading across short pages", () => {
     const props = target();
     const view = mountSentinel(props);
 
-    act(() => FakeIntersectionObserver.scrollSentinelIntoView());
-    // The page arrives without pushing the sentinel off screen, as a short page would.
+    act(() => FakeIntersectionObserver.emit(true));
+    expect(props.fetchNextPage).toHaveBeenCalledTimes(1);
+
+    // Short page arrives without pushing the sentinel off screen: observer rebuilds and loads again.
     view.rerender({ ...props, isFetchingNextPage: true });
     view.rerender({ ...props, isFetchingNextPage: false });
-    act(() => FakeIntersectionObserver.scrollSentinelIntoView());
+    act(() => FakeIntersectionObserver.emit(true));
 
     expect(props.fetchNextPage).toHaveBeenCalledTimes(2);
   });
 
-  it("does not stack requests while a page is in flight", () => {
-    const props = target({ isFetchingNextPage: true });
-    mountSentinel(props);
-
-    act(() => FakeIntersectionObserver.scrollSentinelIntoView());
-
-    expect(props.fetchNextPage).not.toHaveBeenCalled();
+  it("stops observing while fetching, after a page error, or once no more pages remain", () => {
+    for (const overrides of [
+      { isFetchingNextPage: true },
+      { isFetchNextPageError: true },
+      { hasNextPage: false },
+    ]) {
+      const props = target(overrides);
+      const view = mountSentinel(props);
+      act(() => FakeIntersectionObserver.emit(true));
+      expect(props.fetchNextPage).not.toHaveBeenCalled();
+      view.unmount();
+    }
   });
 
-  it("stops after a page fails, leaving the retry to the reader", () => {
-    const props = target({ isFetchNextPageError: true });
-    mountSentinel(props);
+  it("ignores non-intersecting entries and disconnects the observer on unmount", () => {
+    const props = target();
+    const view = mountSentinel(props);
+    expect(FakeIntersectionObserver.live).toHaveLength(1);
 
-    act(() => FakeIntersectionObserver.scrollSentinelIntoView());
-
+    act(() => FakeIntersectionObserver.emit(false));
     expect(props.fetchNextPage).not.toHaveBeenCalled();
-  });
 
-  it("does not observe once there are no more pages", () => {
-    const props = target({ hasNextPage: false });
-    mountSentinel(props);
-
-    act(() => FakeIntersectionObserver.scrollSentinelIntoView());
-
-    expect(props.fetchNextPage).not.toHaveBeenCalled();
+    view.unmount();
+    expect(FakeIntersectionObserver.live).toHaveLength(0);
   });
 
   it("reports no auto-loading without IntersectionObserver", () => {

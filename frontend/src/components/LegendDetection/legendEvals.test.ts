@@ -59,36 +59,28 @@ function miss(
   };
 }
 
-describe("wilsonInterval", () => {
-  it("brackets the observed share and narrows as n grows", () => {
+describe("legendEvals", () => {
+  it("computes wilsonInterval bracketing observed share, narrowing with n, and staying in [0, 1]", () => {
     const [low, high] = wilsonInterval(320, 340);
     expect(low).toBeLessThan(320 / 340);
     expect(high).toBeGreaterThan(320 / 340);
     const [wideLow, wideHigh] = wilsonInterval(32, 34);
     expect(wideHigh - wideLow).toBeGreaterThan(high - low);
-  });
 
-  it("stays inside 0–1 at the extremes", () => {
     expect(wilsonInterval(10, 10)[1]).toBeLessThanOrEqual(1);
     expect(wilsonInterval(0, 10)[0]).toBeGreaterThanOrEqual(0);
     expect(wilsonInterval(0, 0)).toEqual([0, 1]);
   });
-});
 
-describe("accuracy and cost", () => {
-  it("scores correct out of scored, and is null until something is scored", () => {
+  it("computes accuracy and costPerThousand, returning null when inputs are absent", () => {
     expect(accuracy(evaluation())).toBeCloseTo(320 / 340);
     expect(accuracy(evaluation({ scored: 0, correct: 0 }))).toBeNull();
-  });
 
-  it("scales cost to 1,000 clips from the succeeded runs", () => {
     expect(costPerThousand(evaluation())).toBeCloseTo(5);
     expect(costPerThousand(evaluation({ costUsd: null }))).toBeNull();
   });
-});
 
-describe("estimateEval", () => {
-  it("scales the last finished eval of the same model to the baseline", () => {
+  it("estimates cost and wall time from the last finished eval of the same model, else null", () => {
     const estimate = estimateEval(
       [evaluation()],
       "anthropic",
@@ -97,9 +89,7 @@ describe("estimateEval", () => {
     );
     expect(estimate?.costUsd).toBeCloseTo(3.38);
     expect(estimate?.wallSeconds).toBe(1352);
-  });
 
-  it("has nothing to go on for a new model or a running eval", () => {
     expect(
       estimateEval([evaluation()], "anthropic", "claude-sonnet-5-5", 340),
     ).toBeNull();
@@ -112,10 +102,8 @@ describe("estimateEval", () => {
       ),
     ).toBeNull();
   });
-});
 
-describe("confusionPairs", () => {
-  it("counts label → answer pairs, most frequent first, leaving failures out", () => {
+  it("counts confusionPairs most frequent first while excluding failed runs", () => {
     const pairs = confusionPairs([
       miss("Valkyrie", "Bloodhound"),
       miss("Ash", "Wraith"),
@@ -130,10 +118,8 @@ describe("confusionPairs", () => {
     });
     expect(pairs).toHaveLength(3);
   });
-});
 
-describe("formatWall", () => {
-  it("reads as seconds, minutes or hours", () => {
+  it("formats wall durations as seconds, minutes, hours, or em-dash", () => {
     expect(formatWall(45)).toBe("45s");
     expect(formatWall(680)).toBe("11m");
     expect(formatWall(6000)).toBe("1h 40m");

@@ -49,7 +49,7 @@ function renderShelf(arranging: boolean) {
   const onReorder = vi.fn();
   const onRemoveBook = vi.fn();
   const onSelect = vi.fn();
-  render(
+  const view = render(
     <Bookcase
       shelf={shelf}
       selectedId="doom"
@@ -61,21 +61,19 @@ function renderShelf(arranging: boolean) {
       onRemoveBook={onRemoveBook}
     />,
   );
-  return { onReorder, onRemoveBook, onSelect };
+  return { ...view, onReorder, onRemoveBook, onSelect };
 }
 
 describe("Bookcase arranging", () => {
-  it("leaves the shelf as it is until it is arranged", () => {
-    renderShelf(false);
+  it("shows face-out selection and Add button normally, and turns books spine-out with Remove on empty ones when arranging", () => {
+    const view = renderShelf(false);
     expect(screen.queryByRole("button", { name: /^Remove / })).toBeNull();
     expect(screen.getByRole("button", { name: "Add a game or category" }));
-    // The open book stands face-out.
     expect(screen.getByRole("button", { pressed: true }).textContent).toBe(
       "Doom",
     );
-  });
+    view.unmount();
 
-  it("stands every book spine-out and offers to take off only the empty ones", () => {
     renderShelf(true);
     expect(screen.queryByRole("button", { pressed: true })).toBeNull();
     expect(
@@ -89,7 +87,7 @@ describe("Bookcase arranging", () => {
     ]);
   });
 
-  it("moves a book with the arrow keys and announces where it went", () => {
+  it("moves a book with arrow/End keys, announces where it went, and ignores select clicks while arranging", () => {
     const { onReorder, onSelect } = renderShelf(true);
     const apex = screen.getByRole("button", {
       name: /^Apex Legends, 12 clips\. Book 1 of 3/,

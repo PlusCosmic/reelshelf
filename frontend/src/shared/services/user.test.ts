@@ -13,14 +13,12 @@ afterEach(() => {
 });
 
 describe("fetchMe", () => {
-  it("answers null when the API says there is no session", async () => {
+  it("returns null on 401 and rethrows non-auth API or network errors", async () => {
     mocks.getMe.mockRejectedValueOnce(
       new ApiError("Unauthorized", 401, "auth"),
     );
     await expect(fetchMe()).resolves.toBeNull();
-  });
 
-  it("throws on any other failure, which says nothing about being signed in", async () => {
     mocks.getMe.mockRejectedValueOnce(
       new ApiError("Bad Gateway", 502, "unexpected"),
     );
@@ -30,8 +28,8 @@ describe("fetchMe", () => {
     await expect(fetchMe()).rejects.toBeInstanceOf(TypeError);
   });
 
-  it("maps the signed-in account", async () => {
-    mocks.getMe.mockResolvedValueOnce({
+  it("maps the signed-in account and falls back to stacks for an unknown colorScheme", async () => {
+    const base = {
       id: "u1",
       username: "ash",
       globalName: null,
@@ -41,27 +39,15 @@ describe("fetchMe", () => {
       needsUsername: false,
       canSetUsername: false,
       isAdmin: false,
-      colorScheme: "walnut",
-    });
+    };
+
+    mocks.getMe.mockResolvedValueOnce({ ...base, colorScheme: "walnut" });
     await expect(fetchMe()).resolves.toMatchObject({
       id: "u1",
       colorScheme: "walnut",
     });
-  });
 
-  it("reads a colour scheme this build doesn't know as the default", async () => {
-    mocks.getMe.mockResolvedValueOnce({
-      id: "u1",
-      username: "ash",
-      globalName: null,
-      avatar: null,
-      email: "ash@example.com",
-      needsOnboarding: false,
-      needsUsername: false,
-      canSetUsername: false,
-      isAdmin: false,
-      colorScheme: "retired",
-    });
+    mocks.getMe.mockResolvedValueOnce({ ...base, colorScheme: "retired" });
     await expect(fetchMe()).resolves.toMatchObject({ colorScheme: "stacks" });
   });
 });

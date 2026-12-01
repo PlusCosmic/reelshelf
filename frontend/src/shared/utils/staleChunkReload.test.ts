@@ -32,46 +32,31 @@ function fakeTarget(storage: Map<string, string> | "broken" = new Map()) {
 }
 
 describe("reloadOnStaleChunk", () => {
-  it("reloads once when a chunk fails to load", () => {
-    const { target, reload, fail } = fakeTarget();
-    reloadOnStaleChunk(target, () => 1_000_000);
-
-    expect(fail()).toBe(true);
-    expect(reload).toHaveBeenCalledOnce();
-  });
-
-  it("lets a second failure soon after the reload surface", () => {
+  it("reloads once per retry window, lets an immediate repeat surface, and reloads again after the window", () => {
     const storage = new Map<string, string>();
     let now = 1_000_000;
+
     const first = fakeTarget(storage);
     reloadOnStaleChunk(first.target, () => now);
-    first.fail();
+    expect(first.fail()).toBe(true);
+    expect(first.reload).toHaveBeenCalledOnce();
 
-    // The reloaded page shares the tab's session storage.
+    // Within the retry window on the reloaded page: do not loop.
     now += staleChunkRetryWindowMs - 1;
-    const second = fakeTarget(storage);
-    reloadOnStaleChunk(second.target, () => now);
+    const withinWindow = fakeTarget(storage);
+    reloadOnStaleChunk(withinWindow.target, () => now);
+    expect(withinWindow.fail()).toBe(false);
+    expect(withinWindow.reload).not.toHaveBeenCalled();
 
-    expect(second.fail()).toBe(false);
-    expect(second.reload).not.toHaveBeenCalled();
+    // Once the retry window has elapsed: reload again for a later deploy.
+    now += 1;
+    const afterWindow = fakeTarget(storage);
+    reloadOnStaleChunk(afterWindow.target, () => now);
+    expect(afterWindow.fail()).toBe(true);
+    expect(afterWindow.reload).toHaveBeenCalledOnce();
   });
 
-  it("reloads again for a later deploy", () => {
-    const storage = new Map<string, string>();
-    let now = 1_000_000;
-    const first = fakeTarget(storage);
-    reloadOnStaleChunk(first.target, () => now);
-    first.fail();
-
-    now += staleChunkRetryWindowMs;
-    const second = fakeTarget(storage);
-    reloadOnStaleChunk(second.target, () => now);
-
-    expect(second.fail()).toBe(true);
-    expect(second.reload).toHaveBeenCalledOnce();
-  });
-
-  it("doesn't reload without session storage to guard against a loop", () => {
+  it("doesn't reload without working session storage to guard against a loop", () => {
     const { target, reload, fail } = fakeTarget("broken");
     reloadOnStaleChunk(target, () => 1_000_000);
 

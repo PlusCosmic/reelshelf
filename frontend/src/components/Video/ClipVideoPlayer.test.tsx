@@ -38,8 +38,12 @@ const first = "https://media.example/clips/a/v1/av1.mp4";
 const second = "https://media.example/clips/b/v1/av1.mp4";
 
 describe("ClipVideoPlayer", () => {
-  it("detaches the old stream when the sources change and on unmount", () => {
+  it("keeps the stream for equivalent source arrays and detaches on source change or unmount", () => {
     const view = render(<ClipVideoPlayer sources={mp4(first)} title="A" />);
+    view.rerender(<ClipVideoPlayer sources={mp4(first)} title="A" />);
+    expect(stream.attached).toHaveLength(1);
+    expect(stream.attached[0].detached).toBe(false);
+
     view.rerender(<ClipVideoPlayer sources={mp4(second)} title="B" />);
     expect(
       stream.attached.map((entry) => [entry.sources[0].url, entry.detached]),
@@ -52,14 +56,7 @@ describe("ClipVideoPlayer", () => {
     expect(stream.attached[1].detached).toBe(true);
   });
 
-  it("keeps the stream when the same sources arrive in a new array", () => {
-    const view = render(<ClipVideoPlayer sources={mp4(first)} title="A" />);
-    view.rerender(<ClipVideoPlayer sources={mp4(first)} title="A" />);
-    expect(stream.attached).toHaveLength(1);
-    expect(stream.attached[0].detached).toBe(false);
-  });
-
-  it("goes black behind the video only once the current clip has a frame", () => {
+  it("sets data-loaded only once the current clip has a frame and resets on source change", () => {
     const view = render(<ClipVideoPlayer sources={mp4(first)} title="A" />);
     const video = view.container.querySelector("video")!;
     expect(video.hasAttribute("data-loaded")).toBe(false);
@@ -71,21 +68,15 @@ describe("ClipVideoPlayer", () => {
     expect(video.hasAttribute("data-loaded")).toBe(false);
   });
 
-  it("says so when the stream can't be played, until the next clip", () => {
+  it("shows a fatal error alert until the next clip and retries afresh when returning to it", () => {
     const view = render(<ClipVideoPlayer sources={mp4(first)} title="A" />);
     act(() => stream.attached[0].callbacks.onFatal());
     expect(view.getByRole("alert").textContent).toContain("didn't play");
 
     view.rerender(<ClipVideoPlayer sources={mp4(second)} title="B" />);
     expect(view.queryByRole("alert")).toBeNull();
-  });
 
-  it("tries a clip afresh on coming back to it, without its old error", () => {
-    const view = render(<ClipVideoPlayer sources={mp4(first)} title="A" />);
-    act(() => stream.attached[0].callbacks.onFatal());
-    view.rerender(<ClipVideoPlayer sources={mp4(second)} title="B" />);
     view.rerender(<ClipVideoPlayer sources={mp4(first)} title="A" />);
-
     expect(stream.attached).toHaveLength(3);
     expect(view.queryByRole("alert")).toBeNull();
     act(() => stream.attached[2].callbacks.onFatal());
@@ -103,7 +94,7 @@ describe("ClipVideoPlayer", () => {
     expect(view.queryByRole("alert")).toBeNull();
   });
 
-  it("remembers the volume, so the next player starts with it", () => {
+  it("remembers the volume and mute state for the next player", () => {
     const view = render(<ClipVideoPlayer sources={mp4(first)} title="A" />);
     const video = view.container.querySelector("video")!;
     expect(video.volume).toBe(1);

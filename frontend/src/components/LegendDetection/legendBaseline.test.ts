@@ -42,9 +42,14 @@ function clip(
 }
 
 describe("answerOf", () => {
-  it("prefers the label, then the current result", () => {
+  it("prefers the label (including explicit can't-tell null) over the result, else none", () => {
     expect(answerOf(clip({ label: "Ash", result: "Wraith" }))).toEqual({
       answer: "Ash",
+      source: "label",
+      confidence: null,
+    });
+    expect(answerOf(clip({ label: null, result: "Wraith" }))).toEqual({
+      answer: null,
       source: "label",
       confidence: null,
     });
@@ -59,30 +64,31 @@ describe("answerOf", () => {
       confidence: null,
     });
   });
-
-  it("keeps a can't-tell label rather than falling back to the result", () => {
-    expect(answerOf(clip({ label: null, result: "Wraith" })).answer).toBeNull();
-  });
 });
 
 describe("buildGroups", () => {
-  it("puts unanswered and can't-tell clips first, then the least confident group", () => {
+  it("orders unanswered and can't-tell first, then groups and tiles least confident first", () => {
+    const sureWraith = clip({ result: "Wraith", confidence: 0.99 });
+    const unsureWraith = clip({ result: "Wraith", confidence: 0.85 });
+    const bloodhound = clip({ result: "Bloodhound", confidence: 0.62 });
     const groups = buildGroups(
-      [
-        clip({ result: "Wraith", confidence: 0.99 }),
-        clip({ result: "Bloodhound", confidence: 0.62 }),
-        clip({ result: null }),
-        clip({}),
-      ],
+      [sureWraith, unsureWraith, bloodhound, clip({ result: null }), clip({})],
       new Map(),
       false,
     );
+
     expect(groups.map((group) => group.key)).toEqual([
       noResultKey,
       cantTellKey,
       "Bloodhound",
       "Wraith",
     ]);
+    const wraithGroup = groups[3];
+    expect(wraithGroup.tiles.map((tile) => tile.clip.clipId)).toEqual([
+      unsureWraith.clipId,
+      sureWraith.clipId,
+    ]);
+    expect(wraithGroup.lowestConfidence).toBe(0.85);
   });
 
   it("hides confirmed clips and finished groups unless asked", () => {
@@ -118,29 +124,15 @@ describe("buildGroups", () => {
       { clipId: other.clipId, playerLegend: "Bloodhound" },
     ]);
   });
-
-  it("orders a group's clips least confident first", () => {
-    const sure = clip({ result: "Octane", confidence: 0.99 });
-    const unsure = clip({ result: "Octane", confidence: 0.55 });
-    const [group] = buildGroups([sure, unsure], new Map(), false);
-    expect(group.tiles.map((tile) => tile.clip.clipId)).toEqual([
-      unsure.clipId,
-      sure.clipId,
-    ]);
-    expect(group.lowestConfidence).toBe(0.55);
-  });
 });
 
 describe("matchLegends", () => {
   const legends = ["Mad Maggie", "Mirage", "Valkyrie", "Revenant", "Wraith"];
 
-  it("matches the start of any word before matches inside a name", () => {
+  it("matches word starts before inner substrings and returns all legends for an empty query", () => {
     expect(matchLegends(legends, "mag")).toEqual(["Mad Maggie"]);
     expect(matchLegends(legends, "ra")).toEqual(["Mirage", "Wraith"]);
     expect(matchLegends(legends, "re")).toEqual(["Revenant"]);
-  });
-
-  it("returns every legend for an empty query", () => {
     expect(matchLegends(legends, "  ")).toEqual(legends);
   });
 });

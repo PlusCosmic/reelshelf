@@ -33,7 +33,7 @@ function renderDialog(
     onAnotherGame: vi.fn(),
     onClose: vi.fn(),
   };
-  render(
+  const view = render(
     <MoveClipsDialog
       count={count}
       books={books}
@@ -41,13 +41,13 @@ function renderDialog(
       {...handlers}
     />,
   );
-  return handlers;
+  return { ...view, ...handlers };
 }
 
 describe("MoveClipsDialog", () => {
-  it("lists the books the clips can go to and moves them to the one chosen", () => {
+  it("lists destination books, moves on click, and disables choices with status while pending", () => {
     const doom = book("doom", "Doom", 1);
-    const { onMove } = renderDialog([book("apex", "Apex Legends", 12), doom]);
+    const view = renderDialog([book("apex", "Apex Legends", 12), doom]);
 
     expect(
       screen.getByRole("dialog", {
@@ -55,22 +55,10 @@ describe("MoveClipsDialog", () => {
       }),
     ).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Doom, 1 clip" }));
-    expect(onMove).toHaveBeenCalledWith(doom);
-  });
+    expect(view.onMove).toHaveBeenCalledWith(doom);
+    view.unmount();
 
-  it("offers another game, even with no other book on the shelf", () => {
-    const { onAnotherGame } = renderDialog([], "all");
-
-    expect(
-      screen.getByText("There are no other books on your shelf yet."),
-    ).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Another game…" }));
-    expect(onAnotherGame).toHaveBeenCalled();
-  });
-
-  it("holds every choice while a move is under way", () => {
-    renderDialog([book("doom", "Doom", 1)], 1, true);
-
+    renderDialog([doom], 1, true);
     expect(
       (
         screen.getByRole("button", {
@@ -79,5 +67,15 @@ describe("MoveClipsDialog", () => {
       ).disabled,
     ).toBe(true);
     expect(screen.getByRole("status").textContent).toBe("Moving…");
+  });
+
+  it("offers another game even when no other book is on the shelf", () => {
+    const { onAnotherGame } = renderDialog([], "all");
+
+    expect(
+      screen.getByText("There are no other books on your shelf yet."),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Another game…" }));
+    expect(onAnotherGame).toHaveBeenCalled();
   });
 });

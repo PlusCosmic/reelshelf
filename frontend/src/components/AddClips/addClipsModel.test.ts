@@ -40,33 +40,15 @@ function upload(overrides: Partial<UploadItem>): UploadItem {
   };
 }
 
-describe("sortTwitchClips", () => {
-  it("puts clips in the book their game already has", () => {
-    const { byCategory, ghosts } = sortTwitchClips([
-      twitchClip("a", { suggestedCategoryId: "apex" }),
-      twitchClip("b", { suggestedCategoryId: "apex" }),
-    ]);
-    expect(byCategory.get("apex")?.map((clip) => clip.id)).toEqual(["a", "b"]);
-    expect(ghosts).toEqual([]);
-  });
-
-  it("offers games without a book as ghosts, most clips first", () => {
-    const { ghosts } = sortTwitchClips([
-      twitchClip("a", { igdbId: 1, gameName: "Valorant" }),
-      twitchClip("b", { igdbId: 2, gameName: "Marvel Rivals" }),
-      twitchClip("c", { igdbId: 2, gameName: "Marvel Rivals" }),
-    ]);
-    expect(ghosts.map((ghost) => [ghost.gameName, ghost.clips.length])).toEqual(
-      [
-        ["Marvel Rivals", 2],
-        ["Valorant", 1],
-      ],
-    );
-  });
-
-  it("leaves out imported clips, games with no IGDB entry and dismissed games", () => {
+describe("addClipsModel", () => {
+  it("sorts Twitch clips into existing books or count-ordered ghosts, excluding imported/non-IGDB/dismissed clips", () => {
     const { byCategory, ghosts } = sortTwitchClips(
       [
+        twitchClip("a", { suggestedCategoryId: "apex" }),
+        twitchClip("b", { suggestedCategoryId: "apex" }),
+        twitchClip("val", { igdbId: 1, gameName: "Valorant" }),
+        twitchClip("mr1", { igdbId: 2, gameName: "Marvel Rivals" }),
+        twitchClip("mr2", { igdbId: 2, gameName: "Marvel Rivals" }),
         twitchClip("imported", {
           suggestedCategoryId: "apex",
           alreadyImported: true,
@@ -76,13 +58,17 @@ describe("sortTwitchClips", () => {
       ],
       new Set([7]),
     );
-    expect(byCategory.size).toBe(0);
-    expect(ghosts).toEqual([]);
-  });
-});
 
-describe("clipStage", () => {
-  it("shows an upload still running in this tab over the clip's status", () => {
+    expect(byCategory.get("apex")?.map((clip) => clip.id)).toEqual(["a", "b"]);
+    expect(ghosts.map((ghost) => [ghost.gameName, ghost.clips.length])).toEqual(
+      [
+        ["Marvel Rivals", 2],
+        ["Valorant", 1],
+      ],
+    );
+  });
+
+  it("shows an active tab upload over clip status, then follows ClipVideoStatus once uploaded", () => {
     expect(
       clipStage(ClipVideoStatus.AwaitingUpload, 0, upload({ progress: 40 })),
     ).toEqual({
@@ -90,9 +76,7 @@ describe("clipStage", () => {
       progress: 40,
       paused: false,
     });
-  });
 
-  it("follows the clip's status once the upload is done", () => {
     const done = upload({ status: "uploaded", progress: 100 });
     expect(clipStage(ClipVideoStatus.Processing, 35, done)).toEqual({
       kind: "processing",

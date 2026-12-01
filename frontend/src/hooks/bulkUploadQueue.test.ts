@@ -78,7 +78,7 @@ describe("bulk upload queue foundations", () => {
     ]);
   });
 
-  it("uses best available source path metadata", () => {
+  it("resolves source path precedence and assigns games from source path before fallback context", () => {
     const file = makeFile("clip.mp4", { type: "video/mp4" });
     Object.defineProperty(file, "webkitRelativePath", {
       value: "Apex Legends/session/clip.mp4",
@@ -88,9 +88,7 @@ describe("bulk upload queue foundations", () => {
     expect(sourcePathForFile(file, "dragged/Valorant/clip.mp4")).toBe(
       "dragged/Valorant/clip.mp4",
     );
-  });
 
-  it("uses source path game assignment before game-page fallback context", () => {
     expect(
       assignGame("captures/Apex Legends/clip.mp4", categories, {
         fallbackCategoryId: "valorant-id",
@@ -104,7 +102,7 @@ describe("bulk upload queue foundations", () => {
     ).toEqual({ categoryId: "valorant-id", source: "fallback_context" });
   });
 
-  it("derives timestamps from metadata first and filename fallback second", () => {
+  it("derives timestamps from metadata before filename fallback and groups rows into 5am gaming sessions", () => {
     const metadataFile = makeFile("20260510_214700.mp4", {
       type: "video/mp4",
       lastModified: new Date(2026, 4, 11, 6, 0).getTime(),
@@ -115,14 +113,10 @@ describe("bulk upload queue foundations", () => {
     });
 
     expect(deriveCreatedAt(metadataFile).getHours()).toBe(6);
-    expect(deriveCreatedAt(fallbackFile).getFullYear()).toBe(2026);
-    expect(deriveCreatedAt(fallbackFile).getMonth()).toBe(4);
-    expect(deriveCreatedAt(fallbackFile).getDate()).toBe(10);
-    expect(deriveCreatedAt(fallbackFile).getHours()).toBe(21);
-    expect(deriveCreatedAt(fallbackFile).getMinutes()).toBe(47);
-  });
+    expect(deriveCreatedAt(fallbackFile)).toEqual(
+      new Date(2026, 4, 10, 21, 47, 0),
+    );
 
-  it("groups rows by game assignment and 5am-to-5am browser-local session date", () => {
     const beforeMidnight = makeFile("apex-1.mp4", {
       type: "video/mp4",
       lastModified: new Date(2026, 4, 10, 23, 30).getTime(),

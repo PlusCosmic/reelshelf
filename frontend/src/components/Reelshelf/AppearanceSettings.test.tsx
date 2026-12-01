@@ -34,7 +34,7 @@ function renderSettings() {
 }
 
 describe("AppearanceSettings", () => {
-  it("offers every colour scheme, each previewing its own", () => {
+  it("lists every colour scheme with its preview and saves a picked scheme to the account", () => {
     renderSettings();
     const options = screen.getAllByRole("radio");
     expect(options.map((option) => (option as HTMLInputElement).value)).toEqual(
@@ -47,15 +47,12 @@ describe("AppearanceSettings", () => {
     expect(
       document.querySelector('.rs-scheme-preview[data-color-scheme="ink"]'),
     ).not.toBeNull();
-  });
 
-  it("saves a scheme to the account when one is picked", () => {
-    renderSettings();
     fireEvent.click(screen.getByRole("radio", { name: /Walnut/ }));
     expect(mocks.save).toHaveBeenCalledWith("walnut", expect.anything());
   });
 
-  it("keeps light or dark on this browser", () => {
+  it("keeps light or dark preference on this browser", () => {
     renderSettings();
     fireEvent.click(screen.getByRole("button", { name: "Dark" }));
     expect(document.documentElement.dataset.theme).toBe("dark");

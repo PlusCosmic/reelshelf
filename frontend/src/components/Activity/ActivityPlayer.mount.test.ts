@@ -6,22 +6,39 @@ import { ActivityPlayer, ActivityPlayerProps } from "./ActivityPlayer";
 import type { RoomPlayback } from "./domain";
 import { ActivityBackend } from "./services";
 
-const PlayerHarness = Html.component({
-  name: "PlayerHarness",
-  props: ActivityPlayerProps,
-  model: Schema.Null,
-  message: Schema.Never,
-}).make({
-  init: () => null,
-  update: ($) => $.model,
-  view: (h) =>
-    h.div.children(
-      ActivityPlayer(h, {
-        props: h.props,
-        slots: { overlay: [] },
-      }),
-    ),
-});
+function makeHarness(onPause?: (positionSeconds: number) => void) {
+  return Html.component({
+    name: "PlayerHarness",
+    props: ActivityPlayerProps,
+    model: Schema.Null,
+    message: Schema.Struct({
+      _tag: Schema.Literal("Paused"),
+      positionSeconds: Schema.Number,
+    }),
+  }).make({
+    init: () => null,
+    update: ($, message) => {
+      onPause?.(message.positionSeconds);
+      return $.model;
+    },
+    view: (h) =>
+      h.div.children(
+        ActivityPlayer(h, {
+          props: h.props,
+          slots: { overlay: [] },
+          onEmit: (event) =>
+            event._tag === "RequestedPause"
+              ? {
+                  _tag: "Paused" as const,
+                  positionSeconds: event.positionSeconds,
+                }
+              : undefined,
+        }),
+      ),
+  });
+}
+
+const PlayerHarness = makeHarness();
 
 const volumeStorageKey = "reelshelf.activity.volume";
 
@@ -124,8 +141,6 @@ describe("ActivityPlayer DOM mount", () => {
     const video = container.querySelector("video")!;
     expect(video).toBeTruthy();
 
-    // Emit volumechange synchronously when startPlaying forces muted = true,
-    // exercising the race before MutedForAutoplay reaches the Model.
     let mutedValue = video.muted;
     Object.defineProperty(video, "muted", {
       configurable: true,
@@ -137,7 +152,6 @@ describe("ActivityPlayer DOM mount", () => {
       },
     });
 
-    // Step 1: host joins without clicking; play() with sound fails -> forced muted autoplay.
     video.dispatchEvent(new Event("loadedmetadata"));
     await flush();
 
@@ -146,7 +160,6 @@ describe("ActivityPlayer DOM mount", () => {
     expect(window.localStorage.getItem(volumeStorageKey)).toBeNull();
     expect(container.querySelector(".rs-activity-unmute")).toBeTruthy();
 
-    // Step 2: host unmutes with the video's own control and sets volume.
     video.volume = 0.7;
     video.muted = false;
     await flush();
@@ -157,7 +170,6 @@ describe("ActivityPlayer DOM mount", () => {
       muted: false,
     });
 
-    // Step 3: host pauses/seeks -> room echoes updated playback -> volume/mute must stay untouched.
     rootHandle!.setProps({
       playback: makePlayback({ playing: false, positionSeconds: 12 }),
       isHost: true,
@@ -198,7 +210,6 @@ describe("ActivityPlayer DOM mount", () => {
     video.dispatchEvent(new Event("loadedmetadata"));
     await flush();
 
-    // Simulate follower drift correction having nudged playbackRate.
     video.playbackRate = 1.1;
 
     rootHandle!.setProps({
@@ -210,5 +221,126 @@ describe("ActivityPlayer DOM mount", () => {
     expect(video.playbackRate).toBe(1);
 
     await Effect.runPromise(Fiber.interrupt(fiber));
+  });
+
+  it("reports host pause when muted autoplay is also refused, and syncs follower drift seek and pause", async () => {
+    // Part 1: host play() rejects even when muted -> emits ReportedPause -> RequestedPause.
+    const pausedAt: Array<number> = [];
+    vi.spyOn(HTMLMediaElement.prototype, "play").mockRejectedValue(
+      new DOMException("NotAllowedError"),
+    );
+
+    const hostHarness = makeHarness((pos) => pausedAt.push(pos));
+    const hostFiber = Effect.runFork(
+      Effect.scoped(
+        Effect.gen(function* () {
+          yield* BrowserHost.mountEffect(
+            hostHarness,
+            {
+              playback: makePlayback({
+                positionSeconds: 7,
+                updatedAt: new Date(Date.now() + 60_000).toISOString(),
+              }),
+              isHost: true,
+            },
+            container,
+          );
+          yield* Effect.never;
+        }).pipe(Effect.provide(dummyBackendLayer)),
+      ),
+    );
+    await flush();
+
+    const hostVideo = container.querySelector("video")!;
+    hostVideo.dispatchEvent(new Event("loadedmetadata"));
+    await flush();
+
+    expect(pausedAt).toEqual([7]);
+    await Effect.runPromise(Fiber.interrupt(hostFiber));
+
+    // Part 2: follower seeks on large drift (> 1s) and pauses + snaps when room pauses.
+    container.innerHTML = "";
+    let isPaused = true;
+    vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(() => {
+      isPaused = false;
+      return Promise.resolve();
+    });
+    const pauseSpy = vi
+      .spyOn(HTMLMediaElement.prototype, "pause")
+      .mockImplementation(() => {
+        isPaused = true;
+      });
+
+    let rootHandle: {
+      setProps: (props: {
+        readonly playback: RoomPlayback;
+        readonly isHost: boolean;
+      }) => void;
+    } | null = null;
+
+    const futureIso = new Date(Date.now() + 60_000).toISOString();
+    const followerFiber = Effect.runFork(
+      Effect.scoped(
+        Effect.gen(function* () {
+          rootHandle = yield* BrowserHost.mountEffect(
+            PlayerHarness,
+            {
+              playback: makePlayback({
+                playing: true,
+                positionSeconds: 5,
+                updatedAt: futureIso,
+              }),
+              isHost: false,
+            },
+            container,
+          );
+          yield* Effect.never;
+        }).pipe(Effect.provide(dummyBackendLayer)),
+      ),
+    );
+    await flush();
+
+    const followerVideo = container.querySelector("video")!;
+    Object.defineProperty(followerVideo, "paused", {
+      configurable: true,
+      get: () => isPaused,
+    });
+    followerVideo.dispatchEvent(new Event("loadedmetadata"));
+    await flush();
+
+    expect(isPaused).toBe(false);
+    expect(followerVideo.currentTime).toBe(5);
+
+    // Room jumps to 20s while follower is still at 5s -> seeks directly and resets playbackRate.
+    followerVideo.playbackRate = 1.1;
+    rootHandle!.setProps({
+      playback: makePlayback({
+        playing: true,
+        positionSeconds: 20,
+        updatedAt: futureIso,
+      }),
+      isHost: false,
+    });
+    await flush();
+
+    expect(followerVideo.currentTime).toBe(20);
+    expect(followerVideo.playbackRate).toBe(1);
+
+    // Room pauses at 12s -> follower pauses and snaps to 12s.
+    rootHandle!.setProps({
+      playback: makePlayback({
+        playing: false,
+        positionSeconds: 12,
+        updatedAt: futureIso,
+      }),
+      isHost: false,
+    });
+    await flush();
+
+    expect(pauseSpy).toHaveBeenCalled();
+    expect(followerVideo.currentTime).toBe(12);
+    expect(followerVideo.playbackRate).toBe(1);
+
+    await Effect.runPromise(Fiber.interrupt(followerFiber));
   });
 });

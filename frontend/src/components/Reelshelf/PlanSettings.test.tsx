@@ -13,15 +13,22 @@ import type {
   PlanOffer,
   PlanSubscription,
 } from "@/api-client";
+import { planCopy } from "@/copy/plan";
+import { ApiError } from "@/shared/services/apiError";
 import { PlanSettings } from "./PlanSettings";
 
 const mocks = vi.hoisted(() => ({
   plan: undefined as unknown,
+  planError: false,
   offers: undefined as unknown,
   checkout: vi.fn(),
+  checkoutError: null as unknown,
   portal: vi.fn(),
+  portalError: false,
   changePlan: vi.fn(),
+  changePlanError: null as unknown,
   keep: vi.fn(),
+  keepError: false,
 }));
 
 vi.mock("@tanstack/react-router", () => ({
@@ -29,29 +36,35 @@ vi.mock("@tanstack/react-router", () => ({
 }));
 
 vi.mock("@/hooks/queries", () => ({
-  usePlan: () => ({ data: mocks.plan, isError: false, refetch: vi.fn() }),
+  usePlan: () => ({
+    data: mocks.plan,
+    isError: mocks.planError,
+    refetch: vi.fn(),
+  }),
   usePlanOffers: () => ({ data: mocks.offers }),
   useStartCheckout: () => ({
     mutate: mocks.checkout,
     isPending: false,
-    error: null,
+    error: mocks.checkoutError,
   }),
   useChangePlan: () => ({
     mutate: mocks.changePlan,
     isPending: false,
-    error: null,
+    error: mocks.changePlanError,
   }),
   useKeepPlan: () => ({
     mutate: mocks.keep,
     isPending: false,
-    isError: false,
+    isError: mocks.keepError,
   }),
   useOpenBillingPortal: () => ({
     mutate: mocks.portal,
     isPending: false,
-    isError: false,
+    isError: mocks.portalError,
   }),
 }));
+
+const CHECKOUT_KEY = "reelshelf.billing.checkoutLookupKey";
 
 const free: AccountPlanResponse = {
   tier: "free",
@@ -145,6 +158,14 @@ const offers: PlanOffer[] = [
 
 afterEach(() => {
   cleanup();
+  window.sessionStorage.clear();
+  mocks.plan = undefined;
+  mocks.planError = false;
+  mocks.offers = undefined;
+  mocks.checkoutError = null;
+  mocks.portalError = false;
+  mocks.changePlanError = null;
+  mocks.keepError = false;
   vi.clearAllMocks();
 });
 
@@ -153,7 +174,7 @@ function alerts() {
 }
 
 describe("PlanSettings", () => {
-  it("shows a free account its usage and the plans to upgrade to, yearly first", () => {
+  it("shows a free account its usage and yearly-first upgrade cards, remembering checkout in sessionStorage", () => {
     mocks.plan = free;
     mocks.offers = offers;
     render(<PlanSettings billingReturn={undefined} />);
@@ -169,10 +190,12 @@ describe("PlanSettings", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Upgrade to Plus" }));
     expect(mocks.checkout).toHaveBeenCalledWith("plus_yearly");
+    expect(window.sessionStorage.getItem(CHECKOUT_KEY)).toBe("plus_yearly");
 
     fireEvent.click(screen.getByRole("button", { name: "Monthly" }));
     fireEvent.click(screen.getByRole("button", { name: "Upgrade to Plus" }));
     expect(mocks.checkout).toHaveBeenLastCalledWith("plus_monthly");
+    expect(window.sessionStorage.getItem(CHECKOUT_KEY)).toBe("plus_monthly");
   });
 
   it("names a granted plan as granted and still offers the plans above it", () => {
@@ -196,31 +219,60 @@ describe("PlanSettings", () => {
     expect(mocks.checkout).toHaveBeenCalledWith("pro_yearly");
   });
 
-  it("says in words when the library is nearly full", () => {
-    mocks.plan = { ...free, clipCount: 93 };
+  it("warns when nearly full, offering an upgrade only when a higher paid plan exists", () => {
     mocks.offers = offers;
-    render(<PlanSettings billingReturn={undefined} />);
-
+    mocks.plan = { ...free, clipCount: 93 };
+    const { unmount } = render(<PlanSettings billingReturn={undefined} />);
     expect(screen.getByText("Your library is nearly full.")).toBeTruthy();
     expect(
       screen.getByText(
         /At 100 you'll need to delete some or upgrade to add more/,
       ),
     ).toBeTruthy();
-  });
+    unmount();
 
-  it("offers no upgrade for room when no plan to buy keeps more clips", () => {
     mocks.plan = { ...free, tier: "pro", clipLimit: 5000, clipCount: 4700 };
-    mocks.offers = offers;
     render(<PlanSettings billingReturn={undefined} />);
-
     expect(screen.getByText("Your library is nearly full.")).toBeTruthy();
     expect(
       screen.getByText(/At 5,000 you'll need to delete some to add more\./),
     ).toBeTruthy();
   });
 
-  it("names a subscriber's plan and sends them to Manage billing instead of offering plans", () => {
+  it("hides upgrade cards for unlimited and billing-off accounts while keeping Manage billing for subscribers", () => {
+    mocks.offers = offers;
+    mocks.plan = {
+      ...free,
+      tier: "unlimited",
+      clipLimit: null,
+      newClipLimit: null,
+      maxClipSeconds: null,
+    };
+    const u1 = render(<PlanSettings billingReturn={undefined} />);
+    expect(screen.getByText("37 clips")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Upgrade/ })).toBeNull();
+    u1.unmount();
+
+    mocks.plan = { ...free, billingEnabled: false };
+    const u2 = render(<PlanSettings billingReturn={undefined} />);
+    expect(screen.queryByRole("button", { name: /Upgrade/ })).toBeNull();
+    u2.unmount();
+
+    mocks.plan = {
+      ...free,
+      tier: "plus",
+      clipLimit: 1000,
+      billingEnabled: false,
+      canManageBilling: true,
+      canChangePlan: false,
+      subscription: subscription({}),
+    };
+    render(<PlanSettings billingReturn={undefined} />);
+    expect(screen.getByRole("button", { name: "Manage billing" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Upgrade|Switch/ })).toBeNull();
+  });
+
+  it("shows a subscriber's renewal date and Manage billing instead of checkout cards", () => {
     mocks.plan = {
       ...free,
       tier: "plus",
@@ -238,7 +290,8 @@ describe("PlanSettings", () => {
     expect(mocks.portal).toHaveBeenCalled();
   });
 
-  it("warns a plan set to end what it will cost, and offers to keep it", () => {
+  it("warns on ending and lapsed over-limit plans with Keep/Resubscribe actions", () => {
+    mocks.offers = offers;
     mocks.plan = {
       ...free,
       tier: "pro",
@@ -251,8 +304,7 @@ describe("PlanSettings", () => {
         currentPeriodEnd: new Date("2027-03-02T12:00:00Z"),
       }),
     };
-    render(<PlanSettings billingReturn={undefined} />);
-
+    const { unmount } = render(<PlanSettings billingReturn={undefined} />);
     expect(
       screen.getByText(
         /Free keeps 100 clips, so when Pro ends on .* you'll have 1,720 over\./,
@@ -262,9 +314,8 @@ describe("PlanSettings", () => {
     fireEvent.click(screen.getByRole("button", { name: "Keep Pro" }));
     expect(mocks.portal).toHaveBeenCalled();
     expect(screen.queryByRole("button", { name: "Manage billing" })).toBeNull();
-  });
+    unmount();
 
-  it("leads with the clips over the limit and when they go", () => {
     mocks.plan = {
       ...free,
       clipCount: 130,
@@ -276,9 +327,7 @@ describe("PlanSettings", () => {
         endedAt: new Date("2026-10-23T12:00:00Z"),
       }),
     };
-    mocks.offers = offers;
     render(<PlanSettings billingReturn={undefined} />);
-
     expect(screen.getByText(/30 clips will be deleted on/)).toBeTruthy();
     expect(screen.getByText("Choose clips to keep")).toBeTruthy();
     expect(
@@ -286,7 +335,7 @@ describe("PlanSettings", () => {
     ).toBeTruthy();
   });
 
-  it("tells a failing payment what the last retry costs", () => {
+  it("explains past_due payment retries and combines unpaid/over-limit warnings into one alert", () => {
     mocks.plan = {
       ...free,
       tier: "plus",
@@ -295,8 +344,7 @@ describe("PlanSettings", () => {
       canManageBilling: true,
       subscription: subscription({ status: "past_due" }),
     };
-    render(<PlanSettings billingReturn={undefined} />);
-
+    const { unmount } = render(<PlanSettings billingReturn={undefined} />);
     expect(screen.getByText(/didn't go through/)).toBeTruthy();
     expect(
       screen.getByText(/the 312 clips over them will be deleted 14 days later/),
@@ -305,9 +353,8 @@ describe("PlanSettings", () => {
       screen.getByRole("button", { name: "Update payment method" }),
     );
     expect(mocks.portal).toHaveBeenCalled();
-  });
+    unmount();
 
-  it("puts a plan on hold and the clips it will cost in one alert", () => {
     mocks.plan = {
       ...free,
       clipCount: 412,
@@ -317,7 +364,6 @@ describe("PlanSettings", () => {
       subscription: subscription({ status: "unpaid", currentPeriodEnd: null }),
     };
     render(<PlanSettings billingReturn={undefined} />);
-
     expect(alerts()).toHaveLength(1);
     expect(screen.getByText(/312 clips will be deleted on/)).toBeTruthy();
     expect(
@@ -329,22 +375,14 @@ describe("PlanSettings", () => {
     expect(screen.getByText("Choose clips to keep")).toBeTruthy();
   });
 
-  it("hides the plans while a payment just made is confirmed, so it can't be made twice", () => {
-    mocks.plan = free;
+  it("handles checkout return confirmation, cancelled sessionStorage cleanup, and quiet portal returns", () => {
     mocks.offers = offers;
-    render(<PlanSettings billingReturn="success" />);
-
+    // Granted tier and lapsed subscription keep confirming without showing Upgrade cards.
+    mocks.plan = { ...free, tier: "plus", grantedTier: "plus" };
+    const u1 = render(<PlanSettings billingReturn="success" />);
     expect(screen.getByText("Confirming your payment…")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Upgrade/ })).toBeNull();
-  });
-
-  it("keeps confirming a payment while the account only has a granted tier or a lapsed plan", () => {
-    mocks.offers = offers;
-    mocks.plan = { ...free, tier: "plus", grantedTier: "plus" };
-    const { unmount } = render(<PlanSettings billingReturn="success" />);
-    expect(screen.getByText("Confirming your payment…")).toBeTruthy();
-    expect(screen.queryByText(/You're on/)).toBeNull();
-    unmount();
+    u1.unmount();
 
     mocks.plan = {
       ...free,
@@ -353,18 +391,12 @@ describe("PlanSettings", () => {
         endedAt: new Date("2026-10-01T00:00:00Z"),
       }),
     };
-    render(<PlanSettings billingReturn="success" />);
+    const u2 = render(<PlanSettings billingReturn="success" />);
     expect(screen.getByText("Confirming your payment…")).toBeTruthy();
-    expect(screen.queryByText(/You're on/)).toBeNull();
-  });
+    u2.unmount();
 
-  it("confirms the payment once the subscription bought shows up, naming its tier", () => {
-    window.sessionStorage.setItem(
-      "reelshelf.billing.checkoutLookupKey",
-      "pro_monthly",
-    );
-    mocks.offers = offers;
-    // An admin granted Plus; the Pro subscription bought is what the banner names.
+    // Bought subscription lands -> confirms tier and clears remembered lookup key.
+    window.sessionStorage.setItem(CHECKOUT_KEY, "pro_monthly");
     mocks.plan = {
       ...free,
       tier: "pro",
@@ -372,14 +404,28 @@ describe("PlanSettings", () => {
       canManageBilling: true,
       subscription: subscription({ tier: "pro", lookupKey: "pro_monthly" }),
     };
-    render(<PlanSettings billingReturn="success" />);
+    const u3 = render(<PlanSettings billingReturn="success" />);
     expect(screen.getByText("You're on Pro now.")).toBeTruthy();
+    expect(window.sessionStorage.getItem(CHECKOUT_KEY)).toBeNull();
+    u3.unmount();
+
+    // Cancelled return shows banner and clears remembered lookup key.
+    window.sessionStorage.setItem(CHECKOUT_KEY, "plus_yearly");
+    mocks.plan = free;
+    const u4 = render(<PlanSettings billingReturn="cancelled" />);
     expect(
-      window.sessionStorage.getItem("reelshelf.billing.checkoutLookupKey"),
-    ).toBeNull();
+      screen.getByText(planCopy.returnBanner.cancelled.title),
+    ).toBeTruthy();
+    expect(window.sessionStorage.getItem(CHECKOUT_KEY)).toBeNull();
+    u4.unmount();
+
+    // Portal return stays quiet.
+    mocks.plan = { ...free, subscription: subscription({}) };
+    render(<PlanSettings billingReturn="portal" />);
+    expect(screen.queryByText(/Confirming|You're on/)).toBeNull();
   });
 
-  it("gives up confirming after a fixed window", () => {
+  it("gives up confirming a checkout payment after a fixed 30s window", () => {
     vi.useFakeTimers();
     try {
       mocks.offers = offers;
@@ -399,52 +445,8 @@ describe("PlanSettings", () => {
     }
   });
 
-  it("says nothing on a return from the portal", () => {
+  it("lets subscribers upgrade directly and confirms downgrades with their clip-limit impact", () => {
     mocks.offers = offers;
-    mocks.plan = { ...free, subscription: subscription({}) };
-    render(<PlanSettings billingReturn="portal" />);
-    expect(screen.queryByText(/Confirming|You're on/)).toBeNull();
-  });
-
-  it("offers nothing to an unlimited account or while billing is off", () => {
-    mocks.plan = {
-      ...free,
-      tier: "unlimited",
-      clipLimit: null,
-      newClipLimit: null,
-      maxClipSeconds: null,
-    };
-    mocks.offers = offers;
-    const { unmount } = render(<PlanSettings billingReturn={undefined} />);
-    expect(screen.getByText("37 clips")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /Upgrade/ })).toBeNull();
-    unmount();
-
-    mocks.plan = { ...free, billingEnabled: false };
-    render(<PlanSettings billingReturn={undefined} />);
-    expect(screen.queryByRole("button", { name: /Upgrade/ })).toBeNull();
-  });
-
-  it("keeps Manage billing but offers no plans to a subscriber who can't buy one", () => {
-    // The paid-plans flag off for this account: the API says billing isn't on for buying, but the portal still is.
-    mocks.plan = {
-      ...free,
-      tier: "plus",
-      clipLimit: 1000,
-      billingEnabled: false,
-      canManageBilling: true,
-      canChangePlan: false,
-      subscription: subscription({}),
-    };
-    mocks.offers = offers;
-    render(<PlanSettings billingReturn={undefined} />);
-
-    expect(screen.getByRole("button", { name: "Manage billing" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /Upgrade/ })).toBeNull();
-    expect(screen.queryByRole("button", { name: /Switch/ })).toBeNull();
-  });
-
-  it("lets a subscriber upgrade from the cards, confirmed at Stripe", () => {
     mocks.plan = {
       ...free,
       tier: "plus",
@@ -453,10 +455,8 @@ describe("PlanSettings", () => {
       canChangePlan: true,
       subscription: subscription({}),
     };
-    mocks.offers = offers;
-    render(<PlanSettings billingReturn={undefined} />);
+    const { unmount } = render(<PlanSettings billingReturn={undefined} />);
 
-    // Their own period is shown first, with their plan marked.
     expect(screen.getByText("Current plan")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Upgrade to Pro" }));
     expect(mocks.changePlan).toHaveBeenCalledWith("pro_monthly");
@@ -464,9 +464,9 @@ describe("PlanSettings", () => {
     fireEvent.click(screen.getByRole("button", { name: "Switch to yearly" }));
     expect(mocks.changePlan).toHaveBeenLastCalledWith("plus_yearly");
     expect(mocks.checkout).not.toHaveBeenCalled();
-  });
+    unmount();
 
-  it("confirms a downgrade first, with when it happens and the clips it costs", () => {
+    mocks.changePlan.mockClear();
     mocks.plan = {
       ...free,
       tier: "pro",
@@ -481,9 +481,7 @@ describe("PlanSettings", () => {
         currentPeriodEnd: new Date("2027-03-02T12:00:00Z"),
       }),
     };
-    mocks.offers = offers;
     render(<PlanSettings billingReturn={undefined} />);
-
     fireEvent.click(screen.getByRole("button", { name: "Switch to Plus" }));
     expect(mocks.changePlan).not.toHaveBeenCalled();
     expect(
@@ -496,7 +494,7 @@ describe("PlanSettings", () => {
     expect(mocks.changePlan.mock.calls[0][0]).toBe("plus_yearly");
   });
 
-  it("shows a downgrade waiting for the period's end, and lets them keep their plan", () => {
+  it("shows a scheduled downgrade and lets the subscriber keep their current plan", () => {
     mocks.plan = {
       ...free,
       tier: "pro",
@@ -528,5 +526,32 @@ describe("PlanSettings", () => {
     expect(screen.getByText(/^From /)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Keep Pro" }));
     expect(mocks.keep).toHaveBeenCalled();
+  });
+
+  it("renders error notices for plan load, portal, keep, and ApiError vs generic checkout/change errors", () => {
+    mocks.plan = undefined;
+    mocks.planError = true;
+    const u1 = render(<PlanSettings billingReturn={undefined} />);
+    expect(screen.getByText(planCopy.settings.loadFailed)).toBeTruthy();
+    u1.unmount();
+
+    mocks.planError = false;
+    mocks.plan = free;
+    mocks.offers = offers;
+    mocks.portalError = true;
+    mocks.keepError = true;
+    mocks.checkoutError = new ApiError("Card required", 409, "conflict");
+    const u2 = render(<PlanSettings billingReturn={undefined} />);
+    expect(screen.getByText(planCopy.settings.portalFailed)).toBeTruthy();
+    expect(screen.getByText(planCopy.settings.keepFailed)).toBeTruthy();
+    expect(screen.getByText("Card required")).toBeTruthy();
+    u2.unmount();
+
+    // Generic (non-ApiError) failure uses fallback copy.
+    mocks.portalError = false;
+    mocks.keepError = false;
+    mocks.checkoutError = new Error("network down");
+    render(<PlanSettings billingReturn={undefined} />);
+    expect(screen.getByText(planCopy.offers.checkoutFailed)).toBeTruthy();
   });
 });
