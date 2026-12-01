@@ -125,9 +125,9 @@ mod tests {
     }
 
     #[test]
-    fn prod_deploys_the_app_migrations_and_the_pools_worker() {
-        let images = images("services/clips.yml", CLIPS);
-        let summary: Vec<(&str, &str, Vec<&str>)> = images
+    fn compose_fixtures_extract_prod_dev_and_worker_images() {
+        let prod = images("services/clips.yml", CLIPS);
+        let summary: Vec<(&str, &str, Vec<&str>)> = prod
             .iter()
             .map(|i| {
                 (
@@ -145,24 +145,18 @@ mod tests {
                 ("reelshelf-worker", "sha-118e6fc", vec!["batch", "ecs", "ec2"]),
             ]
         );
-        assert_eq!(images[1].sha(), Some("3f8936c3213939ff0ecf85f0d8856fb0628b51c6"));
-    }
+        assert_eq!(prod[1].sha(), Some("3f8936c3213939ff0ecf85f0d8856fb0628b51c6"));
 
-    #[test]
-    fn dev_runs_its_base_image_once_with_no_commit() {
-        let images = images("services/clips-dev.yml", CLIPS_DEV);
-        assert_eq!(images.len(), 1);
-        assert_eq!(images[0].image, "reelshelf-dev-base");
-        assert_eq!(images[0].tag, "main");
-        assert_eq!(images[0].sha(), None);
-    }
+        let dev = images("services/clips-dev.yml", CLIPS_DEV);
+        assert_eq!(dev.len(), 1);
+        assert_eq!(dev[0].image, "reelshelf-dev-base");
+        assert_eq!(dev[0].tag, "main");
+        assert_eq!(dev[0].sha(), None);
 
-    #[test]
-    fn a_worker_file_deploys_the_worker() {
-        let images = images("services/reelshelf-worker.yml", WORKER);
-        assert_eq!(images.len(), 1);
-        assert!(images[0].pools.is_empty());
-        assert_eq!(images[0].sha(), Some("118e6fc57a33f9bba08eac689f75c578003da0dc"));
+        let worker = images("services/reelshelf-worker.yml", WORKER);
+        assert_eq!(worker.len(), 1);
+        assert!(worker[0].pools.is_empty());
+        assert_eq!(worker[0].sha(), Some("118e6fc57a33f9bba08eac689f75c578003da0dc"));
     }
 
     #[test]
@@ -184,6 +178,7 @@ mod tests {
             Some(40)
         );
         assert_eq!(sha("sha-0262ee1"), None);
+        assert_eq!(sha("sha-zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"), None);
         assert_eq!(sha("main"), None);
     }
 }

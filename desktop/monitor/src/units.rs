@@ -231,7 +231,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn counts_bytes_money_and_times() {
+    fn units_counts_bytes_money_and_times_format_as_grafana_shows_them() {
         assert_eq!(count(0), "0");
         assert_eq!(count(1234567), "1,234,567");
         assert_eq!(count(-1200), "-1,200");
@@ -244,10 +244,7 @@ mod tests {
         assert_eq!(when(t, now, &tz), "13:00");
         let t = chrono::DateTime::from_timestamp_millis(now - 86_400_000).unwrap();
         assert_eq!(when(t, now, &tz), "Mon 11 Nov, 14:00");
-    }
 
-    #[test]
-    fn units_read_as_grafana_shows_them() {
         assert_eq!(format(12.345, Some("reqps"), None), "12.3 req/s");
         assert_eq!(format(0.0123, Some("percentunit"), None), "1.23%");
         assert_eq!(format(0.25, Some("s"), None), "250 ms");
@@ -261,25 +258,48 @@ mod tests {
     }
 
     #[test]
-    fn nice_ticks_are_round() {
+    fn nice_and_time_ticks_enclose_ranges_stay_strictly_monotonic_and_align_locally() {
         let (lo, hi, ticks) = nice_ticks(0.0, 0.93, 4);
         assert_eq!((lo, hi), (0.0, 1.0));
         assert_eq!(ticks, vec![0.0, 0.25, 0.5, 0.75, 1.0]);
-        let (_, _, ticks) = nice_ticks(0.0, 0.0, 4);
-        assert_eq!(ticks.first(), Some(&0.0));
-        assert!(ticks.len() >= 2);
-    }
 
-    #[test]
-    fn time_ticks_land_on_round_local_times() {
+        for (in_lo, in_hi, count) in [
+            (0.0, 0.0, 4),
+            (5.0, 5.0, 3),
+            (-12.3, 47.8, 5),
+            (0.001, 0.009, 4),
+            (100.0, 1234.0, 6),
+        ] {
+            let (out_lo, out_hi, ticks) = nice_ticks(in_lo, in_hi, count);
+            assert!(
+                out_lo <= in_lo && out_hi >= in_hi,
+                "({in_lo}, {in_hi}) -> ({out_lo}, {out_hi})"
+            );
+            assert!(ticks.len() >= 2, "({in_lo}, {in_hi}) -> {ticks:?}");
+            assert_eq!(ticks.first().copied(), Some(out_lo));
+            assert_eq!(ticks.last().copied(), Some(out_hi));
+            assert!(
+                ticks.windows(2).all(|w| w[0] < w[1]),
+                "ticks not strictly monotonic: {ticks:?}"
+            );
+        }
+
         let tz = FixedOffset::east_opt(3600).unwrap();
         // 6 hours from 10:07 local time.
         let from = 1_731_402_420_000 - 3_600_000;
         let to = from + 6 * 3_600_000;
         let ticks = time_ticks(from, to, 6, &tz);
         assert!(ticks.len() >= 5, "{ticks:?}");
-        assert!(ticks.iter().all(|(_, label)| label.ends_with(":00")), "{ticks:?}");
+        assert!(
+            ticks
+                .iter()
+                .all(|(t, label)| *t >= from && *t <= to && label.ends_with(":00")),
+            "{ticks:?}"
+        );
+        assert!(ticks.windows(2).all(|w| w[0].0 < w[1].0), "{ticks:?}");
+
         let week = time_ticks(from, from + 7 * 24 * 3_600_000, 6, &tz);
         assert!(week.iter().all(|(_, label)| !label.contains(':')), "{week:?}");
+        assert!(week.windows(2).all(|w| w[0].0 < w[1].0), "{week:?}");
     }
 }

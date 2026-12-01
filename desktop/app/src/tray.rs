@@ -247,16 +247,6 @@ mod tests {
         assert_eq!(menu().len(), 5);
     }
 
-    #[test]
-    fn without_the_tray_the_flyout_opens_above_the_taskbar_at_the_right() {
-        let placement = Placement::bottom_right((0, 0, 1920, 1080), 1.0);
-        let (x, y) = flyout_position(&placement, placement.pixels((388.0, 400.0)));
-        assert_eq!((x, y), (1920 - 400, 1080 - 460));
-        let placement = Placement::bottom_right((1920, 0, 2560, 1440), 2.0);
-        let (x, _) = flyout_position(&placement, placement.pixels((388.0, 400.0)));
-        assert_eq!(x, 1920 + 2560 - 800);
-    }
-
     fn rect(left: i32, top: i32, right: i32, bottom: i32) -> Rect {
         Rect {
             left,
@@ -267,30 +257,50 @@ mod tests {
     }
 
     #[test]
-    fn the_flyout_opens_beside_the_tray_icon_whichever_edge_the_taskbar_is_on() {
+    fn flyout_positions_beside_any_taskbar_edge_or_fallback_and_stays_in_work_area() {
+        let check = |placement: Placement, size: (u32, u32)| -> (i32, i32) {
+            let (x, y) = flyout_position(&placement, size);
+            let work = placement.work;
+            assert!(
+                x >= work.left && y >= work.top && x + size.0 as i32 <= work.right && y + size.1 as i32 <= work.bottom,
+                "flyout ({x}, {y}, {}x{}) escaped work area {work:?}",
+                size.0,
+                size.1
+            );
+            (x, y)
+        };
+
+        // Fallback without a tray icon (1x and 2x DPI on a secondary display).
+        let p1 = Placement::bottom_right((0, 0, 1920, 1080), 1.0);
+        assert_eq!(check(p1, p1.pixels((388.0, 400.0))), (1920 - 400, 1080 - 460));
+        let p2 = Placement::bottom_right((1920, 0, 2560, 1440), 2.0);
+        assert_eq!(check(p2, p2.pixels((388.0, 400.0))).0, 1920 + 2560 - 800);
+
         let monitor = rect(0, 0, 1920, 1080);
         let at = |anchor, work| {
-            let placement = Placement {
-                anchor,
-                monitor,
-                work,
-                scale: 1.0,
-            };
-            flyout_position(&placement, (388, 400))
+            check(
+                Placement {
+                    anchor,
+                    monitor,
+                    work,
+                    scale: 1.0,
+                },
+                (388, 400),
+            )
         };
         // Bottom: centred over the icon, above the taskbar.
         assert_eq!(
             at(rect(1000, 1040, 1024, 1064), rect(0, 0, 1920, 1032)),
             (1012 - 194, 1032 - 12 - 400)
         );
-        // An icon near the corner keeps the flyout on screen.
+        // Corner icon keeps the flyout inside the work area.
         assert_eq!(
             at(rect(1880, 1040, 1904, 1064), rect(0, 0, 1920, 1032)),
             (1920 - 12 - 388, 620)
         );
         // Top: below the taskbar.
         assert_eq!(at(rect(1800, 10, 1824, 34), rect(0, 48, 1920, 1080)).1, 48 + 12);
-        // Either side: beside it, level with the icon but inside the work area.
+        // Left & right: beside the taskbar, clamped to work area.
         assert_eq!(
             at(rect(10, 1000, 34, 1024), rect(62, 0, 1920, 1080)),
             (62 + 12, 1080 - 12 - 400)
@@ -299,7 +309,7 @@ mod tests {
             at(rect(1890, 500, 1914, 524), rect(0, 0, 1858, 1080)),
             (1858 - 12 - 388, 512 - 200)
         );
-        // An auto-hidden taskbar: the edge nearest the icon.
+        // Auto-hidden taskbar: edge nearest the icon.
         assert_eq!(at(rect(1000, 1060, 1024, 1080), monitor).1, 1080 - 12 - 400);
     }
 }

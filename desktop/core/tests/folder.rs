@@ -106,44 +106,31 @@ fn a_file_a_recorder_still_holds_waits_until_it_opens_for_reading() {
 }
 
 #[test]
-fn a_rescan_finds_a_file_whose_event_was_missed() {
+fn rescan_catches_missed_files_and_skips_unchanged_ledger_entries_until_modified() {
     let test = TestUploader::new();
     let apex = test.add_book("Apex Legends");
     let monitor = monitor(&test);
     monitor.use_folder(&recordings(&test), true);
     let books = [apex];
 
-    // No watcher event arrives for it.
-    test.write_file("Apex Legends/missed.mp4", 10, None);
+    // No watcher event arrives for it; rescan picks it up.
+    let path = test.write_file("Apex Legends/missed.mp4", 10, None);
     assert_eq!(monitor.settling(), 0);
 
     monitor.rescan();
     monitor.settle(&books, &UploaderSettings::default());
     test.clock.advance(Duration::from_secs(6));
-    let added = monitor.settle(&books, &UploaderSettings::default());
-    assert_eq!(added.len(), 1);
-    assert_eq!(added[0].path, "Apex Legends/missed.mp4");
-}
-
-#[test]
-fn a_file_the_ledger_has_is_never_looked_at_again_unless_it_changes() {
-    let test = TestUploader::new();
-    let apex = test.add_book("Apex Legends");
-    let monitor = monitor(&test);
-    monitor.use_folder(&recordings(&test), true);
-    let path = test.write_file("Apex Legends/clip.mp4", 10, None);
-    let books = [apex];
-    monitor.rescan();
-    monitor.settle(&books, &UploaderSettings::default());
-    test.clock.advance(Duration::from_secs(6));
     let mut added = monitor.settle(&books, &UploaderSettings::default());
     assert_eq!(added.len(), 1);
+    assert_eq!(added[0].path, "Apex Legends/missed.mp4");
+
+    // Once shelved in the ledger, rescan and dirty events leave it alone while unchanged.
     let mut entry = added.remove(0);
     entry.state = LedgerState::Shelved;
     test.ledger.save(&entry);
 
     monitor.rescan();
-    monitor.mark_dirty("Apex Legends/clip.mp4");
+    monitor.mark_dirty("Apex Legends/missed.mp4");
     assert_eq!(monitor.settling(), 0);
 
     // Replaced by a different file of the same name: that one is new.
@@ -154,7 +141,7 @@ fn a_file_the_ledger_has_is_never_looked_at_again_unless_it_changes() {
 }
 
 #[test]
-fn only_videos_outside_dot_folders_are_candidates() {
+fn candidate_filter_and_scan_include_only_videos_outside_dot_folders() {
     for (path, candidate) in [
         ("clip.mp4", true),
         ("Apex Legends/clip.MOV", true),
@@ -169,10 +156,7 @@ fn only_videos_outside_dot_folders_are_candidates() {
     ] {
         assert_eq!(files::is_candidate(path), candidate, "{path}");
     }
-}
 
-#[test]
-fn a_scan_skips_hidden_files_and_dot_folders() {
     let test = TestUploader::new();
     test.write_file("Apex Legends/clip.mp4", 10, None);
     test.write_file(".tmp/clip.mp4", 10, None);
@@ -180,7 +164,6 @@ fn a_scan_skips_hidden_files_and_dot_folders() {
     test.write_file("notes.txt", 10, None);
 
     let scanned = files::scan(&test.recordings());
-
     assert_eq!(
         scanned
             .iter()
@@ -192,57 +175,54 @@ fn a_scan_skips_hidden_files_and_dot_folders() {
 }
 
 #[test]
-fn clips_without_a_book_wait_as_needs_book_until_the_folder_gets_one() {
+fn unmatched_clips_wait_as_needs_book_until_rematched_or_assigned() {
     let test = TestUploader::new();
     let apex = test.add_book("Apex Legends");
+    let overwatch = test.add_book("Overwatch 2");
     let monitor = monitor(&test);
     monitor.use_folder(&recordings(&test), true);
     test.write_file("Marvel Rivals/one.mp4", 10, None);
+    test.write_file("Custom Folder/two.mp4", 10, None);
     test.write_file("straight in.mp4", 10, None);
     monitor.rescan();
-    monitor.settle(std::slice::from_ref(&apex), &UploaderSettings::default());
+    let initial_books = [apex.clone(), overwatch.clone()];
+    monitor.settle(&initial_books, &UploaderSettings::default());
     test.clock.advance(Duration::from_secs(6));
 
-    let added = monitor.settle(std::slice::from_ref(&apex), &UploaderSettings::default());
-
-    assert_eq!(added.len(), 2);
+    let added = monitor.settle(&initial_books, &UploaderSettings::default());
+    assert_eq!(added.len(), 3);
     assert!(added.iter().all(|entry| entry.state == LedgerState::NeedsBook));
+
+    // A matching book added to the shelf moves its folder's clips via rematch.
     let rivals = test.add_book("Marvel Rivals");
-    let books = [apex.clone(), rivals];
+    let books = [apex.clone(), overwatch.clone(), rivals];
     assert_eq!(monitor.rematch(&books, &UploaderSettings::default()), 1);
+
+    // Explicitly assigning a folder (case-insensitively) moves its waiting clips onto that book.
+    let root = monitor.root().unwrap();
+    assert_eq!(
+        test.ledger
+            .assign_book(&root, "custom folder", overwatch.id, test.clock.now()),
+        1
+    );
+
+    // Setting a default book catches the clip saved straight in the root.
     let with_default = UploaderSettings {
         default_book_id: Some(apex.id),
         ..UploaderSettings::default()
     };
     assert_eq!(monitor.rematch(&books, &with_default), 1);
-    assert!(
-        test.ledger
-            .in_state(&monitor.root().unwrap(), &[LedgerState::NeedsBook])
-            .is_empty()
-    );
-}
-
-#[test]
-fn a_choice_saved_for_a_folder_puts_its_waiting_clips_on_that_book() {
-    let test = TestUploader::new();
-    let rivals = test.add_book("Overwatch 2");
-    let monitor = monitor(&test);
-    monitor.use_folder(&recordings(&test), true);
-    test.write_file("Marvel Rivals/one.mp4", 10, None);
-    monitor.rescan();
-    monitor.settle(std::slice::from_ref(&rivals), &UploaderSettings::default());
-    test.clock.advance(Duration::from_secs(6));
-    monitor.settle(std::slice::from_ref(&rivals), &UploaderSettings::default());
-
-    let root = monitor.root().unwrap();
-    assert_eq!(
-        test.ledger
-            .assign_book(&root, "marvel rivals", rivals.id, test.clock.now()),
-        1
-    );
+    assert!(test.ledger.in_state(&root, &[LedgerState::NeedsBook]).is_empty());
     let waiting = test.ledger.in_state(&root, &[LedgerState::Waiting]);
-    assert_eq!(waiting.len(), 1);
-    assert_eq!(waiting[0].category_id, Some(rivals.id));
+    assert_eq!(waiting.len(), 3);
+    assert_eq!(
+        waiting
+            .iter()
+            .find(|e| e.path == "Custom Folder/two.mp4")
+            .unwrap()
+            .category_id,
+        Some(overwatch.id)
+    );
 }
 
 /// Waits up to five seconds of real time for the watcher to see something.

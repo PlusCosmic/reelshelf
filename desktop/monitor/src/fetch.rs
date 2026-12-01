@@ -545,3 +545,63 @@ fn error_words(error: &ApiError) -> String {
         other => other.to_string(),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::secrets::MemorySecrets;
+    use reelshelf_api::Problem;
+    use reqwest::StatusCode;
+
+    #[test]
+    fn error_words_and_kept_clients_handle_every_api_error_and_secret_combo() {
+        let problem = |detail: &str| Problem {
+            title: Some("Title".into()),
+            detail: Some(detail.into()),
+        };
+
+        assert_eq!(error_words(&ApiError::Unavailable(problem("busy"))), "busy");
+        assert_eq!(error_words(&ApiError::Unavailable(Problem::default())), "503");
+        assert_eq!(
+            error_words(&ApiError::Conflict(problem("already dealt with"))),
+            "already dealt with"
+        );
+        assert_eq!(error_words(&ApiError::Conflict(Problem::default())), "409");
+        assert_eq!(error_words(&ApiError::Unprocessable(problem("bad input"))), "bad input");
+        assert_eq!(error_words(&ApiError::Unprocessable(Problem::default())), "422");
+        assert_eq!(error_words(&ApiError::NotFound(problem("gone"))), "gone");
+        assert_eq!(error_words(&ApiError::NotFound(Problem::default())), "404");
+        assert_eq!(
+            error_words(&ApiError::Status {
+                status: StatusCode::BAD_GATEWAY,
+                problem: problem("upstream error"),
+            }),
+            "upstream error"
+        );
+        assert!(
+            error_words(&ApiError::Status {
+                status: StatusCode::TOO_MANY_REQUESTS,
+                problem: Problem::default(),
+            })
+            .contains("429")
+        );
+        assert!(!error_words(&ApiError::SignedOut).is_empty());
+
+        // Kept clients require all needed secrets and never leak tokens in Debug.
+        let secrets = MemorySecrets::default();
+        assert!(Fetcher::kept_grafana(&secrets).is_none());
+        assert!(Fetcher::kept_github(&secrets).is_none());
+
+        secrets.write(&Secret::GrafanaUrl, "http://grafana:3020/").unwrap();
+        assert!(Fetcher::kept_grafana(&secrets).is_none(), "URL alone is not enough");
+
+        secrets.write(&Secret::GrafanaToken, "glsa_secret_token").unwrap();
+        let grafana = Fetcher::kept_grafana(&secrets).expect("both URL and token present");
+        assert_eq!(grafana.base(), "http://grafana:3020");
+        assert!(!format!("{grafana:?}").contains("glsa_secret_token"));
+
+        secrets.write(&Secret::GithubToken, "github_pat_secret").unwrap();
+        let gh = Fetcher::kept_github(&secrets).expect("GitHub token present");
+        assert!(!format!("{gh:?}").contains("github_pat_secret"));
+    }
+}

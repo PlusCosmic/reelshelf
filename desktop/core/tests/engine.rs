@@ -36,12 +36,39 @@ async fn settle(test: &TestUploader, engine: &Engine) {
 }
 
 #[tokio::test]
-async fn a_new_clip_settles_and_uploads_onto_its_book() {
+async fn folder_setup_baselines_existing_clips_uploads_new_ones_and_is_spawnable() {
+    fn assert_spawnable<T: std::future::Future + Send + 'static>(_: &T) {}
+
     let test = TestUploader::new();
     let apex = test.add_book("Apex Legends");
-    let engine = start(&test, |_| {}).await;
-    test.write_file("Apex Legends/new.mp4", 2000, None);
+    let valorant = test.add_book("Valorant");
+    test.write_file("Apex Legends/old.mp4", 100, None);
+    test.write_file("VALORANT/old.mp4", 100, None);
+    test.write_file("Marvel Rivals/old.mp4", 100, None);
 
+    let engine = test.engine(|_| {});
+    engine.refresh_books().await;
+    engine.set_recordings_folder(test.recordings().to_str().unwrap());
+    engine.tick().await;
+    settle(&test, &engine).await;
+
+    assert!(test.ledger.recent(RECENT_COUNT).is_empty());
+    let matches: Vec<(String, Option<String>)> = engine
+        .folder_matches(None)
+        .into_iter()
+        .map(|(folder, book)| (folder, book.map(|book| book.name)))
+        .collect();
+    assert_eq!(
+        matches,
+        [
+            ("Apex Legends".to_string(), Some(apex.name.clone())),
+            ("Marvel Rivals".to_string(), None),
+            ("VALORANT".to_string(), Some(valorant.name.clone())),
+        ]
+    );
+
+    // A clip recorded after setup settles and uploads onto its matched book.
+    test.write_file("Apex Legends/new.mp4", 2000, None);
     settle(&test, &engine).await;
     assert_eq!(engine.state().kind, UploaderStateKind::Watching);
     assert_eq!(engine.upload_next().await, Some(UploadOutcome::Shelved));
@@ -52,6 +79,10 @@ async fn a_new_clip_settles_and_uploads_onto_its_book() {
     assert_eq!(engine.state().title, "Watching for clips");
     assert_eq!(engine.state().detail, "Videos\\NVIDIA · 1 clip on the shelf today");
     assert_eq!(engine.upload_next().await, None);
+
+    // The engine loop is Send + 'static so the app can run it on a spawned task.
+    let running = async move { engine.run().await };
+    assert_spawnable(&running);
 }
 
 #[tokio::test]
@@ -246,7 +277,8 @@ async fn shelved_clips_are_notified_together_at_most_every_ten_minutes_and_not_d
 }
 
 #[tokio::test]
-async fn a_revoked_token_signs_the_app_out_and_an_old_version_asks_for_an_update() {
+async fn revoked_tokens_old_versions_and_unsupported_protocols_halt_uploads_and_notify() {
+    // 1. Revoked token on upload signs out, clears credentials, notifies N5, keeps clip waiting.
     let test = TestUploader::new();
     test.add_book("Apex Legends");
     let engine = start(&test, |_| {}).await;
@@ -268,6 +300,7 @@ async fn a_revoked_token_signs_the_app_out_and_an_old_version_asks_for_an_update
     assert_eq!(recent.len(), 1);
     assert_eq!(recent[0].state, LedgerState::Waiting);
 
+    // 2. Re-sign-in then 426 moves tray to T8 and notifies N4 once.
     test.credentials.write_token("rsd_again");
     engine.on_signed_in();
     test.server.state().prepare_answers.push_back(problem(426, None, None));
@@ -275,53 +308,59 @@ async fn a_revoked_token_signs_the_app_out_and_an_old_version_asks_for_an_update
     assert_eq!(engine.state().id(), "T8");
     assert_eq!(engine.state().title, "Update Reelshelf");
     assert_eq!(test.notifier.sent().iter().filter(|sent| *sent == "N4").count(), 1);
+
+    // 3. Refused token during background books refresh also signs the app out.
+    let bg = TestUploader::new();
+    bg.add_book("Apex Legends");
+    let bg_engine = start(&bg, |_| {}).await;
+    bg.server.state().refuse_with = Some(problem(401, None, None));
+    bg.clock.advance(Duration::from_secs(61 * 60));
+    bg_engine.tick().await;
+    assert!(!bg_engine.is_signed_in());
+    assert_eq!(bg.credentials.token(), None);
+    assert_eq!(bg.notifier.sent(), ["N5"]);
+
+    // 4. Unsupported upload protocol enters T8 and stops taking further uploads.
+    let proto = TestUploader::new();
+    proto.add_book("Apex Legends");
+    let proto_engine = start(&proto, |_| {}).await;
+    proto.write_file("Apex Legends/a.mp4", 300, None);
+    settle(&proto, &proto_engine).await;
+    proto.server.state().protocol = "tus".to_string();
+    assert_eq!(proto_engine.upload_next().await, Some(UploadOutcome::Unsupported));
+    assert_eq!(proto_engine.state().id(), "T8");
+    assert_eq!(proto_engine.upload_next().await, None);
 }
 
 #[tokio::test]
-async fn a_refused_token_on_any_call_signs_the_app_out() {
-    let test = TestUploader::new();
-    test.add_book("Apex Legends");
-    let engine = start(&test, |_| {}).await;
-    test.server.state().refuse_with = Some(problem(401, None, None));
-
-    // The hourly books refresh is the call that finds out.
-    test.clock.advance(Duration::from_secs(61 * 60));
-    engine.tick().await;
-
-    assert!(!engine.is_signed_in());
-    assert_eq!(test.credentials.token(), None);
-    assert_eq!(test.notifier.sent(), ["N5"]);
-}
-
-#[tokio::test]
-async fn an_unsupported_upload_protocol_asks_for_an_update() {
-    let test = TestUploader::new();
-    test.add_book("Apex Legends");
-    let engine = start(&test, |_| {}).await;
-    test.write_file("Apex Legends/a.mp4", 300, None);
-    settle(&test, &engine).await;
-    test.server.state().protocol = "tus".to_string();
-
-    assert_eq!(engine.upload_next().await, Some(UploadOutcome::Unsupported));
-    assert_eq!(engine.state().id(), "T8");
-    assert_eq!(engine.upload_next().await, None);
-}
-
-#[tokio::test]
-async fn when_the_api_cant_be_reached_the_tray_says_when_it_tries_again() {
+async fn unreachable_backoff_and_manual_retry_from_recent_uploads() {
     let test = TestUploader::new();
     test.add_book("Apex Legends");
     let engine = start(&test, |_| {}).await;
     test.write_file("Apex Legends/a.mp4", 300, None);
     settle(&test, &engine).await;
+
+    // Network outage enters T7 with retry countdown.
     test.server.state().api_down = true;
-
     assert_eq!(engine.upload_next().await, Some(UploadOutcome::RetryLater));
-
     let state = engine.state();
     assert_eq!(state.id(), "T7");
     assert_eq!(state.title, "Couldn't reach Reelshelf");
     assert_eq!(state.detail, "Trying again in 15 seconds · 1 clip waiting");
+
+    // Once API is reachable, a permanent 403 marks the row failed and try_now re-queues it to success.
+    test.server.state().api_down = false;
+    test.server.state().prepare_answers.push_back(problem(403, None, None));
+    test.clock.advance(Duration::from_secs(20));
+    assert_eq!(engine.upload_next().await, Some(UploadOutcome::Failed));
+    let rows = engine.recent_uploads();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].status, "Didn't upload");
+    assert!(rows[0].can_try_again);
+
+    engine.try_now(Some(&rows[0].entry));
+    assert_eq!(engine.upload_next().await, Some(UploadOutcome::Shelved));
+    assert_eq!(engine.recent_uploads()[0].status, "On the shelf");
 }
 
 #[tokio::test]
@@ -341,65 +380,4 @@ async fn pausing_holds_uploads_until_resumed() {
     test.clock.advance(Duration::from_secs(61 * 60));
     engine.tick().await;
     assert_eq!(engine.upload_next().await, Some(UploadOutcome::Shelved));
-}
-
-#[tokio::test]
-async fn choosing_a_folder_baselines_what_is_there_and_the_folder_matches_its_books() {
-    let test = TestUploader::new();
-    let apex = test.add_book("Apex Legends");
-    let valorant = test.add_book("Valorant");
-    test.write_file("Apex Legends/old.mp4", 100, None);
-    test.write_file("VALORANT/old.mp4", 100, None);
-    test.write_file("Marvel Rivals/old.mp4", 100, None);
-    let engine = test.engine(|_| {});
-    engine.refresh_books().await;
-
-    engine.set_recordings_folder(test.recordings().to_str().unwrap());
-    settle(&test, &engine).await;
-
-    assert!(test.ledger.recent(RECENT_COUNT).is_empty());
-    let matches: Vec<(String, Option<String>)> = engine
-        .folder_matches(None)
-        .into_iter()
-        .map(|(folder, book)| (folder, book.map(|book| book.name)))
-        .collect();
-    assert_eq!(
-        matches,
-        [
-            ("Apex Legends".to_string(), Some(apex.name)),
-            ("Marvel Rivals".to_string(), None),
-            ("VALORANT".to_string(), Some(valorant.name)),
-        ]
-    );
-}
-
-#[tokio::test]
-async fn a_failed_file_is_tried_again_from_recent_uploads() {
-    let test = TestUploader::new();
-    test.add_book("Apex Legends");
-    let engine = start(&test, |_| {}).await;
-    test.write_file("Apex Legends/a.mp4", 300, None);
-    settle(&test, &engine).await;
-    test.server.state().prepare_answers.push_back(problem(403, None, None));
-    assert_eq!(engine.upload_next().await, Some(UploadOutcome::Failed));
-    let rows = engine.recent_uploads();
-    assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0].status, "Didn't upload");
-    assert!(rows[0].can_try_again);
-
-    engine.try_now(Some(&rows[0].entry));
-
-    assert_eq!(engine.upload_next().await, Some(UploadOutcome::Shelved));
-    assert_eq!(engine.recent_uploads()[0].status, "On the shelf");
-}
-
-/// The app runs the engine on its own task, so its loop must be able to move between threads.
-#[test]
-fn the_engine_can_run_on_a_spawned_task() {
-    fn assert_spawnable<T: std::future::Future + Send + 'static>(_: &T) {}
-
-    let test = TestUploader::new();
-    let engine = test.engine(|_| {});
-    let running = async move { engine.run().await };
-    assert_spawnable(&running);
 }

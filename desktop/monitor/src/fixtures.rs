@@ -640,22 +640,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_scene_builds() {
+    fn fixtures_build_every_scene_resolve_sections_and_fill_legends() {
         let tz = FixedOffset::east_opt(0).unwrap();
         for name in SCENES {
             assert!(scene(name, tz).is_some(), "{name}");
         }
-    }
-
-    #[test]
-    fn sections_are_found_by_name() {
         assert_eq!(Section::named("ai-pipelines"), Some(Section::AiPipelines));
         assert_eq!(Section::named("Storage"), Some(Section::Storage));
         assert_eq!(Section::named("nope"), None);
-    }
-
-    #[test]
-    fn legends_are_filled_in() {
         assert_eq!(substitute("waiting: {{trigger}}", 1), "waiting: trim");
         assert_eq!(
             substitute("{{http_route}} {{http_response_status_code}}", 0),

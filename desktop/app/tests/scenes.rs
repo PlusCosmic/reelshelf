@@ -142,8 +142,21 @@ fn every_scene_renders_light_and_dark() {
     }
 }
 
+/// Every node the person can press, as accessibility reports it.
+fn controls<'a>(node: &'a Value, found: &mut Vec<&'a Value>) {
+    let presses = node["actions"]
+        .as_array()
+        .is_some_and(|actions| actions.iter().any(|action| action == "click"));
+    if presses {
+        found.push(node);
+    }
+    for child in node["children"].as_array().into_iter().flatten() {
+        controls(child, found);
+    }
+}
+
 #[test]
-fn every_scene_shows_only_words_from_copy_or_the_fixtures_data() {
+fn every_scene_uses_copy_catalogue_and_names_every_control_in_light_and_dark() {
     let catalogue = Catalogue::read();
     for scene in fixtures::scenes() {
         let data = data(&scene);
@@ -162,43 +175,26 @@ fn every_scene_shows_only_words_from_copy_or_the_fixtures_data() {
                     element.path
                 );
             }
-        }
-    }
-}
 
-/// Every node the person can press, as accessibility reports it.
-fn controls<'a>(node: &'a Value, found: &mut Vec<&'a Value>) {
-    let presses = node["actions"]
-        .as_array()
-        .is_some_and(|actions| actions.iter().any(|action| action == "click"));
-    if presses {
-        found.push(node);
-    }
-    for child in node["children"].as_array().into_iter().flatten() {
-        controls(child, found);
-    }
-}
-
-#[test]
-fn every_control_has_a_role_and_a_name() {
-    for scene in fixtures::scenes() {
-        let rt = support::scene_runtime(&scene, false);
-        let tree = rt.accessibility_json();
-        let mut found = Vec::new();
-        controls(&tree, &mut found);
-        for control in found {
-            let role = control["role"].as_str().unwrap_or_default();
-            let name = control["name"].as_str().unwrap_or_default();
-            assert!(
-                !role.is_empty() && !matches!(role, "group" | "generic" | "label"),
-                "{}: a control without a role: {control}",
-                scene.name
-            );
-            assert!(
-                !name.trim().is_empty(),
-                "{}: a {role} without a name: {control}",
-                scene.name
-            );
+            let tree = rt.accessibility_json();
+            let mut found = Vec::new();
+            controls(&tree, &mut found);
+            for control in found {
+                let role = control["role"].as_str().unwrap_or_default();
+                let name = control["name"].as_str().unwrap_or_default();
+                assert!(
+                    !role.is_empty() && !matches!(role, "group" | "generic" | "label"),
+                    "{} ({}): a control without a role: {control}",
+                    scene.name,
+                    mode(dark)
+                );
+                assert!(
+                    !name.trim().is_empty(),
+                    "{} ({}): a {role} without a name: {control}",
+                    scene.name,
+                    mode(dark)
+                );
+            }
         }
     }
 }

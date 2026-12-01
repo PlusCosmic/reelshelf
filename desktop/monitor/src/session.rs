@@ -397,22 +397,19 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn without_a_kept_token_it_starts_signed_out() {
+    async fn restore_handles_missing_valid_revoked_and_offline_tokens() {
+        // Missing token -> signed out.
         let (s, api, _) = sign_in(FakeApi::default());
         assert_eq!(s.restore().await, Session::SignedOut(None));
         assert_eq!(*api.token.lock().unwrap(), None);
-    }
 
-    #[tokio::test(start_paused = true)]
-    async fn a_kept_token_signs_in_at_start() {
+        // Kept valid token -> signed in with account.
         let (s, api, secrets) = sign_in(FakeApi::default());
         secrets.write(&token_secret(), "rsd_kept").unwrap();
         assert_eq!(s.restore().await, Session::SignedIn { user: Some(user()) });
         assert_eq!(api.token.lock().unwrap().as_deref(), Some("rsd_kept"));
-    }
 
-    #[tokio::test(start_paused = true)]
-    async fn a_revoked_kept_token_is_forgotten() {
+        // Revoked token -> signed out and forgotten from secrets + client.
         let (s, api, secrets) = sign_in(FakeApi {
             me: Mutex::new(Some(Err(ApiError::SignedOut))),
             ..FakeApi::default()
@@ -421,10 +418,8 @@ mod tests {
         assert_eq!(s.restore().await, Session::SignedOut(Some(SignedOutReason::Revoked)));
         assert_eq!(secrets.read(&token_secret()), None);
         assert_eq!(*api.token.lock().unwrap(), None);
-    }
 
-    #[tokio::test(start_paused = true)]
-    async fn offline_at_start_it_stays_signed_in_without_the_account() {
+        // Offline at start -> stays signed in without user and keeps token.
         let (s, _, secrets) = sign_in(FakeApi {
             me: Mutex::new(Some(Err(unavailable()))),
             ..FakeApi::default()
@@ -435,18 +430,44 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn the_code_is_shown_in_two_halves() {
+    async fn start_formats_code_and_rejects_unreachable_or_non_http_urls() {
         let (s, _, _) = sign_in(FakeApi::default());
         let pending = waiting(&s).await;
         assert_eq!(pending.shown_code(), "BCDF-GHJK");
         assert_eq!(pending.interval, Duration::from_secs(5));
+
+        let (s, _, _) = sign_in(FakeApi {
+            authorize: Mutex::new(Some(Err(unavailable()))),
+            ..FakeApi::default()
+        });
+        assert_eq!(
+            s.start("Studio Mac").await,
+            Session::SignedOut(Some(SignedOutReason::Unreachable))
+        );
+
+        for bad_uri in ["javascript:alert(1)", "file:///etc/passwd"] {
+            let (s, _, _) = sign_in(FakeApi {
+                authorize: Mutex::new(Some(Ok(DeviceAuthorization {
+                    verification_uri: bad_uri.to_owned(),
+                    ..started()
+                }))),
+                ..FakeApi::default()
+            });
+            assert_eq!(
+                s.start("Studio Mac").await,
+                Session::SignedOut(Some(SignedOutReason::Unreachable)),
+                "{bad_uri}"
+            );
+        }
     }
 
     #[tokio::test(start_paused = true)]
-    async fn approving_keeps_the_token_and_reads_the_account() {
+    async fn wait_polls_with_slow_down_recovers_from_transient_errors_and_stores_token() {
         let (s, api, secrets) = sign_in(FakeApi {
             polls: Mutex::new(VecDeque::from([
                 refused(DeviceTokenErrorCode::AuthorizationPending),
+                refused(DeviceTokenErrorCode::SlowDown),
+                Err(unavailable()),
                 granted("rsd_new"),
             ])),
             ..FakeApi::default()
@@ -456,26 +477,6 @@ mod tests {
         assert_eq!(s.wait(&pending).await, Session::SignedIn { user: Some(user()) });
         assert_eq!(secrets.read(&token_secret()).as_deref(), Some("rsd_new"));
         assert_eq!(api.token.lock().unwrap().as_deref(), Some("rsd_new"));
-        let times = api.poll_times.lock().unwrap().clone();
-        assert_eq!(
-            times,
-            vec![began + Duration::from_secs(5), began + Duration::from_secs(10)]
-        );
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn slow_down_polls_less_often() {
-        let (s, api, _) = sign_in(FakeApi {
-            polls: Mutex::new(VecDeque::from([
-                refused(DeviceTokenErrorCode::SlowDown),
-                refused(DeviceTokenErrorCode::AuthorizationPending),
-                granted("rsd_new"),
-            ])),
-            ..FakeApi::default()
-        });
-        let pending = waiting(&s).await;
-        let began = Instant::now();
-        s.wait(&pending).await;
         let gaps: Vec<u64> = api
             .poll_times
             .lock()
@@ -487,43 +488,32 @@ mod tests {
                 Some(gap)
             })
             .collect();
-        assert_eq!(gaps, vec![5, 10, 10]);
+        assert_eq!(gaps, vec![5, 5, 10, 10]);
     }
 
     #[tokio::test(start_paused = true)]
-    async fn turning_it_down_signs_out_with_why() {
-        let (s, _, secrets) = sign_in(FakeApi {
-            polls: Mutex::new(VecDeque::from([refused(DeviceTokenErrorCode::AccessDenied)])),
-            ..FakeApi::default()
-        });
-        let pending = waiting(&s).await;
-        assert_eq!(
-            s.wait(&pending).await,
-            Session::SignedOut(Some(SignedOutReason::Denied))
-        );
-        assert_eq!(secrets.read(&token_secret()), None);
-    }
+    async fn wait_stops_on_denied_explicit_expired_and_timeout() {
+        for (code, expected) in [
+            (DeviceTokenErrorCode::AccessDenied, SignedOutReason::Denied),
+            (DeviceTokenErrorCode::ExpiredToken, SignedOutReason::Expired),
+        ] {
+            let (s, _, secrets) = sign_in(FakeApi {
+                polls: Mutex::new(VecDeque::from([refused(code)])),
+                ..FakeApi::default()
+            });
+            let pending = waiting(&s).await;
+            assert_eq!(s.wait(&pending).await, Session::SignedOut(Some(expected)));
+            assert_eq!(secrets.read(&token_secret()), None);
+        }
 
-    #[tokio::test(start_paused = true)]
-    async fn the_code_expires_while_nobody_approves_it() {
+        // Timeout without approval polls every 5 s for 10 minutes, then expires.
         let (s, api, _) = sign_in(FakeApi::default());
         let pending = waiting(&s).await;
         assert_eq!(
             s.wait(&pending).await,
             Session::SignedOut(Some(SignedOutReason::Expired))
         );
-        // Polled every 5 s for the 10 minutes, and not after.
         assert_eq!(api.poll_times.lock().unwrap().len(), 119);
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn the_network_failing_keeps_polling() {
-        let (s, _, _) = sign_in(FakeApi {
-            polls: Mutex::new(VecDeque::from([Err(unavailable()), granted("rsd_new")])),
-            ..FakeApi::default()
-        });
-        let pending = waiting(&s).await;
-        assert!(s.wait(&pending).await.signed_in());
     }
 
     #[tokio::test(start_paused = true)]
@@ -544,30 +534,6 @@ mod tests {
         });
         let pending = waiting(&s).await;
         assert_eq!(s.wait(&pending).await, Session::UpdateRequired);
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn unreachable_or_a_bad_answer_cant_start() {
-        let (s, _, _) = sign_in(FakeApi {
-            authorize: Mutex::new(Some(Err(unavailable()))),
-            ..FakeApi::default()
-        });
-        assert_eq!(
-            s.start("Studio Mac").await,
-            Session::SignedOut(Some(SignedOutReason::Unreachable))
-        );
-
-        let (s, _, _) = sign_in(FakeApi {
-            authorize: Mutex::new(Some(Ok(DeviceAuthorization {
-                verification_uri: "javascript:alert(1)".to_owned(),
-                ..started()
-            }))),
-            ..FakeApi::default()
-        });
-        assert_eq!(
-            s.start("Studio Mac").await,
-            Session::SignedOut(Some(SignedOutReason::Unreachable))
-        );
     }
 
     #[tokio::test(start_paused = true)]

@@ -667,3 +667,65 @@ impl Monitor {
         Some(url)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fixtures;
+    use crate::session::SignedOutReason;
+
+    #[test]
+    fn monitor_state_routes_section_ops_drops_stale_generations_and_clears_on_sign_out() {
+        let tz = FixedOffset::east_opt(0).unwrap();
+        let mut m = Monitor::new(None, Some("http://grafana:3020".into()), tz);
+
+        // Section -> ops routing.
+        assert_eq!(
+            Section::Overview.ops(),
+            &[
+                OpsKind::Storage,
+                OpsKind::Transcoding,
+                OpsKind::Ai,
+                OpsKind::Costs,
+                OpsKind::Releases
+            ]
+        );
+        assert_eq!(Section::Storage.ops(), &[OpsKind::Storage]);
+        assert_eq!(Section::Transcoding.ops(), &[OpsKind::Transcoding]);
+        assert_eq!(Section::AiPipelines.ops(), &[OpsKind::Ai]);
+        assert_eq!(Section::Costs.ops(), &[OpsKind::Costs]);
+        assert_eq!(Section::Releases.ops(), &[OpsKind::Releases]);
+        assert!(Section::Dashboards.ops().is_empty());
+        assert!(Section::Admin.ops().is_empty());
+        assert!(Section::Settings.ops().is_empty());
+
+        // Stale dashboard load generations are dropped; only the latest generation matches `current`.
+        m.open("dash-a".into());
+        let gen1 = m.opened.as_ref().unwrap().generation;
+        assert!(m.current(gen1).is_some());
+        m.reload(TimeRange::Last24Hours);
+        let gen2 = m.opened.as_ref().unwrap().generation;
+        assert!(gen2 > gen1);
+        assert!(m.current(gen1).is_none());
+        assert!(m.current(gen2).is_some());
+        m.open("dash-b".into());
+        let gen3 = m.opened.as_ref().unwrap().generation;
+        assert!(m.current(gen2).is_none());
+        assert_eq!(m.current(gen3).unwrap().uid, "dash-b");
+
+        // Signing out clears all Reelshelf ops, refusal, and admin state.
+        let mut signed = fixtures::scene("overview", tz).unwrap();
+        assert!(signed.storage.value.is_some());
+        assert!(signed.transcoding.value.is_some());
+        assert!(signed.ai.value.is_some());
+        assert!(signed.costs.value.is_some());
+        signed.refusal = Some(Refusal::FlagOff);
+        signed.set_session(Session::SignedOut(Some(SignedOutReason::Revoked)));
+        assert!(signed.refusal.is_none());
+        assert!(signed.storage.value.is_none());
+        assert!(signed.transcoding.value.is_none());
+        assert!(signed.ai.value.is_none());
+        assert!(signed.costs.value.is_none());
+        assert!(signed.admin.open.value.is_none());
+    }
+}

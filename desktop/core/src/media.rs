@@ -156,21 +156,17 @@ mod tests {
     }
 
     #[test]
-    fn an_mp4_with_its_movie_box_first() {
-        // NVIDIA's app writes ftyp, then moov (faststart), then mdat.
-        let file = [
+    fn reads_mp4_and_mov_durations_across_v0_v1_wide_64bit_and_disk() {
+        // Faststart MP4 (NVIDIA): ftyp -> moov(v0) -> mdat.
+        let faststart = [
             boxed("ftyp", &[b"isom", &512u32.to_be_bytes(), b"isomiso2avc1mp41"]),
             boxed("moov", &[&movie_header(0, 1000, 41_250), &boxed("trak", &[&[0; 24]])]),
             boxed("mdat", &[&[0; 4096]]),
         ]
         .concat();
+        assert_eq!(duration_of(faststart), Some(41.25));
 
-        assert_eq!(duration_of(file), Some(41.25));
-    }
-
-    #[test]
-    fn a_quicktime_mov_with_a_wide_atom_and_the_movie_box_after_a_huge_mdat() {
-        // OBS's .mov: ftyp "qt  ", a wide placeholder, an mdat with a 64-bit size, and moov at the end.
+        // QuickTime MOV (OBS): wide placeholder + 64-bit mdat + trailing moov.
         let body = [0u8; 3000];
         let mdat = [
             &1u32.to_be_bytes()[..],
@@ -179,30 +175,24 @@ mod tests {
             &body,
         ]
         .concat();
-        let file = [
+        let mov = [
             boxed("ftyp", &[b"qt  ", &0x2005_0300u32.to_be_bytes(), b"qt  "]),
             boxed("wide", &[]),
             mdat,
             boxed("moov", &[&boxed("udta", &[&[0; 12]]), &movie_header(0, 600, 80_400)]),
         ]
         .concat();
+        assert_eq!(duration_of(mov), Some(134.0));
 
-        assert_eq!(duration_of(file), Some(134.0));
-    }
-
-    #[test]
-    fn a_version_one_movie_header_with_64_bit_times() {
-        let file = [
+        // Version 1 mvhd with 64-bit times.
+        let v1 = [
             boxed("ftyp", &[b"mp42", &0u32.to_be_bytes()]),
             boxed("moov", &[&movie_header(1, 90_000, 5_400_000)]),
         ]
         .concat();
+        assert_eq!(duration_of(v1), Some(60.0));
 
-        assert_eq!(duration_of(file), Some(60.0));
-    }
-
-    #[test]
-    fn reads_from_a_file_on_disk() {
+        // File on disk.
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("clip.mp4");
         std::fs::write(
@@ -210,34 +200,54 @@ mod tests {
             [boxed("ftyp", &[b"isom"]), boxed("moov", &[&movie_header(0, 30, 900)])].concat(),
         )
         .unwrap();
-
         assert_eq!(mp4_duration(&path), Some(30.0));
     }
 
     #[test]
-    fn a_file_with_no_movie_box_or_a_recording_still_being_written_has_no_length() {
+    fn malformed_or_incomplete_containers_return_none() {
+        // No moov box.
         assert_eq!(
             duration_of([boxed("ftyp", &[b"isom"]), boxed("mdat", &[&[0; 64]])].concat()),
             None
         );
+        // Zero duration (recording still open) or zero timescale (divide-by-zero guard).
         assert_eq!(
             duration_of([boxed("ftyp", &[b"isom"]), boxed("moov", &[&movie_header(0, 1000, 0)])].concat()),
             None
         );
+        assert_eq!(
+            duration_of([boxed("ftyp", &[b"isom"]), boxed("moov", &[&movie_header(0, 0, 5000)])].concat()),
+            None
+        );
+        // Non-video bytes.
         assert_eq!(duration_of(b"not a video at all".to_vec()), None);
-        // A box claiming more bytes than the file has.
+        // Box claiming more bytes than the file has.
         assert_eq!(
             duration_of([&9999u32.to_be_bytes()[..], b"moov", &[0; 8]].concat()),
             None
         );
+        // Box with size < 8 (invalid header length).
+        assert_eq!(duration_of([&4u32.to_be_bytes()[..], b"moov", &[0; 16]].concat()), None);
+        // Truncated 64-bit box header (size == 1 without 8-byte extended size).
+        assert_eq!(duration_of([&1u32.to_be_bytes()[..], b"mdat", &[0; 4]].concat()), None);
     }
 
     #[test]
     fn md5_is_lowercase_hex() {
         let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("clip.mp4");
-        std::fs::write(&path, b"The quick brown fox jumps over the lazy dog").unwrap();
+        let fox = directory.path().join("fox.mp4");
+        std::fs::write(&fox, b"The quick brown fox jumps over the lazy dog").unwrap();
+        assert_eq!(md5_hex(&fox).unwrap(), "9e107d9d372bb6826bd81d3542a419d6");
 
-        assert_eq!(md5_hex(&path).unwrap(), "9e107d9d372bb6826bd81d3542a419d6");
+        let empty = directory.path().join("empty.mp4");
+        std::fs::write(&empty, b"").unwrap();
+        assert_eq!(md5_hex(&empty).unwrap(), "d41d8cd98f00b204e9800998ecf8427e");
+
+        // Multi-chunk (> 1 MiB buffer) hashes identically to a single-pass digest.
+        let large = directory.path().join("large.mp4");
+        let bytes = vec![0xABu8; 1024 * 1024 + 37];
+        std::fs::write(&large, &bytes).unwrap();
+        let expected: String = Md5::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect();
+        assert_eq!(md5_hex(&large).unwrap(), expected);
     }
 }

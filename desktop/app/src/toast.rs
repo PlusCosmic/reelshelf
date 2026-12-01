@@ -91,11 +91,12 @@ fn escape(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::Utc;
+    use chrono::{TimeZone, Utc};
     use reelshelf_core::notifications::{NotificationAction, ShelvedBook};
+    use reelshelf_core::state::LibraryFullInfo;
 
     #[test]
-    fn each_button_opens_its_app_link() {
+    fn every_notification_builds_escaped_protocol_toast_xml_and_kind_tags() {
         let needs = toast(
             &Notification::NeedsBook {
                 folder: "Tom & Jerry's".into(),
@@ -121,10 +122,7 @@ mod tests {
                 choose = choose
             )
         );
-    }
 
-    #[test]
-    fn every_notification_has_a_toast_tagged_by_kind() {
         let shelved = toast(
             &Notification::ClipsShelved {
                 books: vec![ShelvedBook {
@@ -136,6 +134,31 @@ mod tests {
         );
         assert_eq!(shelved.tag, "shelved");
         assert!(shelved.xml.contains(r#"arguments="reelshelf-app://open-library""#));
+
+        // LibraryFull: both regular clip limit and monthly fair-use limit.
+        let regular_full = toast(
+            &Notification::LibraryFull(LibraryFullInfo {
+                clip_limit: Some(100),
+                monthly_limit: false,
+                uploads_from: None,
+            }),
+            &Utc,
+        );
+        assert_eq!(regular_full.tag, "full");
+        assert!(regular_full.xml.contains("Your plan keeps 100 clips"));
+        assert!(regular_full.xml.contains(r#"arguments="reelshelf-app://see-plans""#));
+
+        let monthly_full = toast(
+            &Notification::LibraryFull(LibraryFullInfo {
+                clip_limit: Some(1000),
+                monthly_limit: true,
+                uploads_from: Some(Utc.with_ymd_and_hms(2026, 11, 20, 9, 0, 0).unwrap()),
+            }),
+            &Utc,
+        );
+        assert_eq!(monthly_full.tag, "full");
+        assert!(monthly_full.xml.contains("20 Nov 2026"));
+
         assert_eq!(toast(&Notification::UpdateRequired, &Utc).tag, "update");
         let signed_out = toast(&Notification::SignedOut, &Utc);
         assert_eq!(signed_out.tag, "signed-out");

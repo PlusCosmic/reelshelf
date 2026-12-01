@@ -116,7 +116,7 @@ fn every_theme_colour_named_for_a_token_matches_the_sites_css() {
 }
 
 #[test]
-fn the_kit_takes_the_themes_colours() {
+fn kit_mapping_and_bundled_fonts_with_licences_are_valid() {
     for dark in [false, true] {
         let look = theme::look(dark);
         let kit = theme::kit(dark);
@@ -134,11 +134,11 @@ fn the_kit_takes_the_themes_colours() {
         assert_eq!(look.spines.len(), 10);
     }
     assert_ne!(theme::look(false).c.bg, theme::look(true).c.bg);
-}
 
-#[test]
-fn the_fonts_are_bundled_with_their_licences() {
     assert_eq!(theme::FONTS.len(), 3);
+    for font in theme::FONTS {
+        assert!(!font.is_empty(), "bundled font bytes must not be empty");
+    }
     for licence in ["OFL-Fraunces.txt", "OFL-InstrumentSans.txt"] {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("fonts")

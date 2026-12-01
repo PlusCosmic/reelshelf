@@ -793,16 +793,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn money_reads_in_its_currency() {
+    fn money_and_ages_format_across_currencies_and_scales() {
         assert_eq!(money(1234.5, "USD"), "$1,234.50");
         assert_eq!(money(12.0, "gbp"), "£12.00");
+        assert_eq!(money(42.5, "eur"), "€42.50");
+        assert_eq!(money(-7.25, "EUR"), "-€7.25");
         assert_eq!(money(-3.1, "USD"), "-$3.10");
         assert_eq!(money(-0.001, "USD"), "$0.00");
         assert_eq!(money(9.999, "CHF"), "10.00 (CHF)");
-    }
 
-    #[test]
-    fn ages_read_at_a_glance() {
+        assert_eq!(age(0.0), "0 s");
         assert_eq!(age(12.4), "12 s");
         assert_eq!(age(754.0), "12 min");
         assert_eq!(age(3.0 * 3600.0 + 300.0), "3 h 5 min");

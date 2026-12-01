@@ -150,12 +150,13 @@ mod tests {
     }
 
     #[test]
-    fn a_healthy_queue_needs_nothing() {
+    fn queue_alerts_trigger_past_600s_and_on_failures_or_stale_jobs() {
         assert!(queue(&counts(0, 0, 599.0), "transcode").is_empty());
-    }
-
-    #[test]
-    fn failures_stale_jobs_and_old_waits_are_called_out() {
+        assert!(queue(&counts(0, 0, 600.0), "transcode").is_empty());
+        assert_eq!(
+            queue(&counts(0, 0, 600.1), "transcode"),
+            vec!["Oldest transcode has waited 10 min"]
+        );
         assert_eq!(
             queue(&counts(2, 1, 754.0), "transcode"),
             vec![

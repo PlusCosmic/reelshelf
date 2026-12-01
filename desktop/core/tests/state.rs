@@ -50,117 +50,109 @@ fn assert_state(inputs: &StateInputs, title: &str, detail: &str, action: &str, b
 }
 
 #[test]
-fn the_priority_is_t8_t6_t7_t5_t4_t3_t2_t1() {
+fn tray_priority_words_badges_and_tooltips_match_t8_through_t1() {
+    type StateCase = (
+        &'static str,
+        &'static str,
+        &'static str,
+        &'static str,
+        TrayBadge,
+        fn(&mut StateInputs),
+    );
     let mut inputs = everything();
-    let clears: [fn(&mut StateInputs); 8] = [
-        |inputs| inputs.update_required = false,
-        |inputs| inputs.library_full = None,
-        |inputs| inputs.unreachable_retry_at = None,
-        |inputs| inputs.needs_book = None,
-        |inputs| inputs.paused = None,
-        |inputs| inputs.game_holds_uploads = false,
-        |inputs| inputs.current = None,
-        |_| {},
+    let expected: [StateCase; 8] = [
+        (
+            "T8",
+            "Update Reelshelf",
+            "This version doesn't work with Reelshelf any more",
+            "Open the Store",
+            TrayBadge::Red,
+            |i| i.update_required = false,
+        ),
+        (
+            "T6",
+            "Your library is full",
+            "Your plan keeps 100 clips · 1 clip waiting",
+            "See plans",
+            TrayBadge::Amber,
+            |i| i.library_full = None,
+        ),
+        (
+            "T7",
+            "Couldn't reach Reelshelf",
+            "Trying again in 2 minutes · 1 clip waiting",
+            "Try now",
+            TrayBadge::Red,
+            |i| i.unreachable_retry_at = None,
+        ),
+        (
+            "T5",
+            "Marvel Rivals needs a book",
+            "2 clips are waiting",
+            "Choose a book…",
+            TrayBadge::Amber,
+            |i| i.needs_book = None,
+        ),
+        (
+            "T4",
+            "Paused until 22:47",
+            "New clips will upload when you resume",
+            "Resume",
+            TrayBadge::Amber,
+            |i| {
+                i.paused = None;
+                i.waiting = 2;
+            },
+        ),
+        (
+            "T3",
+            "Waiting for you to finish playing…",
+            "2 clips will upload when you leave the game",
+            "Upload now",
+            TrayBadge::Green,
+            |i| i.game_holds_uploads = false,
+        ),
+        (
+            "T2",
+            "Uploading 2 clips…",
+            "Apex Legends 2026.11.06 - 21.52 · 64%",
+            "Show recent uploads",
+            TrayBadge::Green,
+            |i| i.current = None,
+        ),
+        (
+            "T1",
+            "Watching for clips",
+            "Videos\\NVIDIA · 3 clips on the shelf today",
+            "Show recent uploads",
+            TrayBadge::None,
+            |_| {},
+        ),
     ];
-    let mut order = Vec::new();
-    for clear in clears {
-        order.push(state(&inputs).id());
+
+    for (id, title, detail, action, badge, clear) in expected {
+        let s = state(&inputs);
+        assert_eq!(s.id(), id);
+        assert_state(&inputs, title, detail, action, badge);
+        assert_eq!(s.tooltip(), s.title, "tooltip for {id}");
+        if id == "T2" {
+            assert_eq!(s.percent, Some(64));
+        }
         clear(&mut inputs);
     }
-
-    assert_eq!(order, ["T8", "T6", "T7", "T5", "T4", "T3", "T2", "T1"]);
 }
 
 #[test]
-fn each_state_has_the_words_from_the_screens() {
-    let mut inputs = everything();
-
-    assert_state(
-        &inputs,
-        "Update Reelshelf",
-        "This version doesn't work with Reelshelf any more",
-        "Open the Store",
-        TrayBadge::Red,
-    );
-    inputs.update_required = false;
-    assert_state(
-        &inputs,
-        "Your library is full",
-        "Your plan keeps 100 clips · 1 clip waiting",
-        "See plans",
-        TrayBadge::Amber,
-    );
-    inputs.library_full = None;
-    assert_state(
-        &inputs,
-        "Couldn't reach Reelshelf",
-        "Trying again in 2 minutes · 1 clip waiting",
-        "Try now",
-        TrayBadge::Red,
-    );
-    inputs.unreachable_retry_at = None;
-    assert_state(
-        &inputs,
-        "Marvel Rivals needs a book",
-        "2 clips are waiting",
-        "Choose a book…",
-        TrayBadge::Amber,
-    );
-    inputs.needs_book = None;
-    assert_state(
-        &inputs,
-        "Paused until 22:47",
-        "New clips will upload when you resume",
-        "Resume",
-        TrayBadge::Amber,
-    );
-    inputs.paused = None;
-    assert_state(
-        &StateInputs {
-            waiting: 2,
-            ..inputs.clone()
-        },
-        "Waiting for you to finish playing…",
-        "2 clips will upload when you leave the game",
-        "Upload now",
-        TrayBadge::Green,
-    );
-    inputs.game_holds_uploads = false;
-    assert_state(
-        &StateInputs {
-            waiting: 2,
-            ..inputs.clone()
-        },
-        "Uploading 2 clips…",
-        "Apex Legends 2026.11.06 - 21.52 · 64%",
-        "Show recent uploads",
-        TrayBadge::Green,
-    );
-    assert_eq!(state(&inputs).percent, Some(64));
-    inputs.current = None;
-    assert_state(
-        &inputs,
-        "Watching for clips",
-        "Videos\\NVIDIA · 3 clips on the shelf today",
-        "Show recent uploads",
-        TrayBadge::None,
-    );
-}
-
-#[test]
-fn a_game_with_nothing_waiting_leaves_the_tray_watching() {
-    let inputs = StateInputs {
+fn tray_edge_variants_and_short_folder_names() {
+    // A game running with nothing waiting leaves the tray watching.
+    let idle_game = StateInputs {
         game_holds_uploads: true,
         waiting: 0,
         folder_name: "Videos\\NVIDIA".to_string(),
         ..StateInputs::default()
     };
+    assert_eq!(state(&idle_game).kind, UploaderStateKind::Watching);
 
-    assert_eq!(state(&inputs).kind, UploaderStateKind::Watching);
-}
-
-#[test]
-fn the_other_pauses_and_limits_have_their_own_words() {
     let paused = |length, until| StateInputs {
         paused: Some(PauseInfo { length, until }),
         ..StateInputs::default()
@@ -189,17 +181,7 @@ fn the_other_pauses_and_limits_have_their_own_words() {
     });
     assert_eq!(monthly.title, "You've added a lot of clips this month");
     assert_eq!(monthly.detail, "New clips upload from 20 Nov 2026 · 1 clip waiting");
-}
 
-#[test]
-fn the_tooltip_repeats_the_first_line() {
-    let state = state(&everything());
-
-    assert_eq!(state.tooltip(), state.title);
-}
-
-#[test]
-fn the_folder_is_named_by_its_last_two_folders() {
     for (path, name) in [
         ("C:\\Users\\you\\Videos\\NVIDIA", "Videos\\NVIDIA"),
         ("D:\\Clips\\", "D:\\Clips"),
@@ -271,19 +253,14 @@ fn each_row_state_reads_as_the_screens_say() {
 }
 
 #[test]
-fn a_shelved_clip_shows_its_book_length_size_and_time_and_opens_on_the_site() {
-    let row = RecentUpload::from_entry(&entry(LedgerState::Shelved, 0), &[apex()], recent_now(), None, &Utc);
+fn recent_upload_meta_reflects_shelved_and_missing_book_states() {
+    let shelved = RecentUpload::from_entry(&entry(LedgerState::Shelved, 0), &[apex()], recent_now(), None, &Utc);
+    assert_eq!(shelved.meta, "Apex Legends · 0:22 · 40 MB · 21:23");
+    assert!(shelved.can_open());
+    assert_eq!(shelved.book_slug.as_deref(), Some("apex-legends"));
+    assert_eq!(shelved.cloth_color.as_deref(), Some("#8a3b2f"));
 
-    assert_eq!(row.meta, "Apex Legends · 0:22 · 40 MB · 21:23");
-    assert!(row.can_open());
-    assert_eq!(row.book_slug.as_deref(), Some("apex-legends"));
-    assert_eq!(row.cloth_color.as_deref(), Some("#8a3b2f"));
-}
-
-#[test]
-fn a_row_whose_book_is_gone_says_so() {
-    let row = RecentUpload::from_entry(&entry(LedgerState::Waiting, 0), &[], recent_now(), None, &Utc);
-
-    assert_eq!(row.meta, "No book · 0:22 · 40 MB");
-    assert!(!row.can_open());
+    let missing_book = RecentUpload::from_entry(&entry(LedgerState::Waiting, 0), &[], recent_now(), None, &Utc);
+    assert_eq!(missing_book.meta, "No book · 0:22 · 40 MB");
+    assert!(!missing_book.can_open());
 }

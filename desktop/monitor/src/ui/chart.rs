@@ -380,22 +380,34 @@ mod tests {
     use super::*;
 
     #[test]
-    fn long_names_are_cut() {
+    fn long_names_are_cut_on_char_boundaries() {
         assert_eq!(short_name("abc", 5), "abc");
         assert_eq!(short_name("abcdefgh", 5), "abcd…");
+        assert_eq!(short_name("éééééé", 5), "éééé…");
     }
 
     #[test]
-    fn the_step_is_the_shortest_spacing() {
-        let s = Series {
+    fn step_and_nearest_sample_handle_gaps_none_and_empty_series() {
+        let spaced = Series {
             name: "a".into(),
             points: vec![(0, Some(1.0)), (60, Some(1.0)), (6000, Some(2.0))],
         };
-        assert_eq!(series_step(&s), Some(60));
-    }
+        assert_eq!(series_step(&spaced), Some(60));
 
-    #[test]
-    fn the_nearest_sample_wins() {
+        let empty = Series {
+            name: "empty".into(),
+            points: vec![],
+        };
+        assert_eq!(series_step(&empty), None);
+        assert_eq!(nearest_time(&[], 50), None);
+        assert_eq!(nearest_time(&[empty], 50), None);
+
+        let all_none = vec![Series {
+            name: "none".into(),
+            points: vec![(0, None), (100, None)],
+        }];
+        assert_eq!(nearest_time(&all_none, 50), None);
+
         let s = vec![Series {
             name: "a".into(),
             points: vec![(0, Some(1.0)), (100, None), (200, Some(2.0))],
