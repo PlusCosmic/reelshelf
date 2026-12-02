@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Reelshelf.Ops;
 using Reelshelf.Video.R2;
 using Xunit;
@@ -7,9 +8,9 @@ namespace Reelshelf.Test.Ops;
 public class OpsObjectStoreTests
 {
     [Fact]
-    public void AwsS3_IsNamedByItsRegionAndBucket_WithoutItsKeys()
+    public void ObjectStore_ReportsAwsS3_S3Compatible_AndUnconfigured_WithoutLeakingSecrets()
     {
-        OpsObjectStore store = OpsService.ObjectStore(new R2Options
+        OpsObjectStore aws = OpsService.ObjectStore(new R2Options
         {
             Region = "eu-north-1",
             AccessKeyId = "AKIAEXAMPLE",
@@ -19,30 +20,29 @@ public class OpsObjectStoreTests
         });
 
         Assert.Equal(new OpsObjectStore(true, "s3", "eu-north-1", null, "reelshelf-media", "https://media.reelshelf.test"),
-            store);
-    }
+            aws);
+        string awsJson = JsonSerializer.Serialize(aws);
+        Assert.DoesNotContain("AKIAEXAMPLE", awsJson, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("very-secret", awsJson, StringComparison.OrdinalIgnoreCase);
 
-    [Fact]
-    public void AnS3CompatibleEndpoint_IsNamedByItsHost()
-    {
-        OpsObjectStore store = OpsService.ObjectStore(new R2Options
+        OpsObjectStore compatible = OpsService.ObjectStore(new R2Options
         {
             Endpoint = "https://objects.example.test",
             Region = "auto",
-            AccessKeyId = "key",
-            SecretAccessKey = "secret",
+            AccessKeyId = "compat-key",
+            SecretAccessKey = "compat-secret",
             Bucket = "clips",
             MediaBaseUrl = "https://media.example.test"
         });
 
-        Assert.Equal("s3-compatible", store.Kind);
-        Assert.Equal("objects.example.test", store.EndpointHost);
-        Assert.Equal("auto", store.Region);
-    }
+        Assert.Equal(
+            new OpsObjectStore(true, "s3-compatible", "auto", "objects.example.test", "clips",
+                "https://media.example.test"),
+            compatible);
+        string compatibleJson = JsonSerializer.Serialize(compatible);
+        Assert.DoesNotContain("compat-key", compatibleJson, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("compat-secret", compatibleJson, StringComparison.OrdinalIgnoreCase);
 
-    [Fact]
-    public void NoStore_IsReportedAsUnconfigured()
-    {
         Assert.Equal(new OpsObjectStore(false, null, null, null, null, null), OpsService.ObjectStore(null));
     }
 }

@@ -228,7 +228,7 @@ mod tests {
     }
 
     #[test]
-    fn a_comparison_reads_its_commits() {
+    fn comparisons_and_unlinked_commits_read_titles_authors_and_short_shas() {
         let c = parse_compare(COMPARE).unwrap();
         assert_eq!(c.ahead_by, 29);
         assert_eq!(c.base_commit.short_sha(), "118e6fc");
@@ -244,21 +244,18 @@ mod tests {
             "Monitor app: sign in, Overview, Storage, Transcoding and AI pipelines (#391)"
         );
         assert!(last.date().is_some());
-    }
 
-    #[test]
-    fn a_commit_without_an_account_shows_its_name() {
-        let c: Commit = serde_json::from_str(
+        let unlinked: Commit = serde_json::from_str(
             r#"{"sha":"abc","html_url":"u","commit":{"message":"Fix\n\nMore","author":{"name":"Someone","date":null}},"author":null}"#,
         )
         .unwrap();
-        assert_eq!(c.title(), "Fix");
-        assert_eq!(c.author(), Some("Someone"));
-        assert_eq!(c.short_sha(), "abc");
+        assert_eq!(unlinked.title(), "Fix");
+        assert_eq!(unlinked.author(), Some("Someone"));
+        assert_eq!(unlinked.short_sha(), "abc");
     }
 
     #[test]
-    fn checks_take_the_latest_run_of_each_workflow() {
+    fn checks_take_the_latest_run_of_each_workflow_and_let_passing_reruns_clear_failures() {
         assert_eq!(
             checks(&runs_for("dc6b0c71f814f8de9f404941b5f89a2b8abe973e")),
             Checks::Passing
@@ -275,10 +272,7 @@ mod tests {
             checks(&runs_for("e15394fe1e34ca22673a907fc8232059b25bf145")),
             Checks::None
         );
-    }
 
-    #[test]
-    fn a_rerun_that_passed_replaces_the_failure() {
         let mut runs = runs_for("dc6b0c71f814f8de9f404941b5f89a2b8abe973e");
         let mut failed = runs[2].clone();
         failed.id -= 1;

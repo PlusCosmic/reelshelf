@@ -15,7 +15,7 @@ public class PostHogPersonSyncTests
     private static readonly Guid Ben = Guid.NewGuid();
 
     [Fact]
-    public async Task TheFirstPassIdentifiesEveryAccountWithItsTier()
+    public async Task Sync_IdentifiesInitialAccounts_NoOpsWhenUnchanged_AndSendsOnlyDeltas()
     {
         FakePersonStore store = new();
         store.Accounts.Add(new PostHogPersonAccount(Ada, UserRole.Admin, null));
@@ -23,35 +23,26 @@ public class PostHogPersonSyncTests
         FakeStore billing = new();
         billing.Subscriptions.Add(Subscription(Ben, AccountTier.Pro));
         FakePeople people = new();
+        PostHogPersonSync sync = Sync(store, billing, people);
 
-        int sent = await Sync(store, billing, people).RunAsync(CancellationToken.None);
-
-        Assert.Equal(2, sent);
+        // Initial pass identifies both accounts with the better of granted tier and subscription.
+        Assert.Equal(2, await sync.RunAsync(CancellationToken.None));
         Dictionary<Guid, FeatureFlagSubject> identified = people.Identified.ToDictionary(subject => subject.AccountId);
         Assert.Equal(new FeatureFlagSubject(Ada, UserRole.Admin, AccountTier.Free, null), identified[Ada]);
-        // The better of the granted tier and the subscription, as AccountTiers.Resolve has it.
         Assert.Equal(new FeatureFlagSubject(Ben, UserRole.Editor, AccountTier.Pro, AccountTier.Plus), identified[Ben]);
         Assert.Equal(2, store.Synced.Count);
-    }
 
-    [Fact]
-    public async Task OnlyAccountsWhosePropertiesChangedAreSentAgain()
-    {
-        FakePersonStore store = new();
-        store.Accounts.Add(new PostHogPersonAccount(Ada, UserRole.Admin, null));
-        store.Accounts.Add(new PostHogPersonAccount(Ben, UserRole.Editor, null));
-        FakePeople people = new();
-        PostHogPersonSync sync = Sync(store, new FakeStore(), people);
-        await sync.RunAsync(CancellationToken.None);
+        // Second pass with no changes sends nothing and returns 0.
         people.Identified.Clear();
+        Assert.Equal(0, await sync.RunAsync(CancellationToken.None));
+        Assert.Empty(people.Identified);
 
+        // Third pass after Ben changes sends only Ben.
         store.Accounts[1] = new PostHogPersonAccount(Ben, UserRole.Editor, AccountTier.Unlimited);
-        int sent = await sync.RunAsync(CancellationToken.None);
-
-        Assert.Equal(1, sent);
-        FeatureFlagSubject subject = Assert.Single(people.Identified);
-        Assert.Equal(Ben, subject.AccountId);
-        Assert.Equal(AccountTier.Unlimited, subject.Tier);
+        Assert.Equal(1, await sync.RunAsync(CancellationToken.None));
+        FeatureFlagSubject delta = Assert.Single(people.Identified);
+        Assert.Equal(Ben, delta.AccountId);
+        Assert.Equal(AccountTier.Unlimited, delta.Tier);
     }
 
     [Fact]
@@ -67,47 +58,51 @@ public class PostHogPersonSyncTests
     }
 
     [Fact]
-    public async Task TheClientSendsOneBatchOfIdentifyEventsWithTheProjectToken()
+    public async Task Client_SendsIdentifyAndDeletePayloads_AndSkipsHttpForEmptyBatch()
     {
         RecordingHandler handler = new(HttpStatusCode.OK);
         PostHogPeopleClient client = new(new HttpClient(handler), Settings());
 
+        await client.IdentifyAsync([], CancellationToken.None);
+        Assert.Empty(handler.Requests);
+
         await client.IdentifyAsync([new FeatureFlagSubject(Ada, UserRole.Admin, AccountTier.Free, null)],
             CancellationToken.None);
+        HttpRequestMessage identifyReq = Assert.Single(handler.Requests);
+        Assert.Equal("https://eu.i.posthog.com/batch/", identifyReq.RequestUri!.ToString());
+        using (JsonDocument body = JsonDocument.Parse(handler.Bodies[0]))
+        {
+            Assert.Equal("phc_x", body.RootElement.GetProperty("api_key").GetString());
+            JsonElement identify = Assert.Single(body.RootElement.GetProperty("batch").EnumerateArray());
+            Assert.Equal("$identify", identify.GetProperty("event").GetString());
+            Assert.Equal(Ada.ToString(), identify.GetProperty("distinct_id").GetString());
+            JsonElement set = identify.GetProperty("properties").GetProperty("$set");
+            Assert.Equal("admin", set.GetProperty("role").GetString());
+            Assert.Equal("free", set.GetProperty("tier").GetString());
+            Assert.Equal("none", set.GetProperty("granted_tier").GetString());
+        }
 
-        HttpRequestMessage request = Assert.Single(handler.Requests);
-        Assert.Equal("https://eu.i.posthog.com/batch/", request.RequestUri!.ToString());
-        using JsonDocument body = JsonDocument.Parse(handler.Bodies[0]);
-        Assert.Equal("phc_x", body.RootElement.GetProperty("api_key").GetString());
-        JsonElement identify = Assert.Single(body.RootElement.GetProperty("batch").EnumerateArray());
-        Assert.Equal("$identify", identify.GetProperty("event").GetString());
-        Assert.Equal(Ada.ToString(), identify.GetProperty("distinct_id").GetString());
-        JsonElement set = identify.GetProperty("properties").GetProperty("$set");
-        Assert.Equal("admin", set.GetProperty("role").GetString());
-        Assert.Equal("free", set.GetProperty("tier").GetString());
-        Assert.Equal("none", set.GetProperty("granted_tier").GetString());
-    }
-
-    [Fact]
-    public async Task TheClientDeletesAPersonByDistinctIdWithThePersonalApiKey()
-    {
-        RecordingHandler handler = new(HttpStatusCode.Accepted);
-        PostHogPeopleClient client = new(new HttpClient(handler), Settings());
-
+        handler.Status = HttpStatusCode.Accepted;
         await client.DeleteAsync(Ada, CancellationToken.None);
-
-        HttpRequestMessage request = Assert.Single(handler.Requests);
-        Assert.Equal("https://eu.posthog.com/api/projects/12345/persons/bulk_delete/", request.RequestUri!.ToString());
-        Assert.Equal("Bearer phx_personal", request.Headers.Authorization!.ToString());
-        using JsonDocument body = JsonDocument.Parse(handler.Bodies[0]);
-        Assert.Equal(Ada.ToString(), Assert.Single(body.RootElement.GetProperty("distinct_ids").EnumerateArray()).GetString());
+        HttpRequestMessage deleteReq = handler.Requests[1];
+        Assert.Equal("https://eu.posthog.com/api/projects/12345/persons/bulk_delete/",
+            deleteReq.RequestUri!.ToString());
+        Assert.Equal("Bearer phx_personal", deleteReq.Headers.Authorization!.ToString());
+        using (JsonDocument body = JsonDocument.Parse(handler.Bodies[1]))
+        {
+            Assert.Equal(Ada.ToString(),
+                Assert.Single(body.RootElement.GetProperty("distinct_ids").EnumerateArray()).GetString());
+        }
     }
 
     [Fact]
-    public async Task TheClientThrowsWhenPostHogRefuses()
+    public async Task Client_ThrowsHttpRequestException_WhenPostHogRefusesIdentifyOrDelete()
     {
         PostHogPeopleClient client = new(new HttpClient(new RecordingHandler(HttpStatusCode.Forbidden)), Settings());
 
+        await Assert.ThrowsAsync<HttpRequestException>(() =>
+            client.IdentifyAsync([new FeatureFlagSubject(Ada, UserRole.Admin, AccountTier.Free, null)],
+                CancellationToken.None));
         await Assert.ThrowsAsync<HttpRequestException>(() => client.DeleteAsync(Ada, CancellationToken.None));
     }
 
@@ -161,6 +156,7 @@ public class PostHogPersonSyncTests
 
     private sealed class RecordingHandler(HttpStatusCode status) : HttpMessageHandler
     {
+        public HttpStatusCode Status { get; set; } = status;
         public List<HttpRequestMessage> Requests { get; } = [];
         public List<string> Bodies { get; } = [];
 
@@ -169,7 +165,7 @@ public class PostHogPersonSyncTests
         {
             Requests.Add(request);
             Bodies.Add(request.Content is null ? "" : await request.Content.ReadAsStringAsync(cancellationToken));
-            return new HttpResponseMessage(status) { Content = new StringContent("{}") };
+            return new HttpResponseMessage(Status) { Content = new StringContent("{}") };
         }
     }
 }

@@ -5,25 +5,21 @@ using Xunit;
 
 namespace Reelshelf.Test.Video;
 
-/// <summary>The job types each pool of workers may claim (<c>Transcoding:WorkerJobTypes</c>), as configuration sets them.</summary>
+/// <summary>The job types each pool of workers may claim (<c>Transcoding:WorkerJobTypes</c>) and presign lifetimes.</summary>
 public class TranscodingOptionsTests
 {
     private const string AwsSecret = "aws-overflow-secret-0123456789abcdef-01234";
 
     [Fact]
-    public void JobTypesFor_ReadsThePoolsList_IgnoringCaseAndSpaces()
+    public void JobTypesFor_NormalizesConfiguredPools_AndDefaultsUnsetOrBlankToEveryType()
     {
-        TranscodingOptions options = Bind(("Transcoding:WorkerJobTypes:aws", " transcode, Trim ,thumbnails,,trim"));
+        TranscodingOptions options = Bind(
+            ("Transcoding:WorkerJobTypes:aws", " transcode, Trim ,thumbnails,,trim"),
+            ("Transcoding:WorkerJobTypes:gcp", " , "));
 
         Assert.Equal(["transcode", "trim", "thumbnails"], options.JobTypesFor("aws"));
         Assert.Equal(["transcode", "trim", "thumbnails"], options.JobTypesFor("AWS"));
         Assert.Empty(options.WorkerJobTypeProblems());
-    }
-
-    [Fact]
-    public void JobTypesFor_IsEveryType_ForAPoolWithNoEntryOrAnEmptyOne()
-    {
-        TranscodingOptions options = Bind(("Transcoding:WorkerJobTypes:gcp", " , "));
 
         Assert.Empty(options.JobTypesFor("default"));
         Assert.Empty(options.JobTypesFor("gcp"));
@@ -57,6 +53,18 @@ public class TranscodingOptionsTests
         Assert.Equal(["asw", "default"], WorkerSecretsCheck.PoolsWithoutSecret(workers, options));
         workers.Secret = AwsSecret;
         Assert.Equal(["asw"], WorkerSecretsCheck.PoolsWithoutSecret(workers, options));
+    }
+
+    [Fact]
+    public void PresignedUrls_OutliveTheShortStaleAfter()
+    {
+        TranscodingOptions defaults = new();
+        Assert.Equal(TimeSpan.FromMinutes(5), defaults.StaleAfter);
+        Assert.Equal(TimeSpan.FromHours(2), TranscodeQueue.PresignLifetime(defaults));
+        Assert.Equal(TimeSpan.FromHours(6), TranscodeQueue.PresignLifetime(new TranscodingOptions { PresignLifetime = TimeSpan.FromHours(6) }));
+        // Never shorter than a job can still count as running, plus the hour a late upload gets.
+        Assert.Equal(TimeSpan.FromHours(4),
+            TranscodeQueue.PresignLifetime(new TranscodingOptions { StaleAfter = TimeSpan.FromHours(3), PresignLifetime = TimeSpan.FromMinutes(30) }));
     }
 
     private static TranscodingOptions Bind(params (string Key, string Value)[] settings)

@@ -17,24 +17,32 @@ namespace Reelshelf.Test.Video;
 public class R2ClipStatusRefreshTests
 {
     [PostgresFact]
-    public async Task Refresh_LeavesR2ClipsThatGotTheirBytesAlone()
+    public async Task Refresh_PurgesAbandonedAndUploadFailedClips_WhileLeavingActiveAndFreshClipsAlone()
     {
         await using TestDatabase test = await TestDatabase.CreateAsync();
         TimeSpan old = TimeSpan.FromDays(2);
         Guid uploaded = await test.AddClipAsync(VideoHostNames.R2, "uploaded", reservedAgo: old);
         Guid processing = await test.AddClipAsync(VideoHostNames.R2, "processing", reservedAgo: old, encodeProgress: 40);
+        Guid uploadFailed = await test.AddClipAsync(VideoHostNames.R2, "upload_failed", reservedAgo: old);
+        Guid abandoned = await test.AddClipAsync(VideoHostNames.R2, "awaiting_upload", reservedAgo: old);
         Guid fresh = await test.AddClipAsync(VideoHostNames.R2, "awaiting_upload", reservedAgo: TimeSpan.FromHours(1));
+
+        string abandonedUpload = test.R2.Open(R2ObjectKeys.Upload(abandoned));
+        test.R2.PutPart(abandonedUpload, 1, 8 * 1024 * 1024);
+        string freshUpload = test.R2.Open(R2ObjectKeys.Upload(fresh));
 
         await test.Service.RefreshClipStatusesAsync();
 
-        // Every clip is still there as it was.
-        List<(Guid Id, string State, int? Progress)> expected =
-        [
-            (uploaded, "uploaded", 0),
-            (processing, "processing", 40),
-            (fresh, "awaiting_upload", 0)
-        ];
-        Assert.Equal(expected, await test.ClipsAsync());
+        // The aged awaiting_upload's multipart upload is aborted and both aged abandoned/upload_failed clips are removed;
+        // uploaded, processing, and fresh awaiting_upload clips (and the fresh upload's parts) stay untouched.
+        Assert.Equal([abandonedUpload], test.R2.Aborted);
+        Assert.Equal([freshUpload], test.R2.Uploads.Keys);
+        List<(Guid Id, string State, int? Progress)> remaining = await test.ClipsAsync();
+        Assert.Equal(3, remaining.Count);
+        Assert.Contains((uploaded, "uploaded", 0), remaining);
+        Assert.Contains((processing, "processing", 40), remaining);
+        Assert.Contains((fresh, "awaiting_upload", 0), remaining);
+        Assert.DoesNotContain(remaining, clip => clip.Id == abandoned || clip.Id == uploadFailed);
     }
 
     [PostgresFact]
@@ -52,24 +60,6 @@ public class R2ClipStatusRefreshTests
         Assert.Equal((ClipVideoStatus.Processing, 40), (video.Status, video.EncodeProgress));
         Assert.False(ClipStatusRefreshService.IsAbandoned(video));
         Assert.Null(await host.GetVideoAsync(Guid.NewGuid()));
-    }
-
-    [PostgresFact]
-    public async Task Purge_AbortsAnAbandonedBrowserUpload_AndRemovesTheClip()
-    {
-        await using TestDatabase test = await TestDatabase.CreateAsync();
-        Guid abandoned = await test.AddClipAsync(VideoHostNames.R2, "awaiting_upload", reservedAgo: TimeSpan.FromDays(2));
-        Guid fresh = await test.AddClipAsync(VideoHostNames.R2, "awaiting_upload", reservedAgo: TimeSpan.FromHours(1));
-        string abandonedUpload = test.R2.Open(R2ObjectKeys.Upload(abandoned));
-        test.R2.PutPart(abandonedUpload, 1, 8 * 1024 * 1024);
-        string freshUpload = test.R2.Open(R2ObjectKeys.Upload(fresh));
-
-        await test.Service.RefreshClipStatusesAsync();
-
-        // The day-old upload's parts are freed and its clip is gone; the one still in progress is untouched.
-        Assert.Equal([abandonedUpload], test.R2.Aborted);
-        Assert.Equal([freshUpload], test.R2.Uploads.Keys);
-        Assert.Equal([fresh], (await test.ClipsAsync()).Select(clip => clip.Id));
     }
 
     private sealed class TestDatabase : IAsyncDisposable
@@ -158,5 +148,4 @@ public class R2ClipStatusRefreshTests
             }
         }
     }
-
 }

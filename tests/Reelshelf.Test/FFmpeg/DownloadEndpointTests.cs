@@ -40,17 +40,25 @@ public class DownloadEndpointTests
         MediaBaseUrl = "https://media-dev.example"
     };
 
-    [Theory]
-    [InlineData("Clip.mp4", "attachment; filename=\"Clip.mp4\"; filename*=UTF-8''Clip.mp4")]
-    [InlineData("Ace 1v3 (ranked).mp4",
-        "attachment; filename=\"Ace 1v3 (ranked).mp4\"; filename*=UTF-8''Ace%201v3%20%28ranked%29.mp4")]
-    [InlineData("Café — 100% it's over.mp4",
-        "attachment; filename=\"Caf_ _ 100% it's over.mp4\"; filename*=UTF-8''Caf%C3%A9%20%E2%80%94%20100%25%20it%27s%20over.mp4")]
-    [InlineData("清算 🎉.mp4", "attachment; filename=\"__ __.mp4\"; filename*=UTF-8''%E6%B8%85%E7%AE%97%20%F0%9F%8E%89.mp4")]
-    [InlineData("a\"b\\c.mp4", "attachment; filename=\"a_b_c.mp4\"; filename*=UTF-8''a%22b%5Cc.mp4")]
-    public void TheDisposition_QuotesAnAsciiName_AndCarriesTheExactOneAsRfc5987(string fileName, string expected)
+    [Fact]
+    public void TheDisposition_QuotesAnAsciiName_NeutralizesControlChars_AndCarriesTheExactOneAsRfc5987()
     {
-        Assert.Equal(expected, R2Downloads.AttachmentDisposition(fileName));
+        (string FileName, string Expected)[] cases =
+        [
+            ("Clip.mp4", "attachment; filename=\"Clip.mp4\"; filename*=UTF-8''Clip.mp4"),
+            ("Ace 1v3 (ranked).mp4",
+                "attachment; filename=\"Ace 1v3 (ranked).mp4\"; filename*=UTF-8''Ace%201v3%20%28ranked%29.mp4"),
+            ("Café — 100% it's over.mp4",
+                "attachment; filename=\"Caf_ _ 100% it's over.mp4\"; filename*=UTF-8''Caf%C3%A9%20%E2%80%94%20100%25%20it%27s%20over.mp4"),
+            ("清算 🎉.mp4", "attachment; filename=\"__ __.mp4\"; filename*=UTF-8''%E6%B8%85%E7%AE%97%20%F0%9F%8E%89.mp4"),
+            ("a\"b\\c.mp4", "attachment; filename=\"a_b_c.mp4\"; filename*=UTF-8''a%22b%5Cc.mp4"),
+            ("bad\r\nheader.mp4", "attachment; filename=\"bad__header.mp4\"; filename*=UTF-8''bad%0D%0Aheader.mp4")
+        ];
+
+        foreach ((string fileName, string expected) in cases)
+        {
+            Assert.Equal(expected, R2Downloads.AttachmentDisposition(fileName));
+        }
     }
 
     [Fact]
@@ -66,35 +74,33 @@ public class DownloadEndpointTests
     }
 
     [PostgresFact]
-    public async Task AnR2Clip_RedirectsItsOwner_ToR2()
+    public async Task AnR2Clip_RedirectsItsOwner_PlaylistCreator_AndCollaborator_ToR2()
     {
         await using DownloadApi api = await DownloadApi.StartAsync();
         Guid owner = Guid.NewGuid();
-        Guid clipId = await api.AddClipAsync(owner, VideoHostNames.R2, "ready", "Ace: 1v3 / ranked?", version: 2);
-
-        using HttpResponseMessage response = await api.GetAsync(clipId, owner);
-
-        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
-        Assert.Contains("no-store", response.Headers.CacheControl?.ToString());
-        AssertDownloadUrl(response.Headers.Location!, clipId, 2, "Ace 1v3 ranked.mp4");
-    }
-
-    [PostgresFact]
-    public async Task AnR2Clip_RedirectsAPlaylistCollaborator()
-    {
-        await using DownloadApi api = await DownloadApi.StartAsync();
+        Guid creator = Guid.NewGuid();
         Guid collaborator = Guid.NewGuid();
-        Guid clipId = await api.AddClipAsync(Guid.NewGuid(), VideoHostNames.R2, "ready", "Shared");
-        await api.SharePlaylistAsync(clipId, collaborator);
+        Guid ownedClip = await api.AddClipAsync(owner, VideoHostNames.R2, "ready", "Ace: 1v3 / ranked?", version: 2);
+        Guid sharedClip = await api.AddClipAsync(Guid.NewGuid(), VideoHostNames.R2, "ready", "Shared");
+        await api.SharePlaylistAsync(sharedClip, creator, collaborator);
 
-        using HttpResponseMessage response = await api.GetAsync(clipId, collaborator);
+        using HttpResponseMessage ownerResponse = await api.GetAsync(ownedClip, owner);
+        using HttpResponseMessage creatorResponse = await api.GetAsync(sharedClip, creator);
+        using HttpResponseMessage collaboratorResponse = await api.GetAsync(sharedClip, collaborator);
 
-        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
-        AssertDownloadUrl(response.Headers.Location!, clipId, 1, "Shared.mp4");
+        Assert.Equal(HttpStatusCode.Redirect, ownerResponse.StatusCode);
+        Assert.Contains("no-store", ownerResponse.Headers.CacheControl?.ToString());
+        AssertDownloadUrl(ownerResponse.Headers.Location!, ownedClip, 2, "Ace 1v3 ranked.mp4");
+
+        Assert.Equal(HttpStatusCode.Redirect, creatorResponse.StatusCode);
+        AssertDownloadUrl(creatorResponse.Headers.Location!, sharedClip, 1, "Shared.mp4");
+
+        Assert.Equal(HttpStatusCode.Redirect, collaboratorResponse.StatusCode);
+        AssertDownloadUrl(collaboratorResponse.Headers.Location!, sharedClip, 1, "Shared.mp4");
     }
 
     [PostgresFact]
-    public async Task AnR2Clip_IsNotFound_ForAStranger_OrBeforeItIsReady()
+    public async Task AnR2Clip_IsNotFound_ForAStranger_BeforeItIsReady_OrWithoutDownloadsHost_AndUnauthorizedWhenSignedOut()
     {
         await using DownloadApi api = await DownloadApi.StartAsync();
         Guid owner = Guid.NewGuid();
@@ -111,6 +117,12 @@ public class DownloadEndpointTests
         Assert.Equal(HttpStatusCode.NotFound, notReady.StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, signedOut.StatusCode);
+
+        // When no download host is registered for the clip's host (e.g., R2 unconfigured), download returns 404.
+        await using DownloadApi noDownloads = await DownloadApi.StartAsync(registerDownloads: false);
+        Guid readyWithoutHost = await noDownloads.AddClipAsync(owner, VideoHostNames.R2, "ready", "Mine");
+        using HttpResponseMessage unregisteredHost = await noDownloads.GetAsync(readyWithoutHost, owner);
+        Assert.Equal(HttpStatusCode.NotFound, unregisteredHost.StatusCode);
     }
 
     private static void AssertDownloadUrl(Uri url, Guid clipId, int version, string fileName)
@@ -151,7 +163,7 @@ public class DownloadEndpointTests
             _storage = storage;
         }
 
-        public static async Task<DownloadApi> StartAsync()
+        public static async Task<DownloadApi> StartAsync(bool registerDownloads = true)
         {
             DefaultTypeMap.MatchNamesWithUnderscores = true;
             string schema = $"download_test_{Guid.NewGuid():N}";
@@ -184,7 +196,10 @@ public class DownloadEndpointTests
             builder.Services.AddScoped(_ => dataSource.CreateConnection());
             builder.Services.AddScoped<ClipsStatements>();
             builder.Services.AddScoped<ClipVideoHosts>();
-            builder.Services.AddKeyedSingleton<IClipVideoDownloads>(VideoHostNames.R2, new R2Downloads(storage));
+            if (registerDownloads)
+            {
+                builder.Services.AddKeyedSingleton<IClipVideoDownloads>(VideoHostNames.R2, new R2Downloads(storage));
+            }
 
             WebApplication app = builder.Build();
             app.UseAuthentication();
@@ -226,15 +241,15 @@ public class DownloadEndpointTests
             return clipId;
         }
 
-        /// <summary>Puts the clip in someone else's playlist that <paramref name="collaborator"/> collaborates on.</summary>
-        public async Task SharePlaylistAsync(Guid clipId, Guid collaborator)
+        /// <summary>Puts the clip in a playlist created by <paramref name="creator"/> with <paramref name="collaborator"/>.</summary>
+        public async Task SharePlaylistAsync(Guid clipId, Guid creator, Guid collaborator)
         {
             Guid playlistId = Guid.NewGuid();
             await _connection.ExecuteAsync("""
                 INSERT INTO playlists (id, creator_user_id) VALUES (@PlaylistId, @Creator);
                 INSERT INTO playlist_collaborators (playlist_id, user_id) VALUES (@PlaylistId, @Collaborator);
                 INSERT INTO playlist_clips (playlist_id, clip_id) VALUES (@PlaylistId, @ClipId);
-                """, new { PlaylistId = playlistId, Creator = Guid.NewGuid(), Collaborator = collaborator, ClipId = clipId });
+                """, new { PlaylistId = playlistId, Creator = creator, Collaborator = collaborator, ClipId = clipId });
         }
 
         public async Task<HttpResponseMessage> GetAsync(Guid videoId, Guid? user)

@@ -51,7 +51,7 @@ describe("LegendPicker", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("shows the legend picked, starts on it, and clears it", () => {
+  it("shows the legend picked, focuses it on open, and clears it", () => {
     const onChange = renderPicker("Octane");
     const trigger = screen.getByRole("button", {
       name: "Played as Octane. Change legend",
@@ -66,24 +66,18 @@ describe("LegendPicker", () => {
     expect(onChange).toHaveBeenCalledTimes(2);
   });
 
-  it("closes on Escape and hands focus back to its button", () => {
+  it("closes on Escape (restoring focus to trigger) and on outside pointerDown", () => {
     renderPicker();
     openPanel();
 
     fireEvent.keyDown(document, { key: "Escape" });
-
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(document.activeElement).toBe(
       screen.getByRole("button", { name: "Filter by legend" }),
     );
-  });
 
-  it("closes when the page outside it is pressed", () => {
-    renderPicker();
     openPanel();
-
     fireEvent.pointerDown(document.body);
-
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 });

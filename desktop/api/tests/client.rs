@@ -21,108 +21,136 @@ fn signed_in(server: &MockServer) -> ApiClient {
     client
 }
 
-fn plan() -> serde_json::Value {
+fn monitor(server: &MockServer) -> ApiClient {
+    let client = ApiClient::for_app(reqwest::Client::new(), ClientApp::Monitor, &server.uri(), VERSION);
+    client.set_token(Some(TOKEN.to_owned()));
+    client
+}
+
+fn plan_json() -> serde_json::Value {
     json!({
         "tier": "free", "clip_count": 3, "clip_limit": 100, "new_clips_last30_days": 3, "new_clip_limit": 200,
         "max_clip_seconds": 60, "storage_used_bytes": 1024, "has_transcripts": false, "billing_enabled": true,
         "can_manage_billing": false, "subscription": null, "clips_over_limit": 0, "over_limit_deletes_at": null,
-        "free_clip_limit": 100, "over_limit_grace_days": 14, "can_change_plan": false, "granted_tier": null
+        "free_clip_limit": 100, "over_limit_grace_days": 14, "can_change_plan": false, "granted_tier": null,
+        "unknown_future_field": true
     })
-}
-
-/// A plan the server answers with `status` and `body`, read signed in.
-async fn plan_answering(status: u16, body: serde_json::Value) -> ApiError {
-    let server = MockServer::start().await;
-    Mock::given(method("GET"))
-        .and(path("/api/me/plan"))
-        .respond_with(ResponseTemplate::new(status).set_body_json(body))
-        .mount(&server)
-        .await;
-    signed_in(&server).plan().await.unwrap_err()
 }
 
 fn problem(title: &str, detail: &str) -> serde_json::Value {
     json!({ "type": null, "title": title, "status": 0, "detail": detail, "instance": "/api" })
 }
 
+fn device_auth_json() -> serde_json::Value {
+    json!({
+        "device_code": "dc", "user_code": "BCDFGHJK", "verification_uri": "https://reelshelf.app/device",
+        "verification_uri_complete": "https://reelshelf.app/device?code=BCDF-GHJK", "interval": 5, "expires_in": 600
+    })
+}
+
 #[tokio::test]
-async fn api_requests_carry_the_token_and_the_client_header() {
+async fn auth_and_client_headers_follow_token_lifecycle_and_app_identity() {
     let server = MockServer::start().await;
     Mock::given(method("GET"))
         .and(path("/api/me/plan"))
         .and(header("authorization", format!("Bearer {TOKEN}").as_str()))
         .and(header(CLIENT_HEADER, "uploader/1.2.3"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(plan()))
+        .respond_with(ResponseTemplate::new(200).set_body_json(plan_json()))
         .expect(1)
         .mount(&server)
         .await;
-
-    let plan = signed_in(&server).plan().await.unwrap();
-    assert_eq!(plan.max_clip_seconds, Some(60));
-    assert_eq!(plan.subscription, None);
-}
-
-#[tokio::test]
-async fn without_a_token_no_authorization_header_is_sent() {
-    let server = MockServer::start().await;
     Mock::given(method("POST"))
         .and(path("/api/devices/authorize"))
         .and(header(CLIENT_HEADER, "uploader/1.2.3"))
         .and(body_json(json!({ "device_name": "Desk PC" })))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "device_code": "dc", "user_code": "BCDFGHJK", "verification_uri": "https://reelshelf.app/device",
-            "verification_uri_complete": "https://reelshelf.app/device?code=BCDF-GHJK", "interval": 5, "expires_in": 600
-        })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(device_auth_json()))
+        .expect(1)
         .mount(&server)
         .await;
-
-    let started = client(&server).authorize_device("Desk PC").await.unwrap();
-    assert_eq!(started.user_code, "BCDFGHJK");
-    assert_eq!(started.interval, 5);
-
-    let requests = server.received_requests().await.unwrap();
-    assert!(requests[0].headers.get("authorization").is_none());
-}
-
-#[tokio::test]
-async fn a_cleared_token_stops_being_sent() {
-    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/devices/authorize"))
+        .and(header(CLIENT_HEADER, "monitor/1.2.3"))
+        .and(body_json(json!({ "device_name": "Studio Mac", "client": "monitor" })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(device_auth_json()))
+        .expect(1)
+        .mount(&server)
+        .await;
     Mock::given(method("GET"))
         .and(path("/api/games/categories"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
+        .expect(2)
         .mount(&server)
         .await;
-    let client = signed_in(&server);
-    client.set_token(None);
 
-    assert!(client.game_categories().await.unwrap().is_empty());
+    // Unsigned uploader sends client header without authorization.
+    let uploader = client(&server);
+    let started = uploader.authorize_device("Desk PC").await.unwrap();
+    assert_eq!(started.user_code, "BCDFGHJK");
+    assert_eq!(started.interval, 5);
+
+    // Setting a token sends Bearer auth, while Debug never leaks the secret.
+    uploader.set_token(Some(TOKEN.to_owned()));
+    assert!(!format!("{uploader:?}").contains(TOKEN));
+    assert!(format!("{uploader:?}").contains("signed_in: true"));
+    uploader.plan().await.unwrap();
+
+    // Clearing via None or an empty string stops sending Authorization.
+    uploader.set_token(None);
+    assert!(uploader.game_categories().await.unwrap().is_empty());
+
+    uploader.set_token(Some(String::new()));
+    assert_eq!(uploader.token(), None);
+    assert!(uploader.game_categories().await.unwrap().is_empty());
+
+    // Monitor identifies itself in both the client header and authorize payload.
+    let monitor_client = ApiClient::for_app(reqwest::Client::new(), ClientApp::Monitor, &server.uri(), VERSION);
+    monitor_client.authorize_device("Studio Mac").await.unwrap();
+
     let requests = server.received_requests().await.unwrap();
+    assert_eq!(requests.len(), 5);
     assert!(requests[0].headers.get("authorization").is_none());
+    assert!(requests[1].headers.get("authorization").is_some());
+    assert!(requests[2].headers.get("authorization").is_none());
+    assert!(requests[3].headers.get("authorization").is_none());
+    assert!(requests[4].headers.get("authorization").is_none());
 }
 
 #[tokio::test]
-async fn reads_the_books() {
+async fn uploader_reads_plan_and_books_ignoring_extra_fields() {
     let server = MockServer::start().await;
     let id = Uuid::new_v4();
+    Mock::given(method("GET"))
+        .and(path("/api/me/plan"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(plan_json()))
+        .expect(1)
+        .mount(&server)
+        .await;
     Mock::given(method("GET"))
         .and(path("/api/games/categories"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!([{
             "id": id, "name": "Apex Legends", "slug": "apex-legends", "cover_url": null, "key_art_url": null,
             "game_logo_url": null, "is_custom": false, "cloth_color": "#336699", "extra": "ignored"
         }])))
+        .expect(1)
         .mount(&server)
         .await;
 
-    let books = signed_in(&server).game_categories().await.unwrap();
+    let client = signed_in(&server);
+    let plan = client.plan().await.unwrap();
+    assert_eq!(plan.max_clip_seconds, Some(60));
+    assert_eq!(plan.subscription, None);
+
+    let books = client.game_categories().await.unwrap();
     assert_eq!(books.len(), 1);
     assert_eq!(books[0].id, id);
     assert_eq!(books[0].cloth_color.as_deref(), Some("#336699"));
 }
 
 #[tokio::test]
-async fn create_video_sends_the_document_query() {
+async fn create_video_sends_optional_query_params_and_maps_conflict() {
     let server = MockServer::start().await;
     let category = Uuid::new_v4();
+    let conflict_category = Uuid::new_v4();
     let clip = Uuid::new_v4();
     Mock::given(method("POST"))
         .and(path(format!("/api/clips/categories/{category}/videos")))
@@ -141,8 +169,15 @@ async fn create_video_sends_the_document_query() {
         .expect(1)
         .mount(&server)
         .await;
+    Mock::given(method("POST"))
+        .and(path(format!("/api/clips/categories/{conflict_category}/videos")))
+        .respond_with(ResponseTemplate::new(409).set_body_json("A video with this MD5 hash already exists"))
+        .expect(1)
+        .mount(&server)
+        .await;
 
-    let created = signed_in(&server)
+    let client = signed_in(&server);
+    let created = client
         .create_video(
             category,
             &CreateVideoQuery {
@@ -157,19 +192,10 @@ async fn create_video_sends_the_document_query() {
     assert_eq!(created.clip_id, clip);
     assert_eq!(created.upload.protocol, UploadTarget::S3_MULTIPART);
     assert_eq!(created.upload.multipart.unwrap().part_count, 2);
-}
 
-#[tokio::test]
-async fn create_video_leaves_out_what_it_hasnt() {
-    let server = MockServer::start().await;
-    Mock::given(method("POST"))
-        .respond_with(ResponseTemplate::new(409).set_body_json("A video with this MD5 hash already exists"))
-        .mount(&server)
-        .await;
-
-    let error = signed_in(&server)
+    let error = client
         .create_video(
-            Uuid::new_v4(),
+            conflict_category,
             &CreateVideoQuery {
                 video_title: "Clip".into(),
                 file_size: 1,
@@ -184,14 +210,15 @@ async fn create_video_leaves_out_what_it_hasnt() {
     };
     assert_eq!(problem.message(), Some("A video with this MD5 hash already exists"));
 
-    let request = &server.received_requests().await.unwrap()[0];
-    assert_eq!(request.url.query(), Some("videoTitle=Clip&fileSize=1"));
+    let requests = server.received_requests().await.unwrap();
+    assert_eq!(requests[1].url.query(), Some("videoTitle=Clip&fileSize=1"));
 }
 
 #[tokio::test]
-async fn multipart_calls_send_their_bodies() {
+async fn multipart_upload_flow_and_unknown_status_fallback() {
     let server = MockServer::start().await;
     let clip = Uuid::new_v4();
+    let future_clip = Uuid::new_v4();
     let base = format!("/api/clips/videos/{clip}/upload");
     Mock::given(method("POST"))
         .and(path(format!("{base}/parts")))
@@ -200,6 +227,7 @@ async fn multipart_calls_send_their_bodies() {
             "parts": [{ "part_number": 1, "url": "https://r2/1" }, { "part_number": 2, "url": "https://r2/2" }],
             "expires_at": "2026-11-08T13:00:00Z"
         })))
+        .expect(1)
         .mount(&server)
         .await;
     Mock::given(method("GET"))
@@ -208,6 +236,7 @@ async fn multipart_calls_send_their_bodies() {
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "parts": [{ "part_number": 1, "etag": "\"e1\"", "size": 8388608 }]
         })))
+        .expect(1)
         .mount(&server)
         .await;
     Mock::given(method("POST"))
@@ -217,10 +246,17 @@ async fn multipart_calls_send_their_bodies() {
             "parts": [{ "part_number": 1, "etag": "\"e1\"" }, { "part_number": 2, "etag": "\"e2\"" }]
         })))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "clip_id": clip, "status": "uploaded" })))
+        .expect(1)
         .mount(&server)
         .await;
-    let client = signed_in(&server);
+    Mock::given(method("POST"))
+        .and(path(format!("/api/clips/videos/{future_clip}/upload/complete")))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "clip_id": future_clip, "status": "queued" })))
+        .expect(1)
+        .mount(&server)
+        .await;
 
+    let client = signed_in(&server);
     let urls = client
         .presign_parts(
             clip,
@@ -256,20 +292,10 @@ async fn multipart_calls_send_their_bodies() {
         .await
         .unwrap();
     assert_eq!(completed.status, ClipVideoStatus::Uploaded);
-}
 
-#[tokio::test]
-async fn an_unknown_status_reads_as_unknown() {
-    let server = MockServer::start().await;
-    let clip = Uuid::new_v4();
-    Mock::given(method("POST"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "clip_id": clip, "status": "queued" })))
-        .mount(&server)
-        .await;
-
-    let completed = signed_in(&server)
+    let unknown = client
         .complete_upload(
-            clip,
+            future_clip,
             &CompleteUploadRequest {
                 upload_id: "u".into(),
                 parts: vec![],
@@ -277,16 +303,23 @@ async fn an_unknown_status_reads_as_unknown() {
         )
         .await
         .unwrap();
-    assert_eq!(completed.status, ClipVideoStatus::Unknown);
+    assert_eq!(unknown.status, ClipVideoStatus::Unknown);
 }
 
 #[tokio::test]
-async fn delete_clip_and_sign_out_need_no_body() {
+async fn delete_clip_and_sign_out_handle_empty_bodies_and_forbidden() {
     let server = MockServer::start().await;
-    let clip = Uuid::new_v4();
+    let allowed = Uuid::new_v4();
+    let forbidden = Uuid::new_v4();
     Mock::given(method("DELETE"))
-        .and(path(format!("/api/clips/videos/{clip}")))
+        .and(path(format!("/api/clips/videos/{allowed}")))
         .respond_with(ResponseTemplate::new(200))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path(format!("/api/clips/videos/{forbidden}")))
+        .respond_with(ResponseTemplate::new(403))
         .expect(1)
         .mount(&server)
         .await;
@@ -297,21 +330,12 @@ async fn delete_clip_and_sign_out_need_no_body() {
         .expect(1)
         .mount(&server)
         .await;
+
     let client = signed_in(&server);
-
-    client.delete_clip(clip).await.unwrap();
+    client.delete_clip(allowed).await.unwrap();
     client.sign_out_device().await.unwrap();
-}
 
-#[tokio::test]
-async fn a_device_deleting_a_clip_it_may_not_is_forbidden() {
-    let server = MockServer::start().await;
-    Mock::given(method("DELETE"))
-        .respond_with(ResponseTemplate::new(403))
-        .mount(&server)
-        .await;
-
-    let error = signed_in(&server).delete_clip(Uuid::new_v4()).await.unwrap_err();
+    let error = client.delete_clip(forbidden).await.unwrap_err();
     assert!(
         matches!(
             error,
@@ -322,21 +346,33 @@ async fn a_device_deleting_a_clip_it_may_not_is_forbidden() {
         ),
         "{error:?}"
     );
+    assert!(!error.is_transient());
 }
 
 #[tokio::test]
-async fn unauthorized_with_a_token_is_signed_out() {
-    let error = plan_answering(401, json!(null)).await;
-    assert!(matches!(error, ApiError::SignedOut), "{error:?}");
-}
-
-#[tokio::test]
-async fn unauthorized_without_a_token_is_just_a_status() {
+async fn auth_and_version_errors_distinguish_token_presence_and_body() {
     let server = MockServer::start().await;
     Mock::given(method("GET"))
-        .respond_with(ResponseTemplate::new(401))
+        .and(path("/api/me/plan"))
+        .respond_with(ResponseTemplate::new(401).set_body_json(json!(null)))
         .mount(&server)
         .await;
+    Mock::given(method("GET"))
+        .and(path("/api/games/categories"))
+        .respond_with(ResponseTemplate::new(426).set_body_json(json!({
+            "error": "client_too_old", "minimum_version": "1.3"
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api/me"))
+        .respond_with(ResponseTemplate::new(426))
+        .mount(&server)
+        .await;
+
+    let error = signed_in(&server).plan().await.unwrap_err();
+    assert!(matches!(error, ApiError::SignedOut), "{error:?}");
+    assert!(!error.is_transient());
 
     let error = client(&server).plan().await.unwrap_err();
     assert!(
@@ -349,108 +385,144 @@ async fn unauthorized_without_a_token_is_just_a_status() {
         ),
         "{error:?}"
     );
-}
 
-#[tokio::test]
-async fn upgrade_required_names_the_minimum_version() {
-    let error = plan_answering(426, json!({ "error": "client_too_old", "minimum_version": "1.3" })).await;
+    let error = signed_in(&server).game_categories().await.unwrap_err();
     let ApiError::UpdateRequired { minimum_version } = error else {
         panic!("{error:?}")
     };
     assert_eq!(minimum_version.as_deref(), Some("1.3"));
-}
 
-#[tokio::test]
-async fn upgrade_required_without_a_body_still_maps() {
-    let server = MockServer::start().await;
-    Mock::given(method("GET"))
-        .respond_with(ResponseTemplate::new(426))
-        .mount(&server)
-        .await;
-
-    // Even a request without a token is refused for its version.
-    let error = client(&server).plan().await.unwrap_err();
+    // Even a request without a token or body maps 426 to UpdateRequired.
+    let error = client(&server).me().await.unwrap_err();
     assert!(
         matches!(error, ApiError::UpdateRequired { minimum_version: None }),
         "{error:?}"
     );
+    assert!(!error.is_transient());
 }
 
 #[tokio::test]
-async fn a_full_plan_is_forbidden_with_its_title() {
-    let error = plan_answering(403, problem("Plan Limit Reached", "Your plan keeps 100 clips.")).await;
-    let ApiError::Forbidden(problem) = error else {
-        panic!("{error:?}")
+async fn http_problem_statuses_transience_and_decode_failures() {
+    let server = MockServer::start().await;
+
+    // Problem::message falls back from detail to title, or None when empty.
+    assert_eq!(
+        Problem {
+            title: Some("Title".into()),
+            detail: Some("Detail".into()),
+        }
+        .message(),
+        Some("Detail")
+    );
+    assert_eq!(
+        Problem {
+            title: Some("Only Title".into()),
+            detail: None,
+        }
+        .message(),
+        Some("Only Title")
+    );
+    assert_eq!(Problem::default().message(), None);
+
+    let mount_plan = |status: u16, body: serde_json::Value| {
+        Mock::given(method("GET"))
+            .and(path("/api/me/plan"))
+            .respond_with(ResponseTemplate::new(status).set_body_json(body))
+            .up_to_n_times(1)
     };
-    assert!(problem.is_plan_limit());
-    assert_eq!(problem.message(), Some("Your plan keeps 100 clips."));
-}
 
-#[tokio::test]
-async fn another_forbidden_is_not_a_full_plan() {
-    let error = plan_answering(403, problem("Forbidden", "No.")).await;
-    let ApiError::Forbidden(problem) = error else {
-        panic!("{error:?}")
+    // 403 plan-limit vs generic 403
+    mount_plan(403, problem("Plan Limit Reached", "Your plan keeps 100 clips."))
+        .mount(&server)
+        .await;
+    let err = signed_in(&server).plan().await.unwrap_err();
+    let ApiError::Forbidden(p) = &err else {
+        panic!("{err:?}")
     };
-    assert!(!problem.is_plan_limit());
-}
+    assert!(p.is_plan_limit());
+    assert_eq!(p.message(), Some("Your plan keeps 100 clips."));
+    assert!(!err.is_transient());
 
-#[tokio::test]
-async fn not_found_maps() {
-    let error = plan_answering(404, problem("Resource Not Found", "Clip x was not found")).await;
-    assert!(matches!(error, ApiError::NotFound(_)), "{error:?}");
-}
+    mount_plan(403, problem("Forbidden", "No.")).mount(&server).await;
+    let err = signed_in(&server).plan().await.unwrap_err();
+    let ApiError::Forbidden(p) = &err else {
+        panic!("{err:?}")
+    };
+    assert!(!p.is_plan_limit());
+    assert!(!err.is_transient());
 
-#[tokio::test]
-async fn unprocessable_keeps_its_message() {
-    let error = plan_answering(
+    // 404, 422, 503
+    mount_plan(404, problem("Resource Not Found", "Clip x was not found"))
+        .mount(&server)
+        .await;
+    let err = signed_in(&server).plan().await.unwrap_err();
+    assert!(matches!(err, ApiError::NotFound(_)) && !err.is_transient(), "{err:?}");
+
+    mount_plan(
         422,
         problem("Unprocessable Content", "The clip is longer than 60 seconds"),
     )
+    .mount(&server)
     .await;
-    let ApiError::Unprocessable(problem) = error else {
-        panic!("{error:?}")
+    let err = signed_in(&server).plan().await.unwrap_err();
+    let ApiError::Unprocessable(p) = &err else {
+        panic!("{err:?}")
     };
-    assert_eq!(problem.message(), Some("The clip is longer than 60 seconds"));
-}
+    assert_eq!(p.message(), Some("The clip is longer than 60 seconds"));
+    assert!(!err.is_transient());
 
-#[tokio::test]
-async fn unavailable_maps_and_is_transient() {
-    let error = plan_answering(503, problem("Service Unavailable", "try again")).await;
-    assert!(matches!(error, ApiError::Unavailable(_)), "{error:?}");
-    assert!(error.is_transient());
-}
+    mount_plan(503, problem("Service Unavailable", "try again"))
+        .mount(&server)
+        .await;
+    let err = signed_in(&server).plan().await.unwrap_err();
+    assert!(matches!(err, ApiError::Unavailable(_)) && err.is_transient(), "{err:?}");
 
-#[tokio::test]
-async fn other_statuses_keep_their_status() {
-    let error = plan_answering(500, problem("An error occurred", "later")).await;
-    let ApiError::Status { status, problem } = &error else {
-        panic!("{error:?}")
-    };
-    assert_eq!(*status, StatusCode::INTERNAL_SERVER_ERROR);
-    assert_eq!(problem.title.as_deref(), Some("An error occurred"));
-    assert!(error.is_transient());
-
-    let error = plan_answering(400, json!("Give the device a name")).await;
+    // 500, 400 (plain JSON string), 429
+    mount_plan(500, problem("An error occurred", "later"))
+        .mount(&server)
+        .await;
+    let err = signed_in(&server).plan().await.unwrap_err();
     assert!(
-        matches!(&error, ApiError::Status { status: StatusCode::BAD_REQUEST, problem } if problem.message() == Some("Give the device a name")),
-        "{error:?}"
+        matches!(&err, ApiError::Status { status: StatusCode::INTERNAL_SERVER_ERROR, problem } if problem.title.as_deref() == Some("An error occurred")),
+        "{err:?}"
     );
-    assert!(!error.is_transient());
+    assert!(err.is_transient());
 
-    let error = plan_answering(429, json!(null)).await;
-    assert!(error.is_transient());
+    mount_plan(400, json!("Give the device a name")).mount(&server).await;
+    let err = signed_in(&server).plan().await.unwrap_err();
+    assert!(
+        matches!(&err, ApiError::Status { status: StatusCode::BAD_REQUEST, problem } if problem.message() == Some("Give the device a name")),
+        "{err:?}"
+    );
+    assert!(!err.is_transient());
+
+    mount_plan(429, json!(null)).mount(&server).await;
+    let err = signed_in(&server).plan().await.unwrap_err();
+    assert!(err.is_transient(), "{err:?}");
+
+    // 200 with unreadable JSON -> Decode (not transient)
+    mount_plan(200, json!({ "tier": 3 })).mount(&server).await;
+    let err = signed_in(&server).plan().await.unwrap_err();
+    assert!(matches!(err, ApiError::Decode(_)) && !err.is_transient(), "{err:?}");
+
+    // Ops endpoints keep flag-off (404) and permission-refused (403) apart.
+    Mock::given(method("GET"))
+        .and(path("/api/admin/ops/storage"))
+        .respond_with(ResponseTemplate::new(404))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api/admin/ops/ai"))
+        .respond_with(ResponseTemplate::new(403))
+        .mount(&server)
+        .await;
+    let mon = monitor(&server);
+    assert!(matches!(mon.ops_storage().await, Err(ApiError::NotFound(_))));
+    assert!(matches!(mon.ops_ai().await, Err(ApiError::Forbidden(_))));
 }
 
 #[tokio::test]
-async fn a_body_it_cant_read_is_a_decode_error() {
-    let error = plan_answering(200, json!({ "tier": 3 })).await;
-    assert!(matches!(error, ApiError::Decode(_)), "{error:?}");
-}
-
-#[tokio::test]
-async fn no_server_is_a_network_error() {
-    // A port nothing listens on any more (wiremock keeps its servers running in a pool).
+async fn no_server_is_a_transient_network_error() {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let uri = format!("http://{}", listener.local_addr().unwrap());
     drop(listener);
@@ -460,31 +532,29 @@ async fn no_server_is_a_network_error() {
     assert!(error.is_transient());
 }
 
-async fn poll_answering(status: u16, body: serde_json::Value) -> Result<DeviceTokenPoll, ApiError> {
+#[tokio::test]
+async fn device_token_poll_handles_grant_rfc8628_codes_and_errors() {
     let server = MockServer::start().await;
-    Mock::given(method("POST"))
-        .and(path("/api/devices/token"))
-        .and(body_json(json!({ "device_code": "dc" })))
-        .respond_with(ResponseTemplate::new(status).set_body_json(body))
+    let mount_poll = |status: u16, body: serde_json::Value| {
+        Mock::given(method("POST"))
+            .and(path("/api/devices/token"))
+            .and(body_json(json!({ "device_code": "dc" })))
+            .respond_with(ResponseTemplate::new(status).set_body_json(body))
+            .up_to_n_times(1)
+    };
+    let client = client(&server);
+
+    // Granted token stays out of Debug.
+    mount_poll(200, json!({ "access_token": TOKEN, "token_type": "Bearer" }))
         .mount(&server)
         .await;
-    client(&server).poll_device_token("dc").await
-}
-
-#[tokio::test]
-async fn the_poll_answers_the_token_once_allowed() {
-    let poll = poll_answering(200, json!({ "access_token": TOKEN, "token_type": "Bearer" }))
-        .await
-        .unwrap();
-    let DeviceTokenPoll::Granted(token) = poll else {
-        panic!("{poll:?}")
+    let DeviceTokenPoll::Granted(token) = client.poll_device_token("dc").await.unwrap() else {
+        panic!("expected granted token");
     };
     assert_eq!(token.access_token, TOKEN);
-    assert!(!format!("{token:?}").contains(TOKEN), "the token stays out of Debug");
-}
+    assert!(!format!("{token:?}").contains(TOKEN));
 
-#[tokio::test]
-async fn the_poll_reads_each_rfc_8628_code() {
+    // Every RFC 8628 code + unknown fallback.
     for (code, expected) in [
         ("authorization_pending", DeviceTokenErrorCode::AuthorizationPending),
         ("slow_down", DeviceTokenErrorCode::SlowDown),
@@ -492,36 +562,35 @@ async fn the_poll_reads_each_rfc_8628_code() {
         ("access_denied", DeviceTokenErrorCode::AccessDenied),
         ("invalid_grant", DeviceTokenErrorCode::Other("invalid_grant".into())),
     ] {
-        let poll = poll_answering(400, json!({ "error": code })).await.unwrap();
+        mount_poll(400, json!({ "error": code })).mount(&server).await;
+        let poll = client.poll_device_token("dc").await.unwrap();
         assert_eq!(poll, DeviceTokenPoll::Refused(expected), "{code}");
     }
+
+    // Non-RFC errors: 426, non-object 400, transient 429.
+    mount_poll(426, json!({ "error": "client_too_old", "minimum_version": "2.0" }))
+        .mount(&server)
+        .await;
+    assert!(matches!(
+        client.poll_device_token("dc").await,
+        Err(ApiError::UpdateRequired { .. })
+    ));
+
+    mount_poll(400, json!("not an error object")).mount(&server).await;
+    assert!(matches!(
+        client.poll_device_token("dc").await,
+        Err(ApiError::Status {
+            status: StatusCode::BAD_REQUEST,
+            ..
+        })
+    ));
+
+    mount_poll(429, json!(null)).mount(&server).await;
+    assert!(client.poll_device_token("dc").await.unwrap_err().is_transient());
 }
 
 #[tokio::test]
-async fn the_poll_maps_other_failures() {
-    let error = poll_answering(426, json!({ "error": "client_too_old", "minimum_version": "2.0" }))
-        .await
-        .unwrap_err();
-    assert!(matches!(error, ApiError::UpdateRequired { .. }), "{error:?}");
-
-    let error = poll_answering(400, json!("not an error object")).await.unwrap_err();
-    assert!(
-        matches!(
-            error,
-            ApiError::Status {
-                status: StatusCode::BAD_REQUEST,
-                ..
-            }
-        ),
-        "{error:?}"
-    );
-
-    let error = poll_answering(429, json!(null)).await.unwrap_err();
-    assert!(error.is_transient(), "{error:?}");
-}
-
-#[tokio::test]
-async fn a_part_goes_to_its_url_without_the_token_and_answers_its_etag() {
+async fn put_part_sends_raw_bytes_without_auth_checks_etag_and_maps_storage_errors() {
     let server = MockServer::start().await;
     Mock::given(method("PUT"))
         .and(path("/bucket/uploads/clip"))
@@ -531,8 +600,23 @@ async fn a_part_goes_to_its_url_without_the_token_and_answers_its_etag() {
         .expect(1)
         .mount(&server)
         .await;
-    let client = signed_in(&server);
+    Mock::given(method("PUT"))
+        .and(path("/unavailable"))
+        .respond_with(ResponseTemplate::new(503))
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/forbidden"))
+        .respond_with(ResponseTemplate::new(403))
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/no-etag"))
+        .respond_with(ResponseTemplate::new(200))
+        .mount(&server)
+        .await;
 
+    let client = signed_in(&server);
     let url = format!("{}/bucket/uploads/clip?partNumber=1&X-Amz-Signature=sig", server.uri());
     let etag = client.put_part(&url, b"hello".to_vec(), 5).await.unwrap();
     assert_eq!(etag, "\"abc\"");
@@ -541,72 +625,78 @@ async fn a_part_goes_to_its_url_without_the_token_and_answers_its_etag() {
     assert!(request.headers.get("authorization").is_none());
     assert!(request.headers.get(CLIENT_HEADER).is_none());
     assert_eq!(request.body, b"hello");
-}
 
-#[tokio::test]
-async fn a_part_storage_refuses_or_sends_no_etag_for_fails() {
-    let server = MockServer::start().await;
-    Mock::given(method("PUT"))
-        .and(path("/refused"))
-        .respond_with(ResponseTemplate::new(503))
-        .mount(&server)
-        .await;
-    Mock::given(method("PUT"))
-        .and(path("/no-etag"))
-        .respond_with(ResponseTemplate::new(200))
-        .mount(&server)
-        .await;
-    let client = signed_in(&server);
-
-    let error = client
-        .put_part(&format!("{}/refused", server.uri()), b"x".to_vec(), 1)
+    let unavailable = client
+        .put_part(&format!("{}/unavailable", server.uri()), b"x".to_vec(), 1)
         .await
         .unwrap_err();
-    assert!(
-        matches!(error, ApiError::Storage(StatusCode::SERVICE_UNAVAILABLE)),
-        "{error:?}"
-    );
-    assert!(error.is_transient());
+    assert!(matches!(
+        unavailable,
+        ApiError::Storage(StatusCode::SERVICE_UNAVAILABLE)
+    ));
+    assert!(unavailable.is_transient());
 
-    let error = client
+    let forbidden = client
+        .put_part(&format!("{}/forbidden", server.uri()), b"x".to_vec(), 1)
+        .await
+        .unwrap_err();
+    assert!(matches!(forbidden, ApiError::Storage(StatusCode::FORBIDDEN)));
+    assert!(!forbidden.is_transient());
+
+    let missing_etag = client
         .put_part(&format!("{}/no-etag", server.uri()), b"x".to_vec(), 1)
         .await
         .unwrap_err();
-    assert!(matches!(error, ApiError::MissingEtag), "{error:?}");
-}
-
-fn monitor(server: &MockServer) -> ApiClient {
-    let client = ApiClient::for_app(reqwest::Client::new(), ClientApp::Monitor, &server.uri(), VERSION);
-    client.set_token(Some(TOKEN.to_owned()));
-    client
+    assert!(matches!(missing_etag, ApiError::MissingEtag));
+    assert!(!missing_etag.is_transient());
 }
 
 #[tokio::test]
-async fn the_monitor_signs_in_as_the_monitor() {
+async fn monitor_reads_me_features_and_ops_endpoints() {
     let server = MockServer::start().await;
-    Mock::given(method("POST"))
-        .and(path("/api/devices/authorize"))
+    let me_id = Uuid::new_v4();
+    let user_id = Uuid::new_v4();
+    let run_id = Uuid::new_v4();
+    let clip_id = Uuid::new_v4();
+
+    Mock::given(method("GET"))
+        .and(path("/api/me"))
         .and(header(CLIENT_HEADER, "monitor/1.2.3"))
-        .and(body_json(json!({ "device_name": "Studio Mac", "client": "monitor" })))
+        .and(header("authorization", format!("Bearer {TOKEN}").as_str()))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "device_code": "dc", "user_code": "BCDFGHJK", "verification_uri": "https://reelshelf.app/device",
-            "verification_uri_complete": "https://reelshelf.app/device?code=BCDF-GHJK", "interval": 5, "expires_in": 600
+            "id": me_id, "username": "grace", "global_name": "Grace", "avatar": null,
+            "email": "grace@example.com", "suggested_email": null, "needs_onboarding": false,
+            "needs_username": false, "can_set_username": true, "is_admin": true, "color_scheme": "dark"
         })))
         .expect(1)
         .mount(&server)
         .await;
-
-    let monitor = ApiClient::for_app(reqwest::Client::new(), ClientApp::Monitor, &server.uri(), VERSION);
-    monitor.authorize_device("Studio Mac").await.unwrap();
-}
-
-#[tokio::test]
-async fn the_monitor_reads_the_ops_numbers() {
-    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api/me/features"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "enabled": ["ops-monitor", "paid-plans"]
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api/admin/ops/storage"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "generated_at": "2026-11-12T09:00:00Z",
+            "store": {
+                "configured": true, "kind": "s3", "region": "eu-central-1",
+                "endpoint_host": null, "bucket": "reelshelf-media", "media_base_url": "https://cdn.example.com"
+            },
+            "total": { "clips": 420, "bytes": 987654321, "binned_clips": 5, "binned_bytes": 12345 },
+            "by_tier": [{ "tier": "pro", "accounts": 3, "clips": 300, "bytes": 700000000 }],
+            "top_accounts": [{ "user_id": user_id, "username": "ada", "tier": "pro", "clips": 150, "bytes": 400000000 }],
+            "exports": { "held": 1, "held_bytes": 500000, "pending": 0, "running": 0 }
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
     Mock::given(method("GET"))
         .and(path("/api/admin/ops/transcoding"))
-        .and(header(CLIENT_HEADER, "monitor/1.2.3"))
-        .and(header("authorization", format!("Bearer {TOKEN}").as_str()))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "generated_at": "2026-11-12T09:00:00Z",
             "types": [{
@@ -616,24 +706,70 @@ async fn the_monitor_reads_the_ops_numbers() {
                 "last_day": { "succeeded": 200, "failed": 4, "exhausted": 1 }
             }],
             "recent_failures": [{
-                "run_id": "00000000-0000-0000-0000-000000000001", "clip_id": "00000000-0000-0000-0000-000000000002",
+                "run_id": run_id, "clip_id": clip_id,
                 "type": "transcode", "error": "ffmpeg exited 1", "attempts": 3, "finished_at": null
             }],
             "overflow": { "enabled": true, "max_tasks": 10, "running": null,
                 "pools": [{ "name": "ecs", "max_tasks": 4, "running": null }] },
             "aac_backfill": { "enabled": false, "remaining": 12 }
         })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api/admin/ops/ai"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "generated_at": "2026-11-12T09:00:00Z",
+            "queues": [{
+                "queue": "clip_summary",
+                "triggers": [{
+                    "name": "upload", "pending": 1, "retrying": 0, "running": 1, "stale_running": 0,
+                    "oldest_pending_age_seconds": 5.0,
+                    "last_hour": { "succeeded": 8, "failed": 0, "exhausted": 0 },
+                    "last_day": { "succeeded": 90, "failed": 2, "exhausted": 0 }
+                }],
+                "recent_failures": [{
+                    "run_id": run_id, "clip_id": clip_id, "trigger": "upload",
+                    "provider": "openrouter", "model": "claude-haiku", "error": "rate limited",
+                    "attempts": 2, "completed_at": null
+                }]
+            }],
+            "spend": [{
+                "queue": "clip_summary", "provider": "openrouter", "model": "claude-haiku",
+                "last_day": { "runs": 90, "input_tokens": 12000, "output_tokens": 3000, "cost_usd": 0.42, "unpriced_runs": 0 },
+                "last_month": { "runs": 1200, "input_tokens": 160000, "output_tokens": 40000, "cost_usd": 5.5, "unpriced_runs": 1 }
+            }]
+        })))
+        .expect(1)
         .mount(&server)
         .await;
 
-    let ops = monitor(&server).ops_transcoding().await.unwrap();
-    assert_eq!(ops.types[0].oldest_pending_age_seconds, 42.5);
-    assert_eq!(ops.recent_failures[0].job_type, "transcode");
-    assert_eq!(ops.overflow.pools[0].running, None);
+    let client = monitor(&server);
+    let me = client.me().await.unwrap();
+    assert_eq!(me.id, me_id);
+    assert!(me.is_admin);
+
+    let features = client.features().await.unwrap();
+    assert!(features.has(FeatureFlags::OPS_MONITOR));
+    assert!(!features.has("nonexistent"));
+
+    let storage = client.ops_storage().await.unwrap();
+    assert_eq!(storage.total.clips, 420);
+    assert_eq!(storage.top_accounts[0].user_id, user_id);
+    assert!(storage.bucket.is_none());
+
+    let transcoding = client.ops_transcoding().await.unwrap();
+    assert_eq!(transcoding.types[0].oldest_pending_age_seconds, 42.5);
+    assert_eq!(transcoding.recent_failures[0].job_type, "transcode");
+    assert_eq!(transcoding.overflow.pools[0].running, None);
+
+    let ai = client.ops_ai().await.unwrap();
+    assert_eq!(ai.queues[0].queue, "clip_summary");
+    assert_eq!(ai.spend[0].last_day.cost_usd, Some(0.42));
 }
 
 #[tokio::test]
-async fn the_monitor_reads_the_costs() {
+async fn monitor_reads_costs() {
     let server = MockServer::start().await;
     Mock::given(method("GET"))
         .and(path("/api/admin/ops/costs"))
@@ -649,11 +785,20 @@ async fn the_monitor_reads_the_costs() {
                 "breakdown": [{ "name": "Amazon Simple Storage Service", "amount": 30 }],
                 "balance": null, "revenue": null
             }, {
+                "provider": "stripe", "kind": "revenue", "status": "ok", "error": null,
+                "last_success_at": "2026-11-12T08:00:00Z", "currency": "USD", "month_to_date": 120.0,
+                "last_month": 95.0, "daily": [], "breakdown": [], "balance": null,
+                "revenue": {
+                    "gross_month_to_date": 120.0, "net_month_to_date": 110.0,
+                    "gross_last_month": 95.0, "net_last_month": 88.0
+                }
+            }, {
                 "provider": "anthropic", "kind": "cost", "status": "not_configured", "error": null,
                 "last_success_at": null, "currency": null, "month_to_date": null, "last_month": null,
                 "daily": [], "breakdown": [], "balance": null, "revenue": null
             }]
         })))
+        .expect(1)
         .mount(&server)
         .await;
 
@@ -665,49 +810,9 @@ async fn the_monitor_reads_the_costs() {
         chrono::NaiveDate::from_ymd_opt(2026, 11, 12).unwrap()
     );
     assert_eq!(aws.breakdown[0].amount, 30.0);
-    assert_eq!(costs.providers[1].status, "not_configured");
-    assert!(!costs.providers[1].is_revenue());
-}
-
-#[tokio::test]
-async fn ops_answers_the_flag_and_permission_refusals_apart() {
-    let server = MockServer::start().await;
-    Mock::given(method("GET"))
-        .and(path("/api/admin/ops/storage"))
-        .respond_with(ResponseTemplate::new(404))
-        .mount(&server)
-        .await;
-    Mock::given(method("GET"))
-        .and(path("/api/admin/ops/ai"))
-        .respond_with(ResponseTemplate::new(403))
-        .mount(&server)
-        .await;
-    let client = monitor(&server);
-    assert!(matches!(client.ops_storage().await, Err(ApiError::NotFound(_))));
-    assert!(matches!(client.ops_ai().await, Err(ApiError::Forbidden(_))));
-}
-
-#[tokio::test]
-async fn admin_reads_send_their_queries_only_when_given() {
-    let server = MockServer::start().await;
-    Mock::given(method("GET"))
-        .and(path("/api/admin/accounts"))
-        .and(query_param("query", "ada"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
-        .expect(1)
-        .mount(&server)
-        .await;
-    Mock::given(method("GET"))
-        .and(path("/api/admin/reports"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
-        .expect(1)
-        .mount(&server)
-        .await;
-    let client = monitor(&server);
-    assert!(client.find_accounts(Some("ada")).await.unwrap().is_empty());
-    assert!(client.content_reports(None).await.unwrap().is_empty());
-    let requests = server.received_requests().await.unwrap();
-    assert_eq!(requests[1].url.query(), None);
+    assert!(costs.providers[1].is_revenue());
+    assert_eq!(costs.providers[2].status, "not_configured");
+    assert!(!costs.providers[2].is_revenue());
 }
 
 fn account_detail(id: &str, role: &str, granted: Option<&str>) -> serde_json::Value {
@@ -726,13 +831,28 @@ fn account_detail(id: &str, role: &str, granted: Option<&str>) -> serde_json::Va
 }
 
 #[tokio::test]
-async fn admin_account_changes_send_their_bodies_and_answer_the_account() {
+async fn admin_accounts_query_and_mutations() {
     let server = MockServer::start().await;
     let id = "00000000-0000-0000-0000-0000000000a1";
     let user = Uuid::parse_str(id).unwrap();
+
+    Mock::given(method("GET"))
+        .and(path("/api/admin/accounts"))
+        .and(query_param("query", "ada"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api/admin/accounts"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
+        .expect(1)
+        .mount(&server)
+        .await;
     Mock::given(method("GET"))
         .and(path(format!("/api/admin/accounts/{id}")))
         .respond_with(ResponseTemplate::new(200).set_body_json(account_detail(id, "editor", None)))
+        .expect(1)
         .mount(&server)
         .await;
     Mock::given(method("PUT"))
@@ -761,37 +881,61 @@ async fn admin_account_changes_send_their_bodies_and_answer_the_account() {
         .await;
 
     let client = monitor(&server);
+    assert!(client.find_accounts(Some("ada")).await.unwrap().is_empty());
+    assert!(client.find_accounts(None).await.unwrap().is_empty());
+
     let detail = client.admin_account(user).await.unwrap();
     assert_eq!(detail.account.identities[0].provider_user_id, "42");
     assert_eq!(detail.changes[0].changed_by_name.as_deref(), Some("Grace"));
-    let request = SetAccountRoleRequest {
-        role: "admin".into(),
-        reason: Some("Moderator".into()),
-    };
-    assert_eq!(
-        client.set_account_role(user, &request).await.unwrap().account.role,
-        "admin"
-    );
-    let request = SetGrantedTierRequest {
-        tier: None,
-        reason: Some("Trial over".into()),
-    };
-    assert_eq!(client.set_granted_tier(user, &request).await.unwrap().tier, "free");
-    let request = SetAccountSuspensionRequest {
-        suspended: true,
-        reason: Some("Spam".into()),
-    };
-    match client.set_account_suspension(user, &request).await {
+
+    let updated = client
+        .set_account_role(
+            user,
+            &SetAccountRoleRequest {
+                role: "admin".into(),
+                reason: Some("Moderator".into()),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(updated.account.role, "admin");
+
+    let cleared = client
+        .set_granted_tier(
+            user,
+            &SetGrantedTierRequest {
+                tier: None,
+                reason: Some("Trial over".into()),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(cleared.tier, "free");
+
+    match client
+        .set_account_suspension(
+            user,
+            &SetAccountSuspensionRequest {
+                suspended: true,
+                reason: Some("Spam".into()),
+            },
+        )
+        .await
+    {
         Err(ApiError::Conflict(problem)) => assert_eq!(
             problem.message(),
             Some("Admins can't be suspended. Change their role first.")
         ),
         other => panic!("expected a conflict, got {other:?}"),
     }
+
+    let requests = server.received_requests().await.unwrap();
+    assert_eq!(requests[0].url.query(), Some("query=ada"));
+    assert_eq!(requests[1].url.query(), None);
 }
 
 #[tokio::test]
-async fn resolving_a_report_posts_its_note() {
+async fn admin_reports_query_and_resolutions() {
     let server = MockServer::start().await;
     let id = "00000000-0000-0000-0000-0000000000b1";
     let report = Uuid::parse_str(id).unwrap();
@@ -805,6 +949,20 @@ async fn resolving_a_report_posts_its_note() {
             "evidence": { "status": "pending", "error": null, "cdn_purge": null, "delete_after": "2027-11-12T10:00:00Z" }
         })
     };
+
+    Mock::given(method("GET"))
+        .and(path("/api/admin/reports"))
+        .and(query_param("resolved", "true"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api/admin/reports"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
+        .expect(1)
+        .mount(&server)
+        .await;
     Mock::given(method("POST"))
         .and(path(format!("/api/admin/reports/{id}/remove")))
         .and(body_json(json!({ "note": "Confirmed" })))
@@ -833,9 +991,13 @@ async fn resolving_a_report_posts_its_note() {
         .await;
 
     let client = monitor(&server);
+    assert!(client.content_reports(Some(true)).await.unwrap().is_empty());
+    assert!(client.content_reports(None).await.unwrap().is_empty());
+
     let removed = client.remove_report_clip(report, "Confirmed").await.unwrap();
     assert_eq!(removed.status, "removed");
     assert!(removed.owner_suspended);
+
     assert!(matches!(
         client.dismiss_report(report, None).await,
         Err(ApiError::Conflict(_))
@@ -847,4 +1009,8 @@ async fn resolving_a_report_posts_its_note() {
         }
         other => panic!("expected a 400, got {other:?}"),
     }
+
+    let requests = server.received_requests().await.unwrap();
+    assert_eq!(requests[0].url.query(), Some("resolved=true"));
+    assert_eq!(requests[1].url.query(), None);
 }

@@ -13,63 +13,55 @@ public class FeatureFlagServiceTests
         UserRole.Editor, AccountTier.Pro, []);
 
     [Fact]
-    public async Task AFlagIsOnWhenTheEvaluatorSaysSo()
+    public async Task EvaluatorAndGetEnabledAsync_ReturnKnownFlagsInOrderWithMixedOverrides()
     {
-        FakeEvaluator evaluator = new() { Enabled = ["beta"] };
-        FeatureFlagService flags = Service(evaluator);
+        FakeEvaluator evaluator = new()
+        {
+            Enabled = [FeatureFlagKeys.DesktopUploader, FeatureFlagKeys.OpsMonitor, "beta", "unknown-flag"]
+        };
+        Dictionary<string, bool> overrides = new(StringComparer.Ordinal)
+        {
+            [FeatureFlagKeys.PaidPlans] = true,
+            [FeatureFlagKeys.DesktopUploader] = false
+        };
+        FeatureFlagService flags = Service(evaluator, overrides);
 
         Assert.True(await flags.IsEnabledAsync("beta", User));
         Assert.False(await flags.IsEnabledAsync("other", User));
+
+        List<string> enabled = await flags.GetEnabledAsync(User);
+        Assert.Equal([FeatureFlagKeys.PaidPlans, FeatureFlagKeys.OpsMonitor], enabled);
+        // Overridden keys were not passed to the evaluator.
+        List<string> evaluatedKeys = evaluator.Calls[^1].Keys;
+        Assert.DoesNotContain(FeatureFlagKeys.PaidPlans, evaluatedKeys);
+        Assert.DoesNotContain(FeatureFlagKeys.DesktopUploader, evaluatedKeys);
     }
 
     [Fact]
-    public async Task AnOverrideWinsWithoutAskingTheEvaluator()
+    public async Task Overrides_WinWithoutAskingEvaluatorOrResolvingSubject()
     {
         FakeEvaluator evaluator = new() { Enabled = ["off-here"] };
-        FeatureFlagService flags = Service(evaluator, new() { ["on-here"] = true, ["off-here"] = false });
+        FakeSubjects subjects = new();
+        FeatureFlagService flags = Service(evaluator, new() { ["on-here"] = true, ["off-here"] = false }, subjects);
 
         Assert.True(await flags.IsEnabledAsync("on-here", User));
         Assert.False(await flags.IsEnabledAsync("off-here", User));
         Assert.Empty(evaluator.Calls);
+        Assert.Equal(0, subjects.Lookups);
     }
 
     [Fact]
-    public async Task TheSubjectIsWorkedOutOncePerScope()
+    public async Task Subject_IsCachedPerScope_CarriesProperties_AndMissingAccountIsOff()
     {
+        FakeEvaluator evaluator = new() { Enabled = ["a", "beta"] };
         FakeSubjects subjects = new();
-        FeatureFlagService flags = Service(new FakeEvaluator(), subjects: subjects);
+        FeatureFlagService flags = Service(evaluator, subjects: subjects);
 
-        await flags.IsEnabledAsync("a", User);
-        await flags.IsEnabledAsync("b", User);
-
+        Assert.True(await flags.IsEnabledAsync("a", User));
+        Assert.False(await flags.IsEnabledAsync("b", User));
         Assert.Equal(1, subjects.Lookups);
-    }
 
-    [Fact]
-    public async Task AFailingEvaluatorLeavesTheFlagOff()
-    {
-        FeatureFlagService flags = Service(new FakeEvaluator { Throws = true });
-
-        Assert.False(await flags.IsEnabledAsync("beta", User));
-    }
-
-    [Fact]
-    public async Task AnAccountThatIsGoneHasEveryFlagOff()
-    {
-        FakeEvaluator evaluator = new() { Enabled = ["beta"] };
-        FeatureFlagService flags = Service(evaluator, subjects: new FakeSubjects { Missing = true });
-
-        Assert.False(await flags.IsEnabledAsync("beta", Guid.NewGuid()));
-        Assert.Empty(evaluator.Calls);
-    }
-
-    [Fact]
-    public async Task TheSubjectCarriesRoleTierAndGrantedTier()
-    {
-        FakeEvaluator evaluator = new();
-        await Service(evaluator).IsEnabledAsync("beta", User);
-
-        FeatureFlagSubject subject = Assert.Single(evaluator.Calls).Subject;
+        FeatureFlagSubject subject = evaluator.Calls[0].Subject;
         Assert.Equal(User.Id.ToString(), subject.DistinctId);
         Assert.Equal(new Dictionary<string, object?>
         {
@@ -77,15 +69,29 @@ public class FeatureFlagServiceTests
             ["tier"] = "pro",
             ["granted_tier"] = "pro"
         }, subject.PersonProperties());
+
+        FeatureFlagSubject noGrant = new(Guid.NewGuid(), UserRole.Admin, AccountTier.Free, null);
+        Assert.Equal("none", noGrant.PersonProperties()["granted_tier"]);
+        Assert.Equal("admin", noGrant.PersonProperties()["role"]);
+
+        // Missing account returns false without calling the evaluator.
+        FakeEvaluator missingEvaluator = new() { Enabled = ["beta"] };
+        FeatureFlagService missingFlags = Service(missingEvaluator, subjects: new FakeSubjects { Missing = true });
+        Assert.False(await missingFlags.IsEnabledAsync("beta", Guid.NewGuid()));
+        Assert.Empty(missingEvaluator.Calls);
     }
 
     [Fact]
-    public void NoGrantedTierIsSentAsNone()
+    public async Task FailingEvaluator_KeepsOverridesLeavesOthersOff_AndPropagatesCancellation()
     {
-        FeatureFlagSubject subject = new(Guid.NewGuid(), UserRole.Admin, AccountTier.Free, null);
+        FeatureFlagService flags = Service(new FakeEvaluator { Throws = true },
+            new() { [FeatureFlagKeys.PaidPlans] = true });
 
-        Assert.Equal("none", subject.PersonProperties()["granted_tier"]);
-        Assert.Equal("admin", subject.PersonProperties()["role"]);
+        Assert.False(await flags.IsEnabledAsync("beta", User));
+        Assert.Equal([FeatureFlagKeys.PaidPlans], await flags.GetEnabledAsync(User));
+
+        FeatureFlagService canceled = Service(new FakeEvaluator { ThrowsCanceled = true });
+        await Assert.ThrowsAsync<OperationCanceledException>(() => canceled.IsEnabledAsync("beta", User));
     }
 
     internal static FeatureFlagService Service(IFeatureFlagEvaluator evaluator,
@@ -100,12 +106,18 @@ public class FeatureFlagServiceTests
     {
         public HashSet<string> Enabled { get; init; } = [];
         public bool Throws { get; init; }
+        public bool ThrowsCanceled { get; init; }
         public List<(FeatureFlagSubject Subject, List<string> Keys)> Calls { get; } = [];
 
         public Task<IReadOnlySet<string>> GetEnabledAsync(FeatureFlagSubject subject,
             IReadOnlyCollection<string> keys, CancellationToken cancellationToken)
         {
             Calls.Add((subject, keys.ToList()));
+            if (ThrowsCanceled)
+            {
+                throw new OperationCanceledException();
+            }
+
             if (Throws)
             {
                 throw new HttpRequestException("PostHog is down");

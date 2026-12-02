@@ -45,10 +45,17 @@ function makeClip(
 }
 
 describe("twitch clip import rows", () => {
-  it("pre-selects clips whose game is already in the library", () => {
-    const rows = buildTwitchImportRows([makeClip()], [], categories);
+  it("pre-selects clips with a known game and assigns post-midnight clips to the previous gaming day", () => {
+    const rows = buildTwitchImportRows(
+      [
+        makeClip(),
+        makeClip({ id: "clip-late", createdAt: new Date(2026, 8, 6, 2, 15) }),
+      ],
+      [],
+      categories,
+    );
 
-    expect(rows).toHaveLength(1);
+    expect(rows).toHaveLength(2);
     expect(rows[0]).toMatchObject({
       categoryId: "apex-id",
       selected: true,
@@ -56,13 +63,7 @@ describe("twitch clip import rows", () => {
       sessionDate: "2026-09-05",
       title: "Big clutch",
     });
-  });
-
-  it("puts a clip captured after midnight in the previous gaming day", () => {
-    const clip = makeClip({ createdAt: new Date(2026, 8, 6, 2, 15) });
-    const [row] = buildTwitchImportRows([clip], [], categories);
-
-    expect(row.sessionDate).toBe("2026-09-05");
+    expect(rows[1].sessionDate).toBe("2026-09-05");
   });
 
   it("leaves clips without a known game unselected and offers to add the game", () => {
@@ -82,7 +83,6 @@ describe("twitch clip import rows", () => {
     expect(twitchGamesToAdd(rows)).toEqual([
       { igdbId: 126459, name: "Valorant", count: 1 },
     ]);
-    // Nothing selectable-but-unassigned is importable.
     expect(importableTwitchRows(setAllTwitchRowsSelected(rows, true))).toEqual(
       [],
     );
@@ -102,42 +102,55 @@ describe("twitch clip import rows", () => {
     expect(toggleTwitchRowSelection(rows, "clip-1")[0].selected).toBe(false);
   });
 
-  it("keeps review state for clips that were listed before when a refetch arrives", () => {
-    const first = buildTwitchImportRows([makeClip()], [], categories);
+  it("preserves review/in-flight state across refetches (including dropped rows and alreadyImported updates)", () => {
+    const initial = buildTwitchImportRows(
+      [
+        makeClip({ id: "clip-1" }),
+        makeClip({ id: "clip-done" }),
+        makeClip({ id: "clip-dropped" }),
+      ],
+      [],
+      categories,
+    );
     const edited = setTwitchRowCategory(
-      toggleTwitchRowSelection(first, "clip-1"),
+      toggleTwitchRowSelection(initial, "clip-1"),
       "clip-1",
       null,
-    );
-    const importing = edited.map((row) => ({
-      ...row,
-      status: "importing" as const,
-    }));
+    ).map((row) => {
+      if (row.clip.id === "clip-1")
+        return { ...row, status: "importing" as const };
+      if (row.clip.id === "clip-done")
+        return { ...row, status: "imported" as const, importedClipId: "lib-1" };
+      return row;
+    });
 
     const merged = buildTwitchImportRows(
-      [makeClip({ viewCount: 99 }), makeClip({ id: "clip-2" })],
-      importing,
+      [
+        makeClip({ id: "clip-1", viewCount: 99, alreadyImported: true }),
+        makeClip({ id: "clip-done", alreadyImported: true }),
+        makeClip({ id: "clip-new" }),
+      ],
+      edited,
       categories,
     );
 
-    expect(merged.map((row) => row.clip.id)).toEqual(["clip-1", "clip-2"]);
+    expect(merged.map((row) => row.clip.id)).toEqual([
+      "clip-1",
+      "clip-done",
+      "clip-new",
+      "clip-dropped",
+    ]);
+    // Refetch reporting alreadyImported: true must not overwrite importing/imported rows.
     expect(merged[0]).toMatchObject({
       categoryId: null,
       selected: false,
       status: "importing",
     });
     expect(merged[0].clip.viewCount).toBe(99);
-  });
-
-  it("keeps a row whose clip fell out of the listing so an import in flight is not lost", () => {
-    const first = buildTwitchImportRows([makeClip()], [], categories);
-    const merged = buildTwitchImportRows(
-      [makeClip({ id: "clip-2" })],
-      first,
-      categories,
-    );
-
-    expect(merged.map((row) => row.clip.id)).toEqual(["clip-2", "clip-1"]);
+    expect(merged[1]).toMatchObject({
+      status: "imported",
+      importedClipId: "lib-1",
+    });
   });
 
   it("groups imported clips into one gaming session per game and day", () => {

@@ -142,7 +142,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn frames_become_named_series() {
+    fn frames_become_named_series_from_legend_or_labels_and_break_on_nan_or_null() {
         let data = parse_response(include_str!("../../tests/fixtures/query-latency.json")).unwrap();
         assert_eq!(data.error, None);
         assert_eq!(data.series.len(), 2);
@@ -154,12 +154,9 @@ mod tests {
         assert_eq!(data.series[1].points[2].1, None);
         assert_eq!(data.series[1].points[3].1, None);
         assert_eq!(data.series[1].last_value(), Some(0.09));
-    }
 
-    #[test]
-    fn labels_name_a_series_without_a_legend_format() {
-        let data = parse_response(include_str!("../../tests/fixtures/query-labels.json")).unwrap();
-        assert_eq!(data.series[0].name, r#"{status="2xx"}"#);
+        let labelled = parse_response(include_str!("../../tests/fixtures/query-labels.json")).unwrap();
+        assert_eq!(labelled.series[0].name, r#"{status="2xx"}"#);
     }
 
     #[test]
@@ -173,11 +170,21 @@ mod tests {
     fn stats_reduce() {
         let s = Series {
             name: String::new(),
-            points: vec![(0, Some(1.0)), (1, Some(3.0)), (2, None)],
+            points: vec![(0, None), (1, Some(1.0)), (2, Some(3.0)), (3, None)],
         };
         assert_eq!(s.reduce("lastNotNull"), Some(3.0));
+        assert_eq!(s.reduce("firstNotNull"), Some(1.0));
         assert_eq!(s.reduce("mean"), Some(2.0));
+        assert_eq!(s.reduce("min"), Some(1.0));
         assert_eq!(s.reduce("max"), Some(3.0));
         assert_eq!(s.reduce("sum"), Some(4.0));
+
+        let empty = Series {
+            name: String::new(),
+            points: vec![(0, None), (1, None)],
+        };
+        for calc in ["lastNotNull", "firstNotNull", "mean", "min", "max", "sum"] {
+            assert_eq!(empty.reduce(calc), None, "{calc}");
+        }
     }
 }

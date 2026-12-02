@@ -181,8 +181,20 @@ fn every_scene_renders_light_and_dark() {
     }
 }
 
+fn controls<'a>(node: &'a Value, found: &mut Vec<&'a Value>) {
+    if node["actions"]
+        .as_array()
+        .is_some_and(|a| a.iter().any(|x| x == "click"))
+    {
+        found.push(node);
+    }
+    for child in node["children"].as_array().into_iter().flatten() {
+        controls(child, found);
+    }
+}
+
 #[test]
-fn every_scene_shows_only_words_from_copy_grafana_or_numbers() {
+fn every_scene_uses_copy_catalogue_and_names_every_control_in_light_and_dark() {
     let (exact, patterns) = catalogue();
     for name in fixtures::SCENES {
         for dark in [false, true] {
@@ -205,38 +217,25 @@ fn every_scene_shows_only_words_from_copy_grafana_or_numbers() {
                     element.path
                 );
             }
-        }
-    }
-}
 
-fn controls<'a>(node: &'a Value, found: &mut Vec<&'a Value>) {
-    if node["actions"]
-        .as_array()
-        .is_some_and(|a| a.iter().any(|x| x == "click"))
-    {
-        found.push(node);
-    }
-    for child in node["children"].as_array().into_iter().flatten() {
-        controls(child, found);
-    }
-}
-
-#[test]
-fn every_control_has_a_role_and_a_name() {
-    for name in fixtures::SCENES {
-        let rt = runtime(name, false);
-        let tree = rt.accessibility_json();
-        let mut found = Vec::new();
-        controls(&tree, &mut found);
-        assert!(!found.is_empty(), "{name} has controls");
-        for control in found {
-            let role = control["role"].as_str().unwrap_or_default();
-            let label = control["name"].as_str().unwrap_or_default();
-            assert!(
-                !role.is_empty() && !matches!(role, "group" | "generic" | "label"),
-                "{name}: {control}"
-            );
-            assert!(!label.trim().is_empty(), "{name}: a {role} without a name: {control}");
+            let tree = rt.accessibility_json();
+            let mut found = Vec::new();
+            controls(&tree, &mut found);
+            assert!(!found.is_empty(), "{name} ({}) has controls", mode(dark));
+            for control in found {
+                let role = control["role"].as_str().unwrap_or_default();
+                let label = control["name"].as_str().unwrap_or_default();
+                assert!(
+                    !role.is_empty() && !matches!(role, "group" | "generic" | "label"),
+                    "{name} ({}): {control}",
+                    mode(dark)
+                );
+                assert!(
+                    !label.trim().is_empty(),
+                    "{name} ({}): a {role} without a name: {control}",
+                    mode(dark)
+                );
+            }
         }
     }
 }
@@ -250,66 +249,44 @@ fn texts(rt: &Runtime<Monitor>) -> Vec<String> {
 }
 
 #[test]
-fn the_overview_calls_out_what_needs_attention() {
+fn overview_surfaces_attention_across_queues_storage_releases_and_reports() {
     let rt = runtime("overview", false);
     let shown = texts(&rt);
+    let shown_keys = keys(&rt);
+    for section in ["Storage", "Transcoding", "AiPipelines", "Costs", "Releases"] {
+        assert!(shown_keys.contains(&format!("card-{section}")), "{section}");
+    }
     for line in [
         "3 transcode failed in the last hour",
         "1 transcode running with no worker",
         "Oldest transcode has waited 18 min",
         "2 legend detection automatic failed in the last hour",
+        "Nothing needs attention.",
+        "OpenAI couldn't be read",
+        "Prod behind main",
+        "6",
+        "Failing",
+        "CI failed on main",
+        "2 urgent reports open",
     ] {
         assert!(shown.iter().any(|t| t == line), "{line:?} in {shown:?}");
     }
-    // Storage has a store and nothing failing.
-    assert!(shown.iter().any(|t| t == "Nothing needs attention."));
-    let keys = keys(&rt);
-    assert!(shown.iter().any(|t| t == "OpenAI couldn't be read"), "{shown:?}");
-    for section in ["Storage", "Transcoding", "AiPipelines", "Costs"] {
-        assert!(keys.contains(&format!("card-{section}")), "{section}");
+    assert!(!shown.iter().any(|t| t.starts_with("CloudFront answered")));
+
+    let storage_attention = texts(&runtime("overview-storage-attention", false));
+    for words in [
+        "CloudFront answered 1.84% of requests with a 5xx in the last 24 h",
+        "The bucket holds 22.8 GiB more than the database accounts for than a week ago",
+    ] {
+        assert!(
+            storage_attention.iter().any(|t| t == words),
+            "{words:?} in {storage_attention:?}"
+        );
     }
 }
 
 #[test]
-fn each_section_shows_its_answer() {
-    let storage = texts(&runtime("storage", false));
-    for words in [
-        "marlowe",
-        "reelshelf-media",
-        "AWS S3",
-        "eu-north-1",
-        "Unlimited",
-        "48,213",
-        "2.11 TiB",
-    ] {
-        assert!(
-            storage.iter().any(|t| t == words),
-            "storage shows {words:?}: {storage:?}"
-        );
-    }
-    let transcoding = runtime("transcoding", false);
-    let shown = texts(&transcoding);
-    for words in [
-        "7e2b9c41-5d03-4a8f-b6e1-2c9d0f3a8b11",
-        "batch",
-        "4 of 4",
-        "18,402",
-        "Not counted",
-    ] {
-        assert!(
-            shown.iter().any(|t| t == words),
-            "transcoding shows {words:?}: {shown:?}"
-        );
-    }
-    assert!(keys(&transcoding).contains("failure-0-copy"));
-    let ai = texts(&runtime("ai", false));
-    for words in ["Legend detection", "claude-sonnet-5-5", "$183.90", "–"] {
-        assert!(ai.iter().any(|t| t == words), "ai shows {words:?}: {ai:?}");
-    }
-}
-
-#[test]
-fn storage_shows_the_bucket_the_gap_and_cloudfront() {
+fn storage_shows_totals_bucket_gap_cloudfront_and_non_s3_states() {
     let rt = runtime("storage", false);
     let shown = texts(&rt);
     let shown_keys = keys(&rt);
@@ -327,6 +304,13 @@ fn storage_shows_the_bucket_the_gap_and_cloudfront() {
         assert!(shown_keys.contains(key), "storage has {key}");
     }
     for words in [
+        "marlowe",
+        "reelshelf-media",
+        "AWS S3",
+        "eu-north-1",
+        "Unlimited",
+        "48,213",
+        "2.11 TiB",
         "Bucket size",
         "2.17 TiB",
         "Objects",
@@ -381,16 +365,30 @@ fn storage_shows_the_bucket_the_gap_and_cloudfront() {
 }
 
 #[test]
-fn the_overview_flags_cloudfront_errors_and_a_growing_gap() {
-    let shown = texts(&runtime("overview-storage-attention", false));
+fn transcoding_and_ai_show_queues_failures_copy_feedback_and_spend() {
+    let transcoding = runtime("transcoding", false);
+    let shown = texts(&transcoding);
     for words in [
-        "CloudFront answered 1.84% of requests with a 5xx in the last 24 h",
-        "The bucket holds 22.8 GiB more than the database accounts for than a week ago",
+        "7e2b9c41-5d03-4a8f-b6e1-2c9d0f3a8b11",
+        "batch",
+        "4 of 4",
+        "18,402",
+        "Not counted",
     ] {
-        assert!(shown.iter().any(|t| t == words), "{words:?} in {shown:?}");
+        assert!(
+            shown.iter().any(|t| t == words),
+            "transcoding shows {words:?}: {shown:?}"
+        );
     }
-    let calm = texts(&runtime("overview", false));
-    assert!(!calm.iter().any(|t| t.starts_with("CloudFront answered")));
+    assert!(keys(&transcoding).contains("failure-0-copy"));
+
+    let copied = runtime("transcoding-copied", false);
+    assert!(texts(&copied).iter().any(|t| t == "Copied"));
+
+    let ai = texts(&runtime("ai", false));
+    for words in ["Legend detection", "claude-sonnet-5-5", "$183.90", "–"] {
+        assert!(ai.iter().any(|t| t == words), "ai shows {words:?}: {ai:?}");
+    }
 }
 
 #[test]
@@ -434,12 +432,6 @@ fn costs_show_each_provider_its_chart_and_whats_not_set_up() {
 }
 
 #[test]
-fn copying_a_clip_id_says_so() {
-    let rt = runtime("transcoding-copied", false);
-    assert!(texts(&rt).iter().any(|t| t == "Copied"));
-}
-
-#[test]
 fn signing_in_shows_the_code_and_refusals_say_why() {
     let shown = texts(&runtime("signing-in", false));
     assert!(shown.iter().any(|t| t == "BCDF-GHJK"), "{shown:?}");
@@ -455,33 +447,29 @@ fn signing_in_shows_the_code_and_refusals_say_why() {
 }
 
 #[test]
-fn the_dashboards_draw_their_prometheus_panels_and_link_the_rest() {
+fn dashboards_draw_prometheus_panels_link_others_and_show_hover_readout() {
     let rt = runtime("dashboard-pipeline", false);
     let o = rt.state.opened.as_ref().unwrap();
     let Load::Ready(d) = &o.dashboard else {
         panic!("the fixture dashboard is open")
     };
-    let keys: HashSet<String> = rt.elements().into_iter().filter_map(|e| e.key).collect();
+    let found = keys(&rt);
     for p in &d.panels {
         if query::is_drawn(p) {
             let drawn =
-                keys.contains(&format!("panel-{}-chart", p.id)) || keys.contains(&format!("panel-{}-stat", p.id));
+                found.contains(&format!("panel-{}-chart", p.id)) || found.contains(&format!("panel-{}-stat", p.id));
             assert!(drawn, "{} is drawn", p.title);
         }
     }
     let vms = d.panels.iter().find(|p| p.title == "Worker VMs").unwrap();
     assert!(
-        keys.contains(&format!("open-panel-{}", vms.id)),
+        found.contains(&format!("open-panel-{}", vms.id)),
         "Cloud Monitoring links to Grafana"
     );
-}
 
-#[test]
-fn hovering_a_chart_shows_the_readout() {
-    let rt = runtime("dashboard-hover", true);
-    let latency = rt.state.hover.unwrap().panel;
-    let keys: HashSet<String> = rt.elements().into_iter().filter_map(|e| e.key).collect();
-    assert!(keys.contains(&format!("panel-{latency}-chart-readout")), "{keys:?}");
+    let hover = runtime("dashboard-hover", true);
+    let latency = hover.state.hover.unwrap().panel;
+    assert!(keys(&hover).contains(&format!("panel-{latency}-chart-readout")));
 }
 
 #[test]
@@ -523,17 +511,7 @@ fn releases_shows_whats_deployed_and_whats_coming() {
 }
 
 #[test]
-fn the_overview_says_how_far_prod_is_behind_and_that_ci_is_red() {
-    let rt = runtime("overview", false);
-    let shown = texts(&rt);
-    assert!(keys(&rt).contains("card-Releases"));
-    for words in ["Prod behind main", "6", "Failing", "CI failed on main"] {
-        assert!(shown.iter().any(|t| t == words), "{words:?} in {shown:?}");
-    }
-}
-
-#[test]
-fn reports_list_open_ones_and_urgent_ones_are_removed_not_taken_down() {
+fn admin_reports_enforce_urgent_rules_and_confirm_removal() {
     let rt = runtime("admin-reports", false);
     let found = keys(&rt);
     for key in [
@@ -571,36 +549,35 @@ fn reports_list_open_ones_and_urgent_ones_are_removed_not_taken_down() {
     ] {
         assert!(shown.iter().any(|t| t == words), "{words:?} in {shown:?}");
     }
+
+    let confirm_remove = texts(&runtime("admin-confirm-remove", false));
+    assert!(
+        confirm_remove.iter().any(|t| t == "Remove “Lobby warm-up”?"),
+        "{confirm_remove:?}"
+    );
+    assert!(
+        confirm_remove.iter().any(|t| t.contains("suspends driftwood")),
+        "{confirm_remove:?}"
+    );
+    assert!(confirm_remove.iter().any(|t| t == "This can't be undone."));
 }
 
 #[test]
-fn an_admin_cant_change_their_own_role_or_suspend_themselves() {
+fn admin_accounts_guard_self_actions_and_surface_confirm_dialog_and_errors() {
     let rt = runtime("admin-account-self", false);
     assert!(keys(&rt).contains("cant-self"));
+
     let rt = runtime("admin-accounts", false);
     let shown = texts(&rt);
     for words in ["Pro, by a grant", "Suspension lifted", "Granted plan: none → Pro"] {
         assert!(shown.iter().any(|t| t == words), "{words:?} in {shown:?}");
     }
     assert!(!keys(&rt).contains("cant-self"));
-}
 
-#[test]
-fn confirmations_name_what_they_change_and_show_the_apis_words() {
-    let rt = runtime("admin-confirm-remove", false);
-    let shown = texts(&rt);
-    assert!(shown.iter().any(|t| t == "Remove “Lobby warm-up”?"), "{shown:?}");
-    assert!(shown.iter().any(|t| t.contains("suspends driftwood")), "{shown:?}");
-    assert!(shown.iter().any(|t| t == "This can't be undone."));
-    let shown = texts(&runtime("admin-confirm-suspend", false));
-    assert!(shown.iter().any(|t| t == "Suspend Quiet Fox?"), "{shown:?}");
-    let rt = runtime("admin-confirm-error", false);
-    assert!(texts(&rt).iter().any(|t| t == fixtures::FIXTURE_CONFLICT));
-    assert!(keys(&rt).contains("confirm-error"));
-}
+    let suspend = texts(&runtime("admin-confirm-suspend", false));
+    assert!(suspend.iter().any(|t| t == "Suspend Quiet Fox?"), "{suspend:?}");
 
-#[test]
-fn the_overview_counts_open_reports_with_urgent_ones_in_red() {
-    let shown = texts(&runtime("overview", false));
-    assert!(shown.iter().any(|t| t == "2 urgent reports open"), "{shown:?}");
+    let err = runtime("admin-confirm-error", false);
+    assert!(texts(&err).iter().any(|t| t == fixtures::FIXTURE_CONFLICT));
+    assert!(keys(&err).contains("confirm-error"));
 }

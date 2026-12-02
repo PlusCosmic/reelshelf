@@ -8,7 +8,9 @@ import { Locator, TestHost } from "@effect/ui/testing";
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Layer, PubSub, Stream } from "effect";
 import { TestClock } from "effect/testing";
+import { activityCopy } from "@/copy/activity";
 import { ActivityApp } from "./ActivityApp";
+import { ActivityRoom } from "./ActivityRoom";
 import {
   WatchRoomAction,
   WatchRoomEvent,
@@ -155,19 +157,16 @@ describe("ActivityApp & ActivityRoom (Effect UI)", () => {
       yield* Effect.gen(function* () {
         const play = yield* HtmlPlay.make(ActivityApp, {});
 
-        // First attempt failed -> shows failure copy and Try again button.
         yield* play
           .expect(Locator.text("The watch room isn't switched on yet."))
           .toExist();
 
         yield* play.click(HtmlLocator.role("button", { name: "Try again" }));
 
-        // Connected -> shows room, participants, now playing, queue, and picker.
         yield* play.expect(Locator.text("Final ring clutch")).toExist();
         yield* play.expect(Locator.text("Mirage B-site ace")).toExist();
         yield* play.expect(Locator.text("Kraber no-scope")).toExist();
 
-        // Picking a clip emits AddToQueue.
         yield* play.click(
           HtmlLocator.role("button", {
             name: "Add Kraber no-scope to the queue",
@@ -178,7 +177,6 @@ describe("ActivityApp & ActivityRoom (Effect UI)", () => {
           WatchRoomAction.AddToQueue({ clipId: "clip-3" }),
         );
 
-        // Sending a reaction renders it and expires it after 2600ms via TestClock.
         const floatingReaction = Locator.attr("class", "rs-activity-reaction");
         yield* play.click(HtmlLocator.role("button", { name: "React 🔥" }));
         yield* play.expect(floatingReaction).toExist();
@@ -189,7 +187,6 @@ describe("ActivityApp & ActivityRoom (Effect UI)", () => {
         yield* TestClock.adjust("1 millis");
         yield* play.expect(floatingReaction).toBeAbsent();
 
-        // Full view expands and closes on Escape via document keydown Subscription.
         const expand = HtmlLocator.role("button", { name: "Full view" });
         yield* play.click(expand);
         yield* play
@@ -200,5 +197,140 @@ describe("ActivityApp & ActivityRoom (Effect UI)", () => {
         yield* play.expect(expand).toExist();
       }).pipe(Effect.provide(testLayer));
     }),
+  );
+
+  it.effect(
+    "shows connection degradation banners with retry, and restricts host-only controls for non-hosts",
+    () =>
+      Effect.gen(function* () {
+        const invoked: Array<WatchRoomAction> = [];
+        let retries = 0;
+        const events = yield* PubSub.unbounded<WatchRoomEvent>();
+
+        const memberSession: ActivitySession = {
+          participant: {
+            discordUserId: "bob",
+            name: "Bob",
+            avatarUrl: null,
+            isMember: true,
+          },
+          roomTokenExpiresAtMs: Date.parse("2026-11-28T18:00:00.000Z"),
+        };
+
+        const backend = Layer.succeed(
+          ActivityBackend,
+          ActivityBackend.of({
+            connect: Effect.succeed(memberSession),
+            fetchGames: Effect.succeed([]),
+            fetchClips: () => Effect.succeed({ clips: [], hasMore: false }),
+            roomEvents: () =>
+              Stream.concat(
+                Stream.fromIterable([
+                  WatchRoomEvent.StatusChanged({ status: "connected" }),
+                  WatchRoomEvent.StateReceived({ state: initialRoomState }),
+                ]),
+                Stream.fromPubSub(events),
+              ),
+            invoke: (action) =>
+              Effect.sync(() => {
+                invoked.push(action);
+              }),
+            retryConnection: Effect.sync(() => {
+              retries += 1;
+            }),
+            clockOffsetMs: Effect.succeed(0),
+          }),
+        );
+
+        const testLayer = Layer.mergeAll(
+          backend,
+          Query.layer(),
+          TestHost.layer(),
+          TestGlobalEvents.layer,
+        );
+
+        yield* Effect.gen(function* () {
+          // Non-host member: no host-only Skip or Lock queue buttons, but picker is shown when unlocked.
+          const play = yield* HtmlPlay.make(ActivityRoom, {
+            session: memberSession,
+          });
+          yield* play.expect(Locator.text("Final ring clutch")).toExist();
+          yield* play
+            .expect(
+              HtmlLocator.role("button", {
+                name: activityCopy.nowPlaying.skip,
+              }),
+            )
+            .toBeAbsent();
+          yield* play
+            .expect(
+              HtmlLocator.role("button", { name: activityCopy.queue.lock }),
+            )
+            .toBeAbsent();
+          yield* play.expect(Locator.text(activityCopy.picker.title)).toExist();
+
+          // Locking the queue hides the clip picker for non-hosts.
+          yield* PubSub.publish(
+            events,
+            WatchRoomEvent.StateReceived({
+              state: { ...initialRoomState, queueLocked: true },
+            }),
+          );
+          yield* play
+            .expect(Locator.text(activityCopy.picker.title))
+            .toBeAbsent();
+
+          // Promoting Bob to host exposes Skip & Unlock queue controls.
+          yield* PubSub.publish(
+            events,
+            WatchRoomEvent.StateReceived({
+              state: {
+                ...initialRoomState,
+                hostDiscordUserId: "bob",
+                queueLocked: true,
+              },
+            }),
+          );
+          yield* play.click(
+            HtmlLocator.role("button", { name: activityCopy.nowPlaying.skip }),
+          );
+          assert.deepStrictEqual(
+            invoked.at(-1),
+            WatchRoomAction.Next({ currentItemId: "item-1" }),
+          );
+
+          // Connection degradation: reconnecting -> failed (retry) -> expired.
+          yield* PubSub.publish(
+            events,
+            WatchRoomEvent.StatusChanged({ status: "reconnecting" }),
+          );
+          yield* play
+            .expect(Locator.text(activityCopy.room.reconnecting))
+            .toExist();
+
+          yield* PubSub.publish(
+            events,
+            WatchRoomEvent.StatusChanged({ status: "failed" }),
+          );
+          yield* play
+            .expect(Locator.text(activityCopy.room.couldNotConnect))
+            .toExist();
+          yield* play.click(HtmlLocator.role("button", { name: "Try again" }));
+          assert.strictEqual(retries, 1);
+
+          yield* PubSub.publish(
+            events,
+            WatchRoomEvent.StatusChanged({ status: "expired" }),
+          );
+          yield* play.expect(Locator.text(activityCopy.room.expired)).toExist();
+          yield* play
+            .expect(
+              HtmlLocator.role("button", {
+                name: activityCopy.nowPlaying.skip,
+              }),
+            )
+            .toBeDisabled();
+        }).pipe(Effect.provide(testLayer));
+      }),
   );
 });

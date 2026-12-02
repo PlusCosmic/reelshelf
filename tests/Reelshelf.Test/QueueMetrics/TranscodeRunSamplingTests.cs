@@ -10,14 +10,14 @@ namespace Reelshelf.Test.QueueMetrics;
 
 /// <summary>
 /// Runs <see cref="TranscodeRunMetricsSource"/> against a real Postgres, on <c>transcode_run</c> as V40 and V43 make
-/// it, with a job in every state the metrics tell apart. Each test has a schema of its own, dropped afterwards.
+/// it, with a job in every state the metrics tell apart. Uses a schema of its own, dropped afterwards.
 /// </summary>
 public class TranscodeRunSamplingTests
 {
     private const int MaxAttempts = 3;
 
     [PostgresFact]
-    public async Task Transcode_IsSampledByType()
+    public async Task Transcode_IsSampledByType_WithCustomWindow_AndUsesPartialIndexes()
     {
         await using TestSchema test = await TestSchema.CreateAsync();
         await SeedAsync(test.Connection);
@@ -53,15 +53,18 @@ public class TranscodeRunSamplingTests
         {
             Assert.Equal(RunQueueSample.Empty(quiet.Trigger), quiet);
         }
-    }
 
-    [PostgresFact]
-    public async Task SamplingQueries_CanUseThePartialIndexes()
-    {
-        await using TestSchema test = await TestSchema.CreateAsync();
-        await SeedAsync(test.Connection);
+        // Custom 6h window includes the 3-hour-old succeeded and exhausted-failed rows.
+        Dictionary<string, RunQueueSample> sixHours =
+            (await source.SampleAsync(TimeSpan.FromHours(6), CancellationToken.None))
+            .ToDictionary(sample => sample.Trigger);
+        RunQueueSample transcodeSixHours = sixHours[TranscodeRunTypes.Transcode];
+        Assert.Equal(2, transcodeSixHours.SucceededLastHour);
+        Assert.Equal(3, transcodeSixHours.FailedLastHour);
+        Assert.Equal(4, transcodeSixHours.ExhaustedLastHour);
+
+        // Verify the planner can use the three partial indexes (enable_seqscan = off only at the end).
         await test.Connection.ExecuteAsync("ANALYZE transcode_run");
-        // A table this small is cheapest to scan whole, so keep the planner off that to see which index it can use.
         await test.Connection.ExecuteAsync("SET enable_seqscan = off");
         string[] statements = TranscodeRunMetricsSource.Sql.Split(';', StringSplitOptions.TrimEntries)
             .Where(statement => statement.Length > 0)
@@ -95,10 +98,10 @@ public class TranscodeRunSamplingTests
             ("transcode", "running", MaxAttempts, 150, 100, 90, null), // stale on its last attempt: the next claim fails it
             ("transcode", "running", MaxAttempts, 150, 10, 1, null), // running its last attempt
             ("transcode", "succeeded", 1, 30, 30, 19, 19), // succeeded in the last hour
-            ("transcode", "succeeded", 1, 200, 200, 189, 189), // succeeded too long ago
+            ("transcode", "succeeded", 1, 200, 200, 189, 189), // succeeded 3h ago (outside 1h, inside 6h)
             ("transcode", "failed", MaxAttempts, 30, 25, 20, 19), // used up its attempts
             ("transcode", "failed", 1, 30, 30, 20, 19), // failed for good on its first attempt
-            ("transcode", "failed", MaxAttempts, 300, 250, 200, 180), // failed too long ago
+            ("transcode", "failed", MaxAttempts, 300, 250, 200, 180), // failed 3h ago (outside 1h, inside 6h)
             ("trim", "pending", 0, 5, 5, null, null)
         ];
         foreach ((string type, string status, int attempts, int created, int available, int? heartbeat, int? finished) in rows)

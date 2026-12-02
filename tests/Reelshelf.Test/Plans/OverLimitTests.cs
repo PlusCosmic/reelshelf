@@ -11,34 +11,26 @@ public class OverLimitTests
         new(Guid.NewGuid(), $"clip {day}", Day.AddDays(day), pickedDay is { } picked ? Day.AddDays(picked) : null, "Apex");
 
     [Fact]
-    public void TheNewestClipsAreKept()
+    public void Split_KeepsPickedLatestFirstThenNewest_AndLeavesNothingOverWithinLimit()
     {
         OwnedClip old = Clip(1), middle = Clip(2), newest = Clip(3);
+        Assert.Empty(OverLimit.Split([old, middle], 2).Over);
+        Assert.Empty(OverLimit.Split([old, middle], null).Over);
 
-        (List<OwnedClip> kept, List<OwnedClip> over) = OverLimit.Split([old, newest, middle], 2);
+        (List<OwnedClip> keptByAge, List<OwnedClip> overByAge) = OverLimit.Split([old, newest, middle], 2);
+        Assert.Equal([newest, middle], keptByAge);
+        Assert.Equal([old], overByAge);
 
-        Assert.Equal([newest, middle], kept);
-        Assert.Equal([old], over);
-    }
+        // When more clips are picked than the limit allows, the most recently picked are kept first.
+        OwnedClip pickedFirst = Clip(1, pickedDay: 10);
+        OwnedClip pickedSecond = Clip(2, pickedDay: 11);
+        OwnedClip pickedLatest = Clip(3, pickedDay: 12);
+        OwnedClip unpickedNewest = Clip(9);
 
-    [Fact]
-    public void PickedClipsAreKeptFirst_TheLatestPickedFirst()
-    {
-        OwnedClip oldPickedFirst = Clip(1, pickedDay: 10), oldPickedLater = Clip(2, pickedDay: 11), newest = Clip(9);
-
-        (List<OwnedClip> kept, List<OwnedClip> over) = OverLimit.Split([newest, oldPickedFirst, oldPickedLater], 1);
-
-        Assert.Equal([oldPickedLater], kept);
-        Assert.Equal([oldPickedFirst, newest], over);
-    }
-
-    [Fact]
-    public void WithinTheLimit_OrWithNoLimit_NothingIsOver()
-    {
-        OwnedClip[] clips = [Clip(1), Clip(2)];
-
-        Assert.Empty(OverLimit.Split(clips, 2).Over);
-        Assert.Empty(OverLimit.Split(clips, null).Over);
+        (List<OwnedClip> keptPicked, List<OwnedClip> overPicked) =
+            OverLimit.Split([unpickedNewest, pickedFirst, pickedLatest, pickedSecond], 2);
+        Assert.Equal([pickedLatest, pickedSecond], keptPicked);
+        Assert.Equal([pickedFirst, unpickedNewest], overPicked);
     }
 
     [Fact]

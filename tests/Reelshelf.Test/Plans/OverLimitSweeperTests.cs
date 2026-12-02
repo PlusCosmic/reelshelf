@@ -47,40 +47,28 @@ public class OverLimitSweeperTests
     }
 
     [Fact]
-    public async Task WithinTheLimit_NothingHappens()
+    public async Task GraceTimeline_NoOpsWithinLimit_StartsWarnsExportsAndDeletesOnceReady()
     {
+        World withinLimit = new();
+        withinLimit.HasClips(100);
+        await withinLimit.SweepAsync();
+        Assert.Null(withinLimit.Accounts.Since);
+        Assert.Empty(withinLimit.Sender.Sent);
+
         World world = new();
-        world.HasClips(100);
+        world.HasClips(103);
+        List<Guid> oldest = world.Accounts.Clips.Take(3).Select(clip => clip.Id).ToList();
 
-        await world.SweepAsync();
-
-        Assert.Null(world.Accounts.Since);
-        Assert.Empty(world.Sender.Sent);
-    }
-
-    [Fact]
-    public async Task GoingOver_StartsTheGrace_AndMailsTheOwnerOnce()
-    {
-        World world = new();
-        world.HasClips(130);
-
+        // Day 0: starts grace and mails once.
         await world.SweepAsync();
         await world.SweepAsync();
-
         Assert.Equal(Start, world.Accounts.Since);
-        EmailMessage mail = Assert.Single(world.Sender.Sent);
-        Assert.Contains("30 clips are over its limit", mail.Text);
-        Assert.Contains("15 November 2026", mail.Text);
-        Assert.Contains("https://reelshelf.test/plan", mail.Text);
-    }
+        EmailMessage started = Assert.Single(world.Sender.Sent);
+        Assert.Contains("3 clips are over its limit", started.Text);
+        Assert.Contains("15 November 2026", started.Text);
+        Assert.Contains("https://reelshelf.test/plan", started.Text);
 
-    [Fact]
-    public async Task ThreeDaysBeforeTheEnd_TheOwnerIsWarnedOnce()
-    {
-        World world = new();
-        world.HasClips(130);
-        await world.SweepAsync();
-
+        // Day 10: still too early for warning; Day 11 (3 days before end): warns once.
         world.Time.Advance(TimeSpan.FromDays(10));
         await world.SweepAsync();
         Assert.Single(world.Sender.Sent);
@@ -90,24 +78,15 @@ public class OverLimitSweeperTests
         await world.SweepAsync();
         Assert.Equal(2, world.Sender.Sent.Count);
         Assert.Contains("will be deleted on 15 November 2026", world.Sender.Sent[1].Subject);
-    }
 
-    [Fact]
-    public async Task WhenTheGraceEnds_TheClipsOverAreExported_ThenDeletedOnceTheExportIsReady()
-    {
-        World world = new();
-        world.HasClips(103);
-        List<Guid> oldest = world.Accounts.Clips.Take(3).Select(clip => clip.Id).ToList();
-        await world.SweepAsync();
-        world.Time.Advance(TimeSpan.FromDays(14));
-
+        // Day 14: grace ended -> creates export, waits while pending, deletes only once ready, then ends grace.
+        world.Time.Advance(TimeSpan.FromDays(3));
         await world.SweepAsync();
         ClipExport export = Assert.Single(world.Exports.All);
         Assert.Equal(ClipExportReasons.GraceEnded, export.Reason);
         Assert.Equal(oldest.Order(), export.ClipIds.Order());
         Assert.Empty(world.Deleter.Deleted);
 
-        // Still being made: nothing is deleted, and no second export starts.
         await world.SweepAsync();
         Assert.Single(world.Exports.All);
         Assert.Empty(world.Deleter.Deleted);
@@ -116,23 +95,6 @@ public class OverLimitSweeperTests
         await world.SweepAsync();
         Assert.Equal(oldest.Order(), world.Deleter.Deleted.Order());
         Assert.Null(world.Accounts.Since);
-    }
-
-    [Fact]
-    public async Task AFailedExport_DeletesNothing()
-    {
-        World world = new();
-        world.HasClips(101);
-        await world.SweepAsync();
-        world.Time.Advance(TimeSpan.FromDays(15));
-        await world.SweepAsync();
-        world.Exports.SetStatus(world.Exports.All[0].Id, ClipExportStatuses.Failed);
-
-        await world.SweepAsync();
-
-        Assert.Empty(world.Deleter.Deleted);
-        Assert.Single(world.Exports.All);
-        Assert.NotNull(world.Accounts.Since);
     }
 
     [Fact]
@@ -152,38 +114,98 @@ public class OverLimitSweeperTests
     }
 
     [Fact]
-    public async Task AClipPickedAfterTheExport_IsKept_AndTheOneItDisplacedIsExportedNext()
+    public async Task FailedExport_DeletesNothing_WhileExpiredExportStartsAFreshOne()
     {
         World world = new();
         world.HasClips(101);
-        OwnedClip oldest = world.Accounts.Clips[0];
-        OwnedClip secondOldest = world.Accounts.Clips[1];
         await world.SweepAsync();
-        world.Time.Advance(TimeSpan.FromDays(14));
+        world.Time.Advance(TimeSpan.FromDays(15));
         await world.SweepAsync();
-        world.Exports.SetStatus(world.Exports.All[0].Id, ClipExportStatuses.Ready);
+        world.Exports.SetStatus(world.Exports.All[0].Id, ClipExportStatuses.Failed);
 
-        // The owner picks the oldest clip after it was exported; the next oldest is over the limit instead.
-        world.Accounts.Clips[0] = oldest with { KeptAt = world.Time.GetUtcNow() };
         await world.SweepAsync();
         Assert.Empty(world.Deleter.Deleted);
-        Assert.Equal([secondOldest.Id], world.Exports.All[^1].ClipIds);
+        Assert.Single(world.Exports.All);
+        Assert.NotNull(world.Accounts.Since);
 
-        world.Exports.SetStatus(world.Exports.All[^1].Id, ClipExportStatuses.Ready);
+        // Once the latest grace export is expired, the next pass creates a new pending export instead of deleting.
+        world.Exports.SetStatus(world.Exports.All[0].Id, ClipExportStatuses.Expired);
         await world.SweepAsync();
-        Assert.Equal([secondOldest.Id], world.Deleter.Deleted);
+        Assert.Equal(2, world.Exports.All.Count);
+        Assert.Equal(ClipExportStatuses.Pending, world.Exports.All[^1].Status);
+        Assert.Empty(world.Deleter.Deleted);
+    }
+
+    [Fact]
+    public async Task ClipsPickedAfterExport_AreKept_BothForFullSwapAndPartialSwap()
+    {
+        // Full swap: the one exported clip is picked, so nothing is deleted and the displaced clip is exported next.
+        World fullSwap = new();
+        fullSwap.HasClips(101);
+        OwnedClip oldest = fullSwap.Accounts.Clips[0];
+        OwnedClip secondOldest = fullSwap.Accounts.Clips[1];
+        await fullSwap.SweepAsync();
+        fullSwap.Time.Advance(TimeSpan.FromDays(14));
+        await fullSwap.SweepAsync();
+        fullSwap.Exports.SetStatus(fullSwap.Exports.All[0].Id, ClipExportStatuses.Ready);
+
+        fullSwap.Accounts.Clips[0] = oldest with { KeptAt = fullSwap.Time.GetUtcNow() };
+        await fullSwap.SweepAsync();
+        Assert.Empty(fullSwap.Deleter.Deleted);
+        Assert.Equal([secondOldest.Id], fullSwap.Exports.All[^1].ClipIds);
+
+        fullSwap.Exports.SetStatus(fullSwap.Exports.All[^1].Id, ClipExportStatuses.Ready);
+        await fullSwap.SweepAsync();
+        Assert.Equal([secondOldest.Id], fullSwap.Deleter.Deleted);
+
+        // Partial swap: 2 clips over, 1 of them is picked after export -> only the unpicked one is deleted, grace stays open.
+        World partial = new();
+        partial.HasClips(102);
+        OwnedClip first = partial.Accounts.Clips[0];
+        OwnedClip second = partial.Accounts.Clips[1];
+        await partial.SweepAsync();
+        partial.Time.Advance(TimeSpan.FromDays(14));
+        await partial.SweepAsync();
+        partial.Exports.SetStatus(partial.Exports.All[0].Id, ClipExportStatuses.Ready);
+
+        partial.Accounts.Clips[0] = first with { KeptAt = partial.Time.GetUtcNow() };
+        await partial.SweepAsync();
+        Assert.Equal([second.Id], partial.Deleter.Deleted);
+        Assert.NotNull(partial.Accounts.Since);
+    }
+
+    [Fact]
+    public async Task SweepAsync_IsolatesAccountFailures_AndPropagatesCancellation()
+    {
+        World world = new();
+        world.HasClips(105);
+        Guid brokenUser = Guid.NewGuid();
+        Guid healthyUser = UserId;
+        world.Accounts.AccountsToCheck = [brokenUser, healthyUser];
+        world.Plans.FailForUser = brokenUser;
+
+        await world.Sweeper.SweepAsync(CancellationToken.None);
+
+        Assert.Equal(Start, world.Accounts.Since);
+        Assert.Single(world.Sender.Sent);
+
+        using CancellationTokenSource cts = new();
+        cts.Cancel();
+        await Assert.ThrowsAsync<OperationCanceledException>(() => world.Sweeper.SweepAsync(cts.Token));
     }
 
     internal sealed class FakeAccounts(Clock time) : IPlanEnforcementStore
     {
+        public string? Email { get; set; } = "harry@example.com";
+        public List<Guid> AccountsToCheck { get; set; } = [UserId];
         public List<OwnedClip> Clips { get; set; } = [];
         public DateTimeOffset? Since { get; private set; }
         public DateTimeOffset? WarnedAt { get; private set; }
 
-        public Task<List<Guid>> GetAccountsToCheck(int smallestLimit) => Task.FromResult(new List<Guid> { UserId });
+        public Task<List<Guid>> GetAccountsToCheck(int smallestLimit) => Task.FromResult(AccountsToCheck.ToList());
 
         public Task<OverLimitState> GetState(Guid userId) =>
-            Task.FromResult(new OverLimitState("harry@example.com", Since, WarnedAt));
+            Task.FromResult(new OverLimitState(Email, Since, WarnedAt));
 
         public Task<bool> StartGrace(Guid userId)
         {
@@ -226,9 +248,17 @@ public class OverLimitSweeperTests
     {
         public AccountTier Tier { get; set; } = AccountTier.Free;
         public Func<int> Count { get; set; } = () => 0;
+        public Guid? FailForUser { get; set; }
 
-        public Task<AccountPlan> GetPlan(Guid userId) =>
-            Task.FromResult(new AccountPlan(Tier, TierLimits.For(Tier), Count(), 0, 0));
+        public Task<AccountPlan> GetPlan(Guid userId)
+        {
+            if (userId == FailForUser)
+            {
+                throw new InvalidOperationException("plan lookup failed");
+            }
+
+            return Task.FromResult(new AccountPlan(Tier, TierLimits.For(Tier), Count(), 0, 0));
+        }
     }
 
     internal sealed class FakeExports : IClipExportStore
@@ -285,9 +315,15 @@ public class OverLimitSweeperTests
     internal sealed class FakeSender : IEmailSender
     {
         public List<EmailMessage> Sent { get; } = [];
+        public bool ThrowOnSend { get; set; }
 
         public Task SendAsync(EmailMessage message, CancellationToken cancellationToken = default)
         {
+            if (ThrowOnSend)
+            {
+                throw new InvalidOperationException("mail down");
+            }
+
             Sent.Add(message);
             return Task.CompletedTask;
         }

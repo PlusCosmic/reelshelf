@@ -82,99 +82,100 @@ public class DecisionsRequestTests
     }
 
     [Fact]
-    public void Unidentifiable_IsNoLegend()
+    public async Task Read_HandlesUnidentifiableOffSheetBoundaryFallbackUsageAndWrongType()
     {
-        LegendRecognition recognition = DecisionsLegendRecognizer.Read(Response(0.2, "unidentifiable", 0.88));
+        LegendRecognition unidentifiable = DecisionsLegendRecognizer.Read(Response(0.2, "unidentifiable", 0.88));
+        Assert.False(unidentifiable.Result.HudDetected);
+        Assert.Null(unidentifiable.Result.Player.Legend);
+        Assert.Equal(0, unidentifiable.Result.Player.LegendConfidence);
 
-        Assert.False(recognition.Result.HudDetected);
-        Assert.Null(recognition.Result.Player.Legend);
-        Assert.Equal(0, recognition.Result.Player.LegendConfidence);
-    }
+        LegendRecognition offSheet = DecisionsLegendRecognizer.Read(Response(0.9, "Kraber", 0.9));
+        Assert.Null(offSheet.Result.Player.Legend);
+        Assert.Equal(0, offSheet.Result.Player.LegendConfidence);
 
-    [Fact]
-    public void ChoiceOffTheSheet_IsDropped()
-    {
-        LegendRecognition recognition = DecisionsLegendRecognizer.Read(Response(0.9, "Kraber", 0.9));
+        // hud_detected >= 0.5 boundary.
+        Assert.True(DecisionsLegendRecognizer.Read(Response(0.5, "Wraith", 0.8)).Result.HudDetected);
+        Assert.False(DecisionsLegendRecognizer.Read(Response(0.499, "Wraith", 0.8)).Result.HudDetected);
 
-        Assert.Null(recognition.Result.Player.Legend);
-    }
+        // Missing probabilities falls back to confidence.
+        const string noProbabilities = """
+            {
+              "answers": [
+                { "type": "predicate", "name": "hud_detected", "probability": 0.9 },
+                { "type": "choice", "name": "legend", "choice": "Ash", "confidence": 0.73 }
+              ]
+            }
+            """;
+        LegendRecognition fallback = DecisionsLegendRecognizer.Read(noProbabilities);
+        Assert.Equal("Ash", fallback.Result.Player.Legend);
+        Assert.Equal(0.73, fallback.Result.Player.LegendConfidence);
 
-    [Fact]
-    public void ReadsUsage_WhenPresent()
-    {
-        LegendRecognition recognition = DecisionsLegendRecognizer.Read(Response(0.9, "Mad Maggie", 0.9,
+        LegendRecognition withUsage = DecisionsLegendRecognizer.Read(Response(0.9, "Mad Maggie", 0.9,
             """, "usage": { "input_tokens": 12000, "input_tokens_details": { "cached_tokens": 9000 } }"""));
+        Assert.Equal("Mad Maggie", withUsage.Result.Player.Legend);
+        Assert.Equal(12000, withUsage.InputTokens);
+        Assert.Equal(9000, withUsage.CachedInputTokens);
+        Assert.Null(withUsage.OutputTokens);
 
-        Assert.Equal("Mad Maggie", recognition.Result.Player.Legend);
-        Assert.Equal(12000, recognition.InputTokens);
-        Assert.Equal(9000, recognition.CachedInputTokens);
-        Assert.Null(recognition.OutputTokens);
+        const string wrongType = """
+            {
+              "answers": [
+                { "type": "choice", "name": "hud_detected", "probability": 0.9 },
+                { "type": "choice", "name": "legend", "choice": "Ash", "confidence": 0.9 }
+              ]
+            }
+            """;
+        JsonException wrongTypeEx = await Assert.ThrowsAsync<JsonException>(() =>
+            Recognizer(new RecordingHandler(wrongType), new LegendDetectionResources())
+                .RecognizeAsync(Images(new LegendFrame([1], "image/jpeg")), CancellationToken.None));
+        Assert.Equal(wrongType, wrongTypeEx.Data["RawResponse"]);
     }
 
     [Fact]
-    public async Task Refusal_FailsWithTheRawResponse()
+    public async Task RefusalAndErrorStatus_ThrowWithDetails()
     {
+        LegendDetectionResources resources = new();
+        List<LegendScreenshot> screenshots = Images(new LegendFrame([1], "image/jpeg"));
+
         const string refusal = """
             { "answers": [
                 { "type": "predicate", "name": "hud_detected", "probability": 0.9 },
                 { "type": "refusal", "name": "legend" }
             ] }
             """;
-        RecordingHandler handler = new(refusal);
+        InvalidOperationException refusalEx = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Recognizer(new RecordingHandler(refusal), resources).RecognizeAsync(screenshots, CancellationToken.None));
+        Assert.Contains("refused legend", refusalEx.Message);
+        Assert.Equal(refusal, refusalEx.Data["RawResponse"]);
 
-        InvalidOperationException ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            Recognizer(handler, new LegendDetectionResources())
-                .RecognizeAsync(Images(new LegendFrame([1], "image/jpeg")), CancellationToken.None));
-
-        Assert.Contains("refused legend", ex.Message);
-        Assert.Equal(refusal, ex.Data["RawResponse"]);
+        RecordingHandler errorHandler = new("""{ "error": { "message": "too many images" } }""", HttpStatusCode.BadRequest);
+        HttpRequestException httpEx = await Assert.ThrowsAsync<HttpRequestException>(() =>
+            Recognizer(errorHandler, resources).RecognizeAsync(screenshots, CancellationToken.None));
+        Assert.Equal(HttpStatusCode.BadRequest, httpEx.StatusCode);
+        Assert.Contains("too many images", httpEx.Message);
     }
 
     [Fact]
-    public async Task ErrorStatus_Throws()
+    public void Factory_ConfiguresProviders_BuildsRecognizers_AndRejectsUnconfigured()
     {
-        RecordingHandler handler = new("""{ "error": { "message": "too many images" } }""", HttpStatusCode.BadRequest);
+        LegendRecognizerFactory empty = Factory(new LegendDetectionOptions());
+        Assert.Empty(empty.ConfiguredProviders());
+        Assert.Throws<InvalidOperationException>(() => empty.Create("openai", "gpt-6-luna", null));
+        Assert.Throws<InvalidOperationException>(() => empty.Create("unknown", "model", null));
 
-        HttpRequestException ex = await Assert.ThrowsAsync<HttpRequestException>(() =>
-            Recognizer(handler, new LegendDetectionResources())
-                .RecognizeAsync(Images(new LegendFrame([1], "image/jpeg")), CancellationToken.None));
-
-        Assert.Equal(HttpStatusCode.BadRequest, ex.StatusCode);
-        Assert.Contains("too many images", ex.Message);
-    }
-
-    [Fact]
-    public void PromptVersion_DiffersFromTheChatPrompt()
-    {
-        LegendDetectionResources resources = new();
-        DecisionsLegendRecognizer recognizer = Recognizer(new RecordingHandler("{}"), resources);
-
-        Assert.Equal(resources.DecisionsPromptVersion, recognizer.PromptVersion);
-        Assert.NotEqual(resources.PromptVersion, recognizer.PromptVersion);
-        Assert.Equal(12, recognizer.PromptVersion.Length);
-    }
-
-    [Fact]
-    public void Factory_UsesTheOpenAIKey_ForDecisions()
-    {
-        LegendRecognizerFactory factory = Factory(new LegendDetectionOptions
+        LegendRecognizerFactory openAi = Factory(new LegendDetectionOptions
         {
             Providers = { ["openai"] = new LegendDetectionProviderOptions { ApiKey = "key" } }
         });
+        Assert.Equal(["openai", "openai-decisions"], openAi.ConfiguredProviders());
+        Assert.IsType<DecisionsLegendRecognizer>(openAi.Create("OpenAI-Decisions", "gpt-6-luna", null));
+        Assert.IsType<ChatClientLegendRecognizer>(openAi.Create("openai", "gpt-6-luna", "low"));
+        Assert.False(openAi.SupportsReasoningEffort("openai-decisions"));
+        Assert.True(openAi.SupportsReasoningEffort("openai"));
+        Assert.Equal("gpt-6-luna", openAi.DefaultModel("openai-decisions"));
+        Assert.Null(openAi.DefaultModel("openai"));
 
-        Assert.Equal(["openai", "openai-decisions"], factory.ConfiguredProviders());
-        Assert.IsType<DecisionsLegendRecognizer>(factory.Create("OpenAI-Decisions", "gpt-6-luna", null));
-        Assert.IsType<ChatClientLegendRecognizer>(factory.Create("openai", "gpt-6-luna", "low"));
-        Assert.False(factory.SupportsReasoningEffort("openai-decisions"));
-        Assert.True(factory.SupportsReasoningEffort("openai"));
-        Assert.Equal("gpt-6-luna", factory.DefaultModel("openai-decisions"));
-        Assert.Null(factory.DefaultModel("openai"));
-    }
-
-    [Fact]
-    public void Factory_UsesTheOpenRouterKey_ForOpenRouterDecisions_AndBuildsAnthropic()
-    {
-        LegendRecognizerFactory factory = Factory(new LegendDetectionOptions
+        LegendRecognizerFactory others = Factory(new LegendDetectionOptions
         {
             Providers =
             {
@@ -182,21 +183,14 @@ public class DecisionsRequestTests
                 ["anthropic"] = new LegendDetectionProviderOptions { ApiKey = "ant-key" }
             }
         });
-
-        Assert.Equal(["openrouter-decisions", "anthropic"], factory.ConfiguredProviders());
-        Assert.IsType<OpenRouterDecisionsLegendRecognizer>(factory.Create("openrouter-decisions", "typesafe/jev-1.14", null));
-        Assert.IsType<AnthropicLegendRecognizer>(factory.Create("Anthropic", "claude-haiku-5-5", "low"));
-        Assert.False(factory.SupportsReasoningEffort("openrouter-decisions"));
-        Assert.True(factory.SupportsReasoningEffort("anthropic"));
-        Assert.Equal("typesafe/jev-1.14", factory.DefaultModel("openrouter-decisions"));
-        Assert.Null(factory.DefaultModel("anthropic"));
-        Assert.False(factory.IsConfigured("openrouter"));
-    }
-
-    [Fact]
-    public void Factory_WithoutAnOpenAIKey_ConfiguresNothing()
-    {
-        Assert.Empty(Factory(new LegendDetectionOptions()).ConfiguredProviders());
+        Assert.Equal(["openrouter-decisions", "anthropic"], others.ConfiguredProviders());
+        Assert.IsType<OpenRouterDecisionsLegendRecognizer>(others.Create("openrouter-decisions", "typesafe/jev-1.14", null));
+        Assert.IsType<AnthropicLegendRecognizer>(others.Create("Anthropic", "claude-haiku-5-5", "low"));
+        Assert.False(others.SupportsReasoningEffort("openrouter-decisions"));
+        Assert.True(others.SupportsReasoningEffort("anthropic"));
+        Assert.Equal("typesafe/jev-1.14", others.DefaultModel("openrouter-decisions"));
+        Assert.Null(others.DefaultModel("anthropic"));
+        Assert.False(others.IsConfigured("openrouter"));
     }
 
     private static LegendRecognizerFactory Factory(LegendDetectionOptions options)

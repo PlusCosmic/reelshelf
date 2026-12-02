@@ -36,70 +36,72 @@ public class BillingServiceTests
         new(id, customerId, status, lookupKey, DateTimeOffset.Parse("2026-11-23T00:00:00Z"), false, null, null, userId);
 
     [Fact]
-    public async Task StartCheckout_ForANewCustomer_SendsTheirEmailAndTheReturnPages()
-    {
-        var (service, stripe, _) = Build();
-
-        CheckoutResult result = await service.StartCheckout(User, "pro_yearly", CancellationToken.None);
-
-        Assert.Equal(new CheckoutResult(CheckoutOutcome.Created, "https://checkout.stripe.test/1"), result);
-        CheckoutSessionRequest request = Assert.Single(stripe.Checkouts);
-        Assert.Equal("pro_yearly", request.Plan.LookupKey);
-        Assert.Equal(User.Id, request.UserId);
-        Assert.Null(request.CustomerId);
-        Assert.Equal("harry@example.com", request.CustomerEmail);
-        Assert.Equal("https://reelshelf.test/settings?billing=success", request.SuccessUrl);
-        Assert.Equal("https://reelshelf.test/settings?billing=cancelled", request.CancelUrl);
-    }
-
-    [Fact]
-    public async Task StartCheckout_ReusesTheAccountsCustomer()
+    public async Task StartCheckout_SendsRequestForNewAndExistingCustomer_AndRemembersSessionUnderLock()
     {
         var (service, stripe, store) = Build();
-        store.Customers[User.Id] = "cus_1";
 
-        await service.StartCheckout(User, "plus_monthly", CancellationToken.None);
+        CheckoutResult first = await service.StartCheckout(User, "pro_yearly", CancellationToken.None);
 
-        Assert.Equal("cus_1", Assert.Single(stripe.Checkouts).CustomerId);
-    }
-
-    [Fact]
-    public async Task StartCheckout_RefusesAnUnknownPlan()
-    {
-        var (service, stripe, _) = Build();
-
-        CheckoutResult result = await service.StartCheckout(User, "free", CancellationToken.None);
-
-        Assert.Equal(CheckoutOutcome.UnknownPlan, result.Outcome);
-        Assert.Empty(stripe.Checkouts);
-    }
-
-    [Theory]
-    [InlineData("active")]
-    [InlineData("past_due")]
-    [InlineData("unpaid")]
-    [InlineData("paused")]
-    public async Task StartCheckout_WithAnOpenSubscription_SendsThemToThePortalInstead(string status)
-    {
-        var (service, stripe, store) = Build();
-        store.Subscriptions.Add(new BillingSubscription("sub_1", User.Id, status, "plus_monthly", AccountTier.Plus, null,
-            false, null, null));
-
-        CheckoutResult result = await service.StartCheckout(User, "pro_monthly", CancellationToken.None);
-
-        Assert.Equal(CheckoutOutcome.AlreadySubscribed, result.Outcome);
-        Assert.Empty(stripe.Checkouts);
-    }
-
-    [Fact]
-    public async Task StartCheckout_RemembersTheSessionUnderTheAccountsLock()
-    {
-        var (service, _, store) = Build();
-
-        await service.StartCheckout(User, "plus_monthly", CancellationToken.None);
-
+        Assert.Equal(new CheckoutResult(CheckoutOutcome.Created, "https://checkout.stripe.test/1"), first);
         Assert.Equal("cs_1", store.CheckoutSessions[User.Id]);
         Assert.Equal(1, store.CheckoutLocks);
+        CheckoutSessionRequest firstRequest = Assert.Single(stripe.Checkouts);
+        Assert.Equal("pro_yearly", firstRequest.Plan.LookupKey);
+        Assert.Equal(User.Id, firstRequest.UserId);
+        Assert.Null(firstRequest.CustomerId);
+        Assert.Equal("harry@example.com", firstRequest.CustomerEmail);
+        Assert.Equal("https://reelshelf.test/settings?billing=success", firstRequest.SuccessUrl);
+        Assert.Equal("https://reelshelf.test/settings?billing=cancelled", firstRequest.CancelUrl);
+
+        store.Customers[User.Id] = "cus_1";
+        CheckoutResult second = await service.StartCheckout(User, "plus_monthly", CancellationToken.None);
+
+        Assert.Equal(CheckoutOutcome.Created, second.Outcome);
+        Assert.Equal("cus_1", stripe.Checkouts[1].CustomerId);
+        Assert.Equal("cs_2", store.CheckoutSessions[User.Id]);
+        Assert.Equal(2, store.CheckoutLocks);
+    }
+
+    [Fact]
+    public async Task StartCheckout_RefusesUnknownPlanUnavailablePriceAndOpenSubscriptions()
+    {
+        var (service, stripe, store) = Build();
+
+        Assert.Equal(CheckoutOutcome.UnknownPlan,
+            (await service.StartCheckout(User, "free", CancellationToken.None)).Outcome);
+
+        stripe.MissingPrices = true;
+        Assert.Equal(CheckoutOutcome.PlanUnavailable,
+            (await service.StartCheckout(User, "plus_monthly", CancellationToken.None)).Outcome);
+        stripe.MissingPrices = false;
+
+        foreach (string status in new[] { "active", "trialing", "past_due", "unpaid", "paused" })
+        {
+            store.Subscriptions.Clear();
+            store.Subscriptions.Add(new BillingSubscription("sub_1", User.Id, status, "plus_monthly", AccountTier.Plus,
+                null, false, null, null));
+
+            CheckoutResult result = await service.StartCheckout(User, "pro_monthly", CancellationToken.None);
+
+            Assert.Equal(CheckoutOutcome.AlreadySubscribed, result.Outcome);
+        }
+
+        Assert.Empty(stripe.Checkouts);
+    }
+
+    [Fact]
+    public async Task StartCheckout_AllowsEndedOrIncompleteSubscriptions()
+    {
+        foreach (string status in new[] { "canceled", "incomplete", "incomplete_expired" })
+        {
+            var (service, _, store) = Build();
+            store.Subscriptions.Add(new BillingSubscription("sub_1", User.Id, status, "plus_monthly", AccountTier.Plus,
+                null, false, null, null));
+
+            CheckoutResult result = await service.StartCheckout(User, "plus_monthly", CancellationToken.None);
+
+            Assert.Equal(CheckoutOutcome.Created, result.Outcome);
+        }
     }
 
     [Fact]
@@ -119,15 +121,22 @@ public class BillingServiceTests
     }
 
     [Fact]
-    public async Task StartCheckout_WhileAnotherIsOpen_ExpiresItSoOnlyTheNewOneCanBePaid()
+    public async Task StartCheckout_ExpiresOpenPreviousCheckout_AndProceedsIfExpireReportsAlreadyClosed()
     {
         var (service, stripe, _) = Build();
         await service.StartCheckout(User, "plus_monthly", CancellationToken.None);
 
-        CheckoutResult result = await service.StartCheckout(User, "pro_yearly", CancellationToken.None);
+        CheckoutResult second = await service.StartCheckout(User, "pro_yearly", CancellationToken.None);
 
-        Assert.Equal(new CheckoutResult(CheckoutOutcome.Created, "https://checkout.stripe.test/2"), result);
+        Assert.Equal(new CheckoutResult(CheckoutOutcome.Created, "https://checkout.stripe.test/2"), second);
         Assert.Equal(["cs_1"], stripe.Expired);
+
+        // If the previous open session expired elsewhere before ExpireCheckoutSessionAsync landed (returns false,
+        // re-read shows "expired"), a new checkout is still created.
+        stripe.CompleteOnExpire = id => stripe.Sessions[id] with { Status = "expired", Url = null };
+        CheckoutResult third = await service.StartCheckout(User, "plus_monthly", CancellationToken.None);
+
+        Assert.Equal(new CheckoutResult(CheckoutOutcome.Created, "https://checkout.stripe.test/3"), third);
     }
 
     [Fact]
@@ -157,46 +166,13 @@ public class BillingServiceTests
         Assert.Equal(CheckoutOutcome.Created, result.Outcome);
     }
 
-    [Theory]
-    [InlineData("canceled")]
-    [InlineData("incomplete")]
-    [InlineData("incomplete_expired")]
-    public async Task StartCheckout_AfterASubscriptionEndedOrNeverStarted_IsAllowed(string status)
-    {
-        var (service, _, store) = Build();
-        store.Subscriptions.Add(new BillingSubscription("sub_1", User.Id, status, "plus_monthly", AccountTier.Plus, null,
-            false, null, null));
-
-        CheckoutResult result = await service.StartCheckout(User, "plus_monthly", CancellationToken.None);
-
-        Assert.Equal(CheckoutOutcome.Created, result.Outcome);
-    }
-
     [Fact]
-    public async Task StartCheckout_WhenNoPriceHasTheLookupKey_IsUnavailable()
-    {
-        var (service, stripe, _) = Build();
-        stripe.MissingPrices = true;
-
-        CheckoutResult result = await service.StartCheckout(User, "plus_monthly", CancellationToken.None);
-
-        Assert.Equal(CheckoutOutcome.PlanUnavailable, result.Outcome);
-    }
-
-    [Fact]
-    public async Task OpenPortal_WithoutACustomer_IsNull()
-    {
-        var (service, _, _) = Build();
-
-        Assert.Null(await service.OpenPortal(User, CancellationToken.None));
-    }
-
-    [Fact]
-    public async Task OpenPortal_ReturnsToSettings()
+    public async Task OpenPortal_ReturnsNullWithoutCustomer_AndPortalUrlWithCustomer()
     {
         var (service, stripe, store) = Build();
-        store.Customers[User.Id] = "cus_1";
+        Assert.Null(await service.OpenPortal(User, CancellationToken.None));
 
+        store.Customers[User.Id] = "cus_1";
         string? url = await service.OpenPortal(User, CancellationToken.None);
 
         Assert.Equal("https://portal.stripe.test/cus_1", url);
@@ -204,63 +180,50 @@ public class BillingServiceTests
     }
 
     [Fact]
-    public async Task CheckoutCompleted_LinksTheCustomerAndRecordsTheSubscription()
+    public async Task HandleWebhook_LinksCustomerRecordsCurrentStripeStateAndIgnoresUnhandledEvents()
     {
+        // Unhandled events read nothing.
         var (service, stripe, store) = Build();
+        await service.HandleWebhook(
+            new BillingWebhookEvent("evt_0", "charge.refunded", "sub_1", "cus_1", null), CancellationToken.None);
+        Assert.Equal(0, stripe.SubscriptionReads);
+        Assert.Empty(store.Subscriptions);
+
+        // checkout.session.completed links the customer and records the subscription.
         stripe.Subscriptions["sub_1"] = State("sub_1", "cus_1", lookupKey: "pro_monthly");
-
         await service.HandleWebhook(
-            new BillingWebhookEvent("evt_1", "checkout.session.completed", "sub_1", "cus_1", User.Id), CancellationToken.None);
-
+            new BillingWebhookEvent("evt_1", "checkout.session.completed", "sub_1", "cus_1", User.Id),
+            CancellationToken.None);
         Assert.Equal("cus_1", store.Customers[User.Id]);
-        BillingSubscription recorded = Assert.Single(store.Subscriptions);
         Assert.Equal(new BillingSubscription("sub_1", User.Id, "active", "pro_monthly", AccountTier.Pro,
-            DateTimeOffset.Parse("2026-11-23T00:00:00Z"), false, null, null), recorded);
-    }
+            DateTimeOffset.Parse("2026-11-23T00:00:00Z"), false, null, null), Assert.Single(store.Subscriptions));
 
-    [Fact]
-    public async Task ASubscriptionEventBeforeCheckoutCompleted_FindsTheAccountFromItsMetadata()
-    {
-        var (service, stripe, store) = Build();
-        stripe.Subscriptions["sub_1"] = State("sub_1", "cus_1", userId: User.Id);
-
-        await service.HandleWebhook(
-            new BillingWebhookEvent("evt_1", "customer.subscription.created", "sub_1", "cus_1", null), CancellationToken.None);
-
-        Assert.Equal("cus_1", store.Customers[User.Id]);
-        Assert.Equal(User.Id, Assert.Single(store.Subscriptions).UserId);
-    }
-
-    [Fact]
-    public async Task EveryEvent_RecordsStripesCurrentState_NotTheEvents()
-    {
-        var (service, stripe, store) = Build();
-        store.Customers[User.Id] = "cus_1";
-        stripe.Subscriptions["sub_1"] = State("sub_1", "cus_1", status: "canceled");
-
-        // An older "created" event delivered late still ends in the subscription's current state.
-        await service.HandleWebhook(
-            new BillingWebhookEvent("evt_old", "customer.subscription.created", "sub_1", "cus_1", null), CancellationToken.None);
-
-        Assert.Equal("canceled", Assert.Single(store.Subscriptions).Status);
-    }
-
-    [Fact]
-    public async Task ARepeatedEvent_LeavesOneRow()
-    {
-        var (service, stripe, store) = Build();
-        store.Customers[User.Id] = "cus_1";
-        stripe.Subscriptions["sub_1"] = State("sub_1", "cus_1");
-        BillingWebhookEvent stripeEvent = new("evt_1", "invoice.paid", "sub_1", "cus_1", null);
-
-        await service.HandleWebhook(stripeEvent, CancellationToken.None);
-        await service.HandleWebhook(stripeEvent, CancellationToken.None);
-
+        // Repeated deliveries leave one row; late out-of-order events still end in Stripe's current state.
+        BillingWebhookEvent invoicePaid = new("evt_2", "invoice.paid", "sub_1", "cus_1", null);
+        await service.HandleWebhook(invoicePaid, CancellationToken.None);
+        await service.HandleWebhook(invoicePaid, CancellationToken.None);
         Assert.Single(store.Subscriptions);
+
+        stripe.Subscriptions["sub_1"] = State("sub_1", "cus_1", status: "canceled", lookupKey: "legacy_plan");
+        await service.HandleWebhook(
+            new BillingWebhookEvent("evt_old", "customer.subscription.created", "sub_1", "cus_1", null),
+            CancellationToken.None);
+        BillingSubscription updated = Assert.Single(store.Subscriptions);
+        Assert.Equal("canceled", updated.Status);
+        Assert.Null(updated.Tier);
+
+        // A subscription event arriving before checkout.session.completed finds the account from metadata.
+        var (earlyService, earlyStripe, earlyStore) = Build();
+        earlyStripe.Subscriptions["sub_early"] = State("sub_early", "cus_early", userId: User.Id);
+        await earlyService.HandleWebhook(
+            new BillingWebhookEvent("evt_early", "customer.subscription.created", "sub_early", "cus_early", null),
+            CancellationToken.None);
+        Assert.Equal("cus_early", earlyStore.Customers[User.Id]);
+        Assert.Equal(User.Id, Assert.Single(earlyStore.Subscriptions).UserId);
     }
 
     [Fact]
-    public async Task ASync_ReadsStripeAndRecordsUnderTheSubscriptionsLock()
+    public async Task SyncSubscription_ReadsAndRecordsUnderSubscriptionLock_ForWebhooksAndSettledCheckouts()
     {
         var (service, stripe, store) = Build();
         store.Customers[User.Id] = "cus_1";
@@ -273,126 +236,85 @@ public class BillingServiceTests
 
         await service.HandleWebhook(new BillingWebhookEvent("evt_1", "invoice.paid", "sub_1", "cus_1", null),
             CancellationToken.None);
-
         Assert.Equal(["lock sub_1", "read sub_1", "upsert sub_1", "release sub_1"], store.Log);
+
+        // Settling a previous checkout also syncs under the subscription lock.
+        var (checkoutService, checkoutStripe, checkoutStore) = Build();
+        await checkoutService.StartCheckout(User, "plus_monthly", CancellationToken.None);
+        checkoutStripe.Sessions["cs_1"] =
+            checkoutStripe.Sessions["cs_1"] with { Status = "complete", SubscriptionId = "sub_2" };
+        checkoutStripe.Subscriptions["sub_2"] = State("sub_2", "cus_2", userId: User.Id);
+        checkoutStripe.OnSubscriptionRead = id => Assert.Contains(id, checkoutStore.HeldSubscriptionLocks);
+
+        await checkoutService.StartCheckout(User, "pro_monthly", CancellationToken.None);
+        Assert.Equal(["lock sub_2", "upsert sub_2", "release sub_2"], checkoutStore.Log);
     }
 
     [Fact]
-    public async Task ASettledCheckout_SyncsUnderTheSubscriptionsLockToo()
+    public async Task SyncSubscription_WhenRecordedForAnotherAccount_KeepsOwnerAndSuppressesNotifications()
     {
-        var (service, stripe, store) = Build();
-        await service.StartCheckout(User, "plus_monthly", CancellationToken.None);
-        stripe.Sessions["cs_1"] = stripe.Sessions["cs_1"] with { Status = "complete", SubscriptionId = "sub_1" };
-        stripe.Subscriptions["sub_1"] = State("sub_1", "cus_1", userId: User.Id);
-        stripe.OnSubscriptionRead = id => Assert.Contains(id, store.HeldSubscriptionLocks);
-
-        await service.StartCheckout(User, "pro_monthly", CancellationToken.None);
-
-        Assert.Equal(["lock sub_1", "upsert sub_1", "release sub_1"], store.Log);
-    }
-
-    [Fact]
-    public async Task ASubscriptionRecordedForAnotherAccount_StaysWithIt()
-    {
-        var (service, stripe, store) = Build();
+        RecordingPlanEnding planEnding = new();
+        var (service, stripe, store) = Build(planEnding);
         Guid other = Guid.NewGuid();
         store.Users.Add(other);
         store.Customers[User.Id] = "cus_1";
         store.Subscriptions.Add(new BillingSubscription("sub_1", other, "active", "plus_monthly", AccountTier.Plus,
             null, false, null, null));
-        stripe.Subscriptions["sub_1"] = State("sub_1", "cus_1", status: "canceled");
+        stripe.Subscriptions["sub_1"] = State("sub_1", "cus_1") with { CancelAtPeriodEnd = true };
 
-        await service.HandleWebhook(new BillingWebhookEvent("evt_1", "customer.subscription.deleted", "sub_1", "cus_1",
+        await service.HandleWebhook(new BillingWebhookEvent("evt_1", "customer.subscription.updated", "sub_1", "cus_1",
             null), CancellationToken.None);
 
         BillingSubscription recorded = Assert.Single(store.Subscriptions);
         Assert.Equal(other, recorded.UserId);
-        Assert.Equal("canceled", recorded.Status);
+        Assert.True(recorded.CancelAtPeriodEnd);
         Assert.Empty(stripe.Cancelled);
+        Assert.Empty(planEnding.Ends);
     }
 
     [Fact]
-    public async Task ASubscriptionNoAccountOwns_IsNotRecorded()
+    public async Task SyncSubscription_HandlesUnknownCustomersAndCancelsBillableOrphansOnly()
     {
-        var (service, stripe, store) = Build();
-        stripe.Subscriptions["sub_1"] = State("sub_1", "cus_unknown");
+        // No account owns the customer and no user hint -> left alone (may be Dashboard-created).
+        var (unknownService, unknownStripe, unknownStore) = Build();
+        unknownStripe.Subscriptions["sub_1"] = State("sub_1", "cus_unknown");
+        await unknownService.HandleWebhook(
+            new BillingWebhookEvent("evt_1", "customer.subscription.updated", "sub_1", "cus_unknown", null),
+            CancellationToken.None);
+        Assert.Empty(unknownStore.Subscriptions);
+        Assert.Empty(unknownStripe.Cancelled);
 
-        await service.HandleWebhook(
-            new BillingWebhookEvent("evt_1", "customer.subscription.updated", "sub_1", "cus_unknown", null), CancellationToken.None);
-
-        Assert.Empty(store.Subscriptions);
-        // It may be one made by hand in the Dashboard, so it isn't ours to cancel.
-        Assert.Empty(stripe.Cancelled);
-    }
-
-    [Fact]
-    public async Task ACheckoutForAnAccountThatWasDeleted_IsCancelled()
-    {
-        var (service, stripe, store) = Build();
+        // Checkout for a deleted account -> cancelled.
+        var (deletedService, deletedStripe, deletedStore) = Build();
         Guid deleted = Guid.NewGuid();
-        stripe.Subscriptions["sub_1"] = State("sub_1", "cus_1", userId: deleted);
+        deletedStripe.Subscriptions["sub_del"] = State("sub_del", "cus_del", userId: deleted);
+        await deletedService.HandleWebhook(
+            new BillingWebhookEvent("evt_2", "checkout.session.completed", "sub_del", "cus_del", deleted),
+            CancellationToken.None);
+        Assert.Equal(["sub_del"], deletedStripe.Cancelled);
+        Assert.Empty(deletedStore.Subscriptions);
 
-        await service.HandleWebhook(
-            new BillingWebhookEvent("evt_1", "checkout.session.completed", "sub_1", "cus_1", deleted), CancellationToken.None);
+        // Subscription of an account being deleted (linked customer, user row gone/deleting) -> cancelled.
+        var (deletingService, deletingStripe, deletingStore) = Build();
+        deletingStore.Customers[User.Id] = "cus_1";
+        deletingStore.Users.Remove(User.Id);
+        deletingStripe.Subscriptions["sub_1"] = State("sub_1", "cus_1");
+        await deletingService.HandleWebhook(
+            new BillingWebhookEvent("evt_3", "customer.subscription.updated", "sub_1", "cus_1", null),
+            CancellationToken.None);
+        Assert.Equal(["sub_1"], deletingStripe.Cancelled);
 
-        Assert.Equal(["sub_1"], stripe.Cancelled);
-        Assert.Empty(store.Subscriptions);
+        // Already-canceled subscription of a gone account -> left alone.
+        var (goneService, goneStripe, _) = Build();
+        goneStripe.Subscriptions["sub_done"] = State("sub_done", "cus_done", status: "canceled", userId: Guid.NewGuid());
+        await goneService.HandleWebhook(
+            new BillingWebhookEvent("evt_4", "customer.subscription.deleted", "sub_done", "cus_done", null),
+            CancellationToken.None);
+        Assert.Empty(goneStripe.Cancelled);
     }
 
     [Fact]
-    public async Task ASubscriptionOfAnAccountBeingDeleted_IsCancelled()
-    {
-        var (service, stripe, store) = Build();
-        store.Customers[User.Id] = "cus_1";
-        store.Users.Remove(User.Id);
-        stripe.Subscriptions["sub_1"] = State("sub_1", "cus_1");
-
-        await service.HandleWebhook(
-            new BillingWebhookEvent("evt_1", "customer.subscription.updated", "sub_1", "cus_1", null), CancellationToken.None);
-
-        Assert.Equal(["sub_1"], stripe.Cancelled);
-    }
-
-    [Fact]
-    public async Task ACancelledSubscriptionOfAGoneAccount_IsLeftAlone()
-    {
-        var (service, stripe, _) = Build();
-        stripe.Subscriptions["sub_1"] = State("sub_1", "cus_1", status: "canceled", userId: Guid.NewGuid());
-
-        await service.HandleWebhook(
-            new BillingWebhookEvent("evt_1", "customer.subscription.deleted", "sub_1", "cus_1", null), CancellationToken.None);
-
-        Assert.Empty(stripe.Cancelled);
-    }
-
-    [Fact]
-    public async Task ASubscriptionOnAnUnknownPrice_IsRecordedWithoutATier()
-    {
-        var (service, stripe, store) = Build();
-        store.Customers[User.Id] = "cus_1";
-        stripe.Subscriptions["sub_1"] = State("sub_1", "cus_1", lookupKey: "legacy_plan");
-
-        await service.HandleWebhook(
-            new BillingWebhookEvent("evt_1", "customer.subscription.updated", "sub_1", "cus_1", null), CancellationToken.None);
-
-        BillingSubscription recorded = Assert.Single(store.Subscriptions);
-        Assert.Null(recorded.Tier);
-    }
-
-    [Fact]
-    public async Task EventsBillingDoesntHandle_ReadNothing()
-    {
-        var (service, stripe, store) = Build();
-
-        await service.HandleWebhook(
-            new BillingWebhookEvent("evt_1", "charge.refunded", "sub_1", "cus_1", null), CancellationToken.None);
-
-        Assert.Equal(0, stripe.SubscriptionReads);
-        Assert.Empty(store.Subscriptions);
-    }
-
-    [Fact]
-    public async Task ASubscriptionNewlySetToEnd_TellsTheOwnerOnce()
+    public async Task SyncSubscription_NotifiesPlanEndingOnce_ForCancelAtPeriodEndOrCancelAt_AndSwallowsErrors()
     {
         RecordingPlanEnding planEnding = new();
         var (service, stripe, store) = Build(planEnding);
@@ -402,13 +324,23 @@ public class BillingServiceTests
         await service.HandleWebhook(updated, CancellationToken.None);
         Assert.Empty(planEnding.Ends);
 
+        // CancelAtPeriodEnd notifies once, not on repeat deliveries.
         stripe.Subscriptions["sub_1"] = State("sub_1", "cus_1") with { CancelAtPeriodEnd = true };
         await service.HandleWebhook(updated, CancellationToken.None);
         await service.HandleWebhook(updated, CancellationToken.None);
+        Assert.Equal((User.Id, DateTimeOffset.Parse("2026-11-23T00:00:00Z")), Assert.Single(planEnding.Ends));
 
-        (Guid userId, DateTimeOffset endsAt) = Assert.Single(planEnding.Ends);
-        Assert.Equal(User.Id, userId);
-        Assert.Equal(DateTimeOffset.Parse("2026-11-23T00:00:00Z"), endsAt);
+        // A fixed CancelAt date also triggers notification, and a throwing notifier does not break the sync.
+        DateTimeOffset fixedEnd = DateTimeOffset.Parse("2026-12-01T12:00:00Z");
+        planEnding.ThrowOnNotify = true;
+        stripe.Subscriptions["sub_2"] = State("sub_2", "cus_1") with { CancelAt = fixedEnd };
+        await service.HandleWebhook(
+            new BillingWebhookEvent("evt_2", "customer.subscription.updated", "sub_2", "cus_1", null),
+            CancellationToken.None);
+
+        Assert.Equal(2, planEnding.Ends.Count);
+        Assert.Equal((User.Id, fixedEnd), planEnding.Ends[1]);
+        Assert.Contains(store.Subscriptions, s => s.Id == "sub_2" && s.CancelAt == fixedEnd);
     }
 
     [Fact]
@@ -440,18 +372,6 @@ public class BillingServiceTests
         await service.CancelAllAsync(User.Id, CancellationToken.None);
 
         Assert.Equal(["sub_active", "sub_past_due", "sub_unpaid", "sub_incomplete"], stripe.Cancelled);
-    }
-
-    private sealed class RecordingPlanEnding : IPlanEndingNotifier
-    {
-        public List<(Guid UserId, DateTimeOffset EndsAt)> Ends { get; } = [];
-
-        public Task SubscriptionEndingAsync(Guid userId, BillingSubscription subscription, DateTimeOffset endsAt,
-            CancellationToken cancellationToken)
-        {
-            Ends.Add((userId, endsAt));
-            return Task.CompletedTask;
-        }
     }
 
     /// <summary>An account on <paramref name="lookupKey"/>, recorded locally and at Stripe, with every plan's price.</summary>
@@ -519,42 +439,31 @@ public class BillingServiceTests
     }
 
     [Fact]
-    public async Task ChangePlan_UpwardsWithADowngradeWaiting_DropsItFirst()
+    public async Task ChangePlanAndKeepPlan_DropWaitingDowngrade()
     {
-        var (service, stripe, store) = Subscribed("pro_monthly");
-        await service.ChangePlan(User, "plus_monthly", CancellationToken.None);
+        // Upgrading with a downgrade waiting releases the schedule first.
+        var (upgradeService, upgradeStripe, upgradeStore) = Subscribed("pro_monthly");
+        await upgradeService.ChangePlan(User, "plus_monthly", CancellationToken.None);
+        PlanChangeResult upgrade = await upgradeService.ChangePlan(User, "pro_yearly", CancellationToken.None);
+        Assert.Equal(PlanChangeOutcome.Confirm, upgrade.Outcome);
+        Assert.Equal(["sub_sched_1"], upgradeStripe.Released);
+        Assert.Null(Assert.Single(upgradeStore.Subscriptions).ScheduledLookupKey);
 
-        PlanChangeResult result = await service.ChangePlan(User, "pro_yearly", CancellationToken.None);
+        // Changing back to the current plan drops the waiting downgrade.
+        var (sameService, sameStripe, sameStore) = Subscribed("pro_monthly");
+        await sameService.ChangePlan(User, "plus_monthly", CancellationToken.None);
+        PlanChangeResult same = await sameService.ChangePlan(User, "pro_monthly", CancellationToken.None);
+        Assert.Equal(PlanChangeOutcome.SamePlan, same.Outcome);
+        Assert.Equal(["sub_sched_1"], sameStripe.Released);
+        Assert.Null(Assert.Single(sameStore.Subscriptions).ScheduledLookupKey);
 
-        Assert.Equal(PlanChangeOutcome.Confirm, result.Outcome);
-        Assert.Equal(["sub_sched_1"], stripe.Released);
-        Assert.Null(Assert.Single(store.Subscriptions).ScheduledLookupKey);
-    }
-
-    [Fact]
-    public async Task ChangePlan_BackToTheCurrentPlan_DropsTheWaitingDowngrade()
-    {
-        var (service, stripe, store) = Subscribed("pro_monthly");
-        await service.ChangePlan(User, "plus_monthly", CancellationToken.None);
-
-        PlanChangeResult result = await service.ChangePlan(User, "pro_monthly", CancellationToken.None);
-
-        Assert.Equal(PlanChangeOutcome.SamePlan, result.Outcome);
-        Assert.Equal(["sub_sched_1"], stripe.Released);
-        Assert.Null(Assert.Single(store.Subscriptions).ScheduledLookupKey);
-    }
-
-    [Fact]
-    public async Task KeepPlan_DropsTheWaitingDowngrade_AndIsFalseWithoutOne()
-    {
-        var (service, stripe, store) = Subscribed("pro_monthly");
-        Assert.False(await service.KeepPlan(User, CancellationToken.None));
-        await service.ChangePlan(User, "plus_yearly", CancellationToken.None);
-
-        Assert.True(await service.KeepPlan(User, CancellationToken.None));
-
-        Assert.Equal(["sub_sched_1"], stripe.Released);
-        Assert.Null(Assert.Single(store.Subscriptions).ScheduledLookupKey);
+        // KeepPlan returns false with no schedule, true once one exists and drops it.
+        var (keepService, keepStripe, keepStore) = Subscribed("pro_monthly");
+        Assert.False(await keepService.KeepPlan(User, CancellationToken.None));
+        await keepService.ChangePlan(User, "plus_yearly", CancellationToken.None);
+        Assert.True(await keepService.KeepPlan(User, CancellationToken.None));
+        Assert.Equal(["sub_sched_1"], keepStripe.Released);
+        Assert.Null(Assert.Single(keepStore.Subscriptions).ScheduledLookupKey);
     }
 
     [Fact]
@@ -581,5 +490,85 @@ public class BillingServiceTests
         store.Subscriptions.Clear();
         Assert.Equal(PlanChangeOutcome.NotSubscribed,
             (await service.ChangePlan(User, "pro_monthly", CancellationToken.None)).Outcome);
+    }
+
+    [Fact]
+    public async Task AccountTierService_ResolvesTiersAndFiltersMinimumAcrossGrantedAndPaid()
+    {
+        FakeStore store = new();
+        FakeAccessStore access = new();
+        AccountTierService tiers = new(store, access);
+
+        Guid paidPro = Guid.NewGuid();
+        Guid grantedPlus = Guid.NewGuid();
+        Guid grantedUnlimited = Guid.NewGuid();
+        Guid lapsedPro = Guid.NewGuid();
+        Guid freeUser = Guid.NewGuid();
+
+        store.Subscriptions.Add(new BillingSubscription("sub_pro", paidPro, "active", "pro_monthly", AccountTier.Pro,
+            null, false, null, null));
+        store.Subscriptions.Add(new BillingSubscription("sub_lapsed", lapsedPro, "canceled", "pro_monthly",
+            AccountTier.Pro, null, false, null, null));
+        access.GrantedTiers[grantedPlus] = AccountTier.Plus;
+        access.GrantedTiers[grantedUnlimited] = AccountTier.Unlimited;
+
+        AuthenticatedUser authPro = User with { Id = paidPro, GrantedTier = AccountTier.Plus };
+        Assert.Equal(AccountTier.Pro, await tiers.GetTier(authPro));
+        Assert.Equal(AccountTier.Plus, await tiers.GetTier(grantedPlus));
+        Assert.Equal(AccountTier.Unlimited, await tiers.GetTier(grantedUnlimited));
+        Assert.Equal(AccountTier.Free, await tiers.GetTier(lapsedPro));
+        Assert.Equal(AccountTier.Free, await tiers.GetTier(freeUser));
+
+        Guid[] all = [freeUser, lapsedPro, grantedPlus, paidPro, grantedUnlimited];
+        Assert.Equal([grantedPlus, paidPro, grantedUnlimited], await tiers.FilterAtLeast(AccountTier.Plus, all));
+        Assert.Equal([paidPro, grantedUnlimited], await tiers.FilterAtLeast(AccountTier.Pro, all));
+        Assert.Equal([grantedUnlimited], await tiers.FilterAtLeast(AccountTier.Unlimited, all));
+    }
+
+    private sealed class RecordingPlanEnding : IPlanEndingNotifier
+    {
+        public List<(Guid UserId, DateTimeOffset EndsAt)> Ends { get; } = [];
+        public bool ThrowOnNotify { get; set; }
+
+        public Task SubscriptionEndingAsync(Guid userId, BillingSubscription subscription, DateTimeOffset endsAt,
+            CancellationToken cancellationToken)
+        {
+            Ends.Add((userId, endsAt));
+            if (ThrowOnNotify)
+            {
+                throw new InvalidOperationException("mail down");
+            }
+
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class FakeAccessStore : IAccountAccessStore
+    {
+        public Dictionary<Guid, AccountTier?> GrantedTiers { get; } = [];
+
+        public Task<AccountTier?> GetGrantedTier(Guid userId) =>
+            Task.FromResult(GrantedTiers.GetValueOrDefault(userId));
+
+        public Task<List<Guid>> GetUserIdsWithGrantedTierAtLeast(AccountTier minimum) =>
+            Task.FromResult(GrantedTiers
+                .Where(pair => pair.Value is { } tier && tier >= minimum)
+                .Select(pair => pair.Key)
+                .ToList());
+
+        public Task<List<AccountAccessRow>> FindAccounts(string query, int limit) =>
+            throw new NotImplementedException();
+
+        public Task<AccountAccessRow?> GetAccount(Guid userId) => throw new NotImplementedException();
+        public Task<List<AccountAccessChange>> GetChanges(Guid userId) => throw new NotImplementedException();
+
+        public Task<AccessChangeOutcome> SetRole(Guid userId, UserRole role, Guid changedBy, string reason) =>
+            throw new NotImplementedException();
+
+        public Task<AccessChangeOutcome> SetGrantedTier(Guid userId, AccountTier? tier, Guid changedBy, string reason) =>
+            throw new NotImplementedException();
+
+        public Task<AccessChangeOutcome> SetSuspended(Guid userId, bool suspended, Guid changedBy, string reason) =>
+            throw new NotImplementedException();
     }
 }

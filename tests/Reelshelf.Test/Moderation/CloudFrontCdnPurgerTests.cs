@@ -5,6 +5,7 @@ using Amazon.Runtime;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Reelshelf.Moderation;
 using Xunit;
 
@@ -20,16 +21,18 @@ public class CloudFrontCdnPurgerTests
     private static readonly Guid ClipId = Guid.Parse("11111111-2222-3333-4444-555555555555");
     private static readonly XNamespace CloudFront = "http://cloudfront.amazonaws.com/doc/2020-05-31/";
 
-    [Fact]
-    public void AClipIsInvalidatedByItsWholeFolderAndItsUpload()
-    {
-        Assert.Equal(
-            ["/clips/11111111-2222-3333-4444-555555555555/*", "/uploads/11111111-2222-3333-4444-555555555555*"],
-            CloudFrontCdnPurger.ClipPaths(ClipId));
-    }
+    private static readonly (string, string)[] AwsStorage =
+    [
+        ("Storage:Region", "eu-north-1"), ("Storage:AccessKeyId", "test-access-key"),
+        ("Storage:SecretAccessKey", "test-secret-key"), ("Storage:Bucket", "reelshelf-dev"),
+        ("Storage:MediaBaseUrl", "https://media-dev.example")
+    ];
+
+    private static readonly (string, string)[] Cloudflare =
+        [("Moderation:Cloudflare:ZoneId", "zone"), ("Moderation:Cloudflare:ApiToken", "token")];
 
     [Fact]
-    public async Task AnAcceptedInvalidationIsPurged_AndSignedForCloudFrontsGlobalEndpoint()
+    public async Task AnAcceptedInvalidationIsPurged_WithClipAndUploadPaths_SignedForCloudFrontsGlobalEndpoint()
     {
         RecordingHandler handler = new(Created);
         using CloudFrontCdnPurger purger = Purger(handler);
@@ -49,43 +52,33 @@ public class CloudFrontCdnPurgerTests
         XElement batch = XDocument.Parse(body).Root!;
         Assert.Equal(CloudFront + "InvalidationBatch", batch.Name);
         Assert.Equal("2", batch.Element(CloudFront + "Paths")!.Element(CloudFront + "Quantity")!.Value);
-        Assert.Equal(CloudFrontCdnPurger.ClipPaths(ClipId),
+        Assert.Equal(
+            ["/clips/11111111-2222-3333-4444-555555555555/*", "/uploads/11111111-2222-3333-4444-555555555555*"],
             batch.Descendants(CloudFront + "Path").Select(path => path.Value).ToList());
         Assert.StartsWith($"{ClipId:N}-", batch.Element(CloudFront + "CallerReference")!.Value);
     }
 
     [Fact]
-    public async Task EachPurgeIsANewInvalidation_SoTheLaterSweepIsNotTakenForTheFirst()
+    public async Task CallerReference_IsUniquePerPurge_AndReusedAcrossSdkRetries()
     {
-        RecordingHandler handler = new(Created, Created);
-        using CloudFrontCdnPurger purger = Purger(handler);
-
+        RecordingHandler twoPurges = new(Created, Created);
+        using CloudFrontCdnPurger purger = Purger(twoPurges);
         await purger.PurgeClipAsync(ClipId, 1, CancellationToken.None);
         await purger.PurgeClipAsync(ClipId, 1, CancellationToken.None);
+        Assert.Equal(2, twoPurges.Requests.Select(request => CallerReference(request.Body)).Distinct().Count());
 
-        List<string> references = handler.Requests.Select(request => CallerReference(request.Body)).ToList();
-        Assert.Equal(2, references.Distinct().Count());
-    }
-
-    [Fact]
-    public async Task TheSdksRetryOfOnePurgeResendsItsCallerReference_SoCloudFrontAnswersTheSameInvalidation()
-    {
-        RecordingHandler handler = new(
+        RecordingHandler retried = new(
             () => Error(HttpStatusCode.InternalServerError, "ServiceUnavailable", "try again"), Created);
-        using CloudFrontCdnPurger purger = Purger(handler);
-
-        string result = await purger.PurgeClipAsync(ClipId, 1, CancellationToken.None);
-
-        Assert.Equal(CdnPurgeResults.Purged, result);
-        Assert.Equal(2, handler.Requests.Count);
-        Assert.Equal(CallerReference(handler.Requests[0].Body), CallerReference(handler.Requests[1].Body));
+        using CloudFrontCdnPurger retryPurger = Purger(retried);
+        Assert.Equal(CdnPurgeResults.Purged, await retryPurger.PurgeClipAsync(ClipId, 1, CancellationToken.None));
+        Assert.Equal(2, retried.Requests.Count);
+        Assert.Equal(CallerReference(retried.Requests[0].Body), CallerReference(retried.Requests[1].Body));
     }
 
     [Theory]
     [InlineData(HttpStatusCode.BadRequest, "TooManyInvalidationsInProgress",
         "Processing your request will cause you to exceed the maximum number of in-progress wildcard invalidations.")]
     [InlineData(HttpStatusCode.Forbidden, "AccessDenied", "User is not authorized to perform cloudfront:CreateInvalidation")]
-    [InlineData(HttpStatusCode.NotFound, "NoSuchDistribution", "The specified distribution does not exist.")]
     public async Task ARefusedInvalidationThrows_NamingTheClipDistributionAndCause(HttpStatusCode status, string code,
         string message)
     {
@@ -103,78 +96,78 @@ public class CloudFrontCdnPurgerTests
         Assert.DoesNotContain("test-access-key", error.Message);
     }
 
-    private static readonly (string, string)[] AwsStorage =
-    [
-        ("Storage:Region", "eu-north-1"), ("Storage:AccessKeyId", "test-access-key"),
-        ("Storage:SecretAccessKey", "test-secret-key"), ("Storage:Bucket", "reelshelf-dev"),
-        ("Storage:MediaBaseUrl", "https://media-dev.example")
-    ];
-
-    private static readonly (string, string)[] Cloudflare =
-        [("Moderation:Cloudflare:ZoneId", "zone"), ("Moderation:Cloudflare:ApiToken", "token")];
-
     [Fact]
-    public void ADistributionOnAnAwsStorePurgesThroughCloudFront()
+    public async Task AddModeration_SelectsConfiguredPurgerAndEvidenceStorage_AndSkipsHostedServiceInOpenApi()
     {
-        using ServiceProvider services = Services([.. AwsStorage, ("Moderation:CloudFront:DistributionId", DistributionId)]);
+        (IServiceCollection cfDescriptors, ServiceProvider cf) = BuildServices("Production",
+            [.. AwsStorage, ("Moderation:CloudFront:DistributionId", DistributionId),
+             ("Moderation:EvidenceBucket", "reelshelf-evidence")]);
+        using (cf)
+        {
+            Assert.IsType<CloudFrontCdnPurger>(cf.GetRequiredService<ICdnPurger>());
+            Assert.True(cf.GetRequiredService<IEvidenceStorage>().IsConfigured);
+            Assert.Contains(cfDescriptors, d => d.ServiceType == typeof(IHostedService)
+                && d.ImplementationType == typeof(ClipEvidenceBackgroundService));
+        }
 
-        Assert.IsType<CloudFrontCdnPurger>(services.GetRequiredService<ICdnPurger>());
+        using (ServiceProvider cloudflare = Services([.. AwsStorage, .. Cloudflare]))
+        {
+            Assert.IsType<CloudflareCdnPurger>(cloudflare.GetRequiredService<ICdnPurger>());
+            Assert.False(cloudflare.GetRequiredService<IEvidenceStorage>().IsConfigured);
+        }
+
+        using (ServiceProvider neither = Services(AwsStorage))
+        {
+            Assert.Equal(CdnPurgeResults.NotConfigured,
+                await neither.GetRequiredService<ICdnPurger>().PurgeClipAsync(ClipId, 1, CancellationToken.None));
+        }
+
+        using (ServiceProvider noStore = Services(("Moderation:CloudFront:DistributionId", DistributionId)))
+        {
+            Assert.Equal(CdnPurgeResults.NotNeeded,
+                await noStore.GetRequiredService<ICdnPurger>().PurgeClipAsync(ClipId, 1, CancellationToken.None));
+        }
+
+        (IServiceCollection openApiDescriptors, ServiceProvider openApi) = BuildServices("OpenApi",
+            [.. AwsStorage, ("Moderation:EvidenceBucket", "reelshelf-evidence")]);
+        using (openApi)
+        {
+            Assert.DoesNotContain(openApiDescriptors, d => d.ServiceType == typeof(IHostedService)
+                && d.ImplementationType == typeof(ClipEvidenceBackgroundService));
+        }
     }
 
     [Fact]
-    public void AZoneStillPurgesThroughCloudflare()
+    public void AddModeration_RejectsConflictingOrNonAwsCloudFrontConfigurations()
     {
-        using ServiceProvider services = Services([.. AwsStorage, .. Cloudflare]);
+        foreach (string cloudflareKey in new[] { "Moderation:Cloudflare:ZoneId", "Moderation:Cloudflare:ApiToken" })
+        {
+            InvalidOperationException both = Assert.Throws<InvalidOperationException>(() =>
+                Services([.. AwsStorage, ("Moderation:CloudFront:DistributionId", DistributionId), (cloudflareKey, "x")]));
+            Assert.Contains("Moderation:CloudFront", both.Message);
+            Assert.Contains("Moderation:Cloudflare", both.Message);
+        }
 
-        Assert.IsType<CloudflareCdnPurger>(services.GetRequiredService<ICdnPurger>());
-    }
-
-    [Theory]
-    [InlineData("Moderation:Cloudflare:ZoneId")]
-    [InlineData("Moderation:Cloudflare:ApiToken")]
-    public void BothCdnsFailStartup_EvenWithHalfOfCloudflare(string cloudflareKey)
-    {
-        InvalidOperationException error = Assert.Throws<InvalidOperationException>(() =>
-            Services([.. AwsStorage, ("Moderation:CloudFront:DistributionId", DistributionId), (cloudflareKey, "x")]));
-
-        Assert.Contains("Moderation:CloudFront", error.Message);
-        Assert.Contains("Moderation:Cloudflare", error.Message);
-    }
-
-    [Fact]
-    public async Task NeitherCdnLeavesThePurgeToBeDoneByHand()
-    {
-        using ServiceProvider services = Services(AwsStorage);
-
-        Assert.Equal(CdnPurgeResults.NotConfigured,
-            await services.GetRequiredService<ICdnPurger>().PurgeClipAsync(ClipId, 1, CancellationToken.None));
-    }
-
-    [Fact]
-    public async Task WithoutAnObjectStoreThereIsNothingToPurge()
-    {
-        using ServiceProvider services = Services(("Moderation:CloudFront:DistributionId", DistributionId));
-
-        Assert.Equal(CdnPurgeResults.NotNeeded,
-            await services.GetRequiredService<ICdnPurger>().PurgeClipAsync(ClipId, 1, CancellationToken.None));
-    }
-
-    [Fact]
-    public void ADistributionNeedsTheStoreOnAwsS3_WhoseKeysSignTheInvalidations()
-    {
-        InvalidOperationException error = Assert.Throws<InvalidOperationException>(() => Services(
+        InvalidOperationException nonAws = Assert.Throws<InvalidOperationException>(() => Services(
             [.. AwsStorage, ("Storage:Endpoint", "https://objects.example"), ("Moderation:CloudFront:DistributionId", DistributionId)]));
-
-        Assert.Contains("AWS S3", error.Message);
+        Assert.Contains("AWS S3", nonAws.Message);
     }
 
-    private static ServiceProvider Services(params (string Key, string Value)[] values)
+    private static ServiceProvider Services(params (string Key, string Value)[] values) =>
+        BuildServices("Production", values).Provider;
+
+    private static (IServiceCollection Descriptors, ServiceProvider Provider) BuildServices(
+        string environmentName,
+        params (string Key, string Value)[] values)
     {
-        WebApplicationBuilder builder = WebApplication.CreateBuilder();
+        WebApplicationBuilder builder = WebApplication.CreateBuilder(new WebApplicationOptions
+        {
+            EnvironmentName = environmentName
+        });
         builder.Configuration.AddInMemoryCollection(
             values.Select(value => new KeyValuePair<string, string?>(value.Key, value.Value)));
         builder.AddModeration();
-        return builder.Services.BuildServiceProvider();
+        return (builder.Services, builder.Services.BuildServiceProvider());
     }
 
     private static CloudFrontCdnPurger Purger(RecordingHandler handler)

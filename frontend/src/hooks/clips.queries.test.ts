@@ -20,33 +20,16 @@ function page(...clips: Clip[]): PagedClipsResponse {
 }
 
 describe("markClipViewedInCachedPages", () => {
-  it("clears the New badge on every cached page holding the clip", () => {
+  it("marks the clip viewed across all cached pages and list filter queries", () => {
     const queryClient = new QueryClient();
-    const key = ["clips", "list", { categoryId: "game-1" }];
-    queryClient.setQueryData(key, {
+    const unfiltered = ["clips", "list", { categoryId: "game-1" }];
+    const tagged = ["clips", "list", { categoryId: "game-1", tag: "ace" }];
+    queryClient.setQueryData(unfiltered, {
       pageParams: [1, 2],
       pages: [
         page(clip("a", false), clip("b", false)),
         page(clip("c", false), clip("a", false)),
       ],
-    });
-
-    markClipViewedInCachedPages(queryClient, "a");
-
-    const pages = queryClient.getQueryData<{ pages: PagedClipsResponse[] }>(
-      key,
-    )!.pages;
-    expect(pages[0].clips.map((item) => item.isViewed)).toEqual([true, false]);
-    expect(pages[1].clips.map((item) => item.isViewed)).toEqual([false, true]);
-  });
-
-  it("patches every list query, not just one filter's", () => {
-    const queryClient = new QueryClient();
-    const unfiltered = ["clips", "list", { categoryId: "game-1" }];
-    const tagged = ["clips", "list", { categoryId: "game-1", tag: "ace" }];
-    queryClient.setQueryData(unfiltered, {
-      pageParams: [1],
-      pages: [page(clip("a", false))],
     });
     queryClient.setQueryData(tagged, {
       pageParams: [1],
@@ -55,12 +38,21 @@ describe("markClipViewedInCachedPages", () => {
 
     markClipViewedInCachedPages(queryClient, "a");
 
-    for (const key of [unfiltered, tagged]) {
-      const data = queryClient.getQueryData<{ pages: PagedClipsResponse[] }>(
-        key,
-      )!;
-      expect(data.pages[0].clips[0].isViewed).toBe(true);
-    }
+    const unfilteredPages = queryClient.getQueryData<{
+      pages: PagedClipsResponse[];
+    }>(unfiltered)!.pages;
+    expect(unfilteredPages[0].clips.map((item) => item.isViewed)).toEqual([
+      true,
+      false,
+    ]);
+    expect(unfilteredPages[1].clips.map((item) => item.isViewed)).toEqual([
+      false,
+      true,
+    ]);
+    const taggedPages = queryClient.getQueryData<{
+      pages: PagedClipsResponse[];
+    }>(tagged)!.pages;
+    expect(taggedPages[0].clips[0].isViewed).toBe(true);
   });
 
   it("leaves an empty cache alone", () => {
@@ -73,27 +65,20 @@ describe("arrivingClipRefetchInterval", () => {
   const withStatus = (status: ClipVideoStatus) =>
     ({ video: { status, encodeProgress: 0 } }) as Clip;
 
-  it("polls an open clip until it is ready, so its thumbnail and player appear", () => {
-    for (const status of [
-      ClipVideoStatus.AwaitingUpload,
-      ClipVideoStatus.Uploaded,
-      ClipVideoStatus.Processing,
-    ]) {
-      expect(arrivingClipRefetchInterval(withStatus(status))).toBe(
-        CLIP_ARRIVING_POLL_MS,
-      );
-    }
-  });
+  it("polls only while a clip is arriving and stops once ready, failed, or absent", () => {
+    const cases: [Clip | null | undefined, number | false][] = [
+      [withStatus(ClipVideoStatus.AwaitingUpload), CLIP_ARRIVING_POLL_MS],
+      [withStatus(ClipVideoStatus.Uploaded), CLIP_ARRIVING_POLL_MS],
+      [withStatus(ClipVideoStatus.Processing), CLIP_ARRIVING_POLL_MS],
+      [withStatus(ClipVideoStatus.Ready), false],
+      [withStatus(ClipVideoStatus.EncodeFailed), false],
+      [withStatus(ClipVideoStatus.UploadFailed), false],
+      [undefined, false],
+      [null, false],
+    ];
 
-  it("stops once the clip is ready or has failed, and before there is one", () => {
-    for (const status of [
-      ClipVideoStatus.Ready,
-      ClipVideoStatus.EncodeFailed,
-      ClipVideoStatus.UploadFailed,
-    ]) {
-      expect(arrivingClipRefetchInterval(withStatus(status))).toBe(false);
+    for (const [input, expected] of cases) {
+      expect(arrivingClipRefetchInterval(input)).toBe(expected);
     }
-    expect(arrivingClipRefetchInterval(undefined)).toBe(false);
-    expect(arrivingClipRefetchInterval(null)).toBe(false);
   });
 });

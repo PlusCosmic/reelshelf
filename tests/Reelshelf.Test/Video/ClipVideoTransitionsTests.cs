@@ -9,129 +9,120 @@ namespace Reelshelf.Test.Video;
 /// <summary>
 /// The table of moves <c>clip.video_state</c> may make (<see cref="ClipVideoTransitions"/>), and each statement that
 /// writes the column keeping to it against a real Postgres, in a schema of the test's own: in particular the moves
-/// that used to happen (#322): progress reviving a failed clip, a
-/// transcode failure relabelling a failed upload, and a retried upload reviving a rejected one.
+/// that used to happen (#322): progress reviving a failed clip, a transcode failure relabelling a failed upload, and a
+/// retried upload reviving a rejected one.
 /// </summary>
 public class ClipVideoTransitionsTests
 {
-    private const ClipVideoStatus AwaitingUpload = ClipVideoStatus.AwaitingUpload;
-    private const ClipVideoStatus Uploaded = ClipVideoStatus.Uploaded;
-    private const ClipVideoStatus Processing = ClipVideoStatus.Processing;
-    private const ClipVideoStatus Ready = ClipVideoStatus.Ready;
-    private const ClipVideoStatus EncodeFailed = ClipVideoStatus.EncodeFailed;
-    private const ClipVideoStatus UploadFailed = ClipVideoStatus.UploadFailed;
+    private static readonly ClipVideoStatus[] AllStatuses = Enum.GetValues<ClipVideoStatus>();
+    private static readonly string[] AllStatusNames = AllStatuses.Select(status => status.ToDatabase()).ToArray();
 
     [Fact]
-    public void OurOwnPipelinesMoves_LeaveOnlyTheStatesTheyName()
+    public void TransitionTable_MatchesEveryChangeAndStatusPair()
     {
-        Assert.Equal(["uploaded", "processing"],
-            ClipVideoTransitions.FromStates(ClipVideoChange.TranscodeProgress, Processing));
-        Assert.Equal(["uploaded", "processing"],
-            ClipVideoTransitions.FromStates(ClipVideoChange.TranscodeFailed, EncodeFailed));
-        Assert.Equal(["processing"], ClipVideoTransitions.FromStates(ClipVideoChange.TranscodeReleased, Uploaded));
-        Assert.Equal(["awaiting_upload"], ClipVideoTransitions.FromStates(ClipVideoChange.SourceUploaded, Uploaded));
-        Assert.Equal(["awaiting_upload"], ClipVideoTransitions.FromStates(ClipVideoChange.UploadFailed, UploadFailed));
-        Assert.Equal(["awaiting_upload"], ClipVideoTransitions.FromStates(ClipVideoChange.Attach, Processing));
-
-        // A change never leads anywhere but its own state.
-        Assert.Empty(ClipVideoTransitions.FromStates(ClipVideoChange.TranscodeProgress, Ready));
-    }
-
-    [PostgresFact]
-    public async Task AttachVideo_TakesOnlyAReservedClip()
-    {
-        await using TestDatabase test = await TestDatabase.CreateAsync();
-        Guid reserved = await test.AddClipAsync("awaiting_upload");
-        Guid ready = await test.AddClipAsync("ready", encodeProgress: 100, length: 30);
-
-        ClipsStatements.ClipRow attached = await test.Clips.AttachVideo(reserved,
-            new HostedVideo(Guid.NewGuid(), Report(AwaitingUpload, 0)));
-        Assert.Equal("awaiting_upload", attached.VideoState);
-
-        await Assert.ThrowsAsync<InvalidOperationException>(() => test.Clips.AttachVideo(ready,
-            new HostedVideo(Guid.NewGuid(), Report(AwaitingUpload, 0))));
-        Assert.Equal(("ready", 100, 30, "Clip"), await test.RowAsync(ready));
-    }
-
-    [PostgresFact]
-    public async Task SetTranscodeProgress_DoesNotReviveAFailedOrWaitingClip()
-    {
-        await using TestDatabase test = await TestDatabase.CreateAsync();
-        Guid uploaded = await test.AddClipAsync("uploaded", encodeProgress: 0);
-        Guid encodeFailed = await test.AddClipAsync("encode_failed", encodeProgress: 70);
-        Guid uploadFailed = await test.AddClipAsync("upload_failed", encodeProgress: 0);
-        Guid awaiting = await test.AddClipAsync("awaiting_upload", encodeProgress: 0);
-        Guid ready = await test.AddClipAsync("ready", encodeProgress: 100);
-
-        foreach (Guid clipId in new[] { uploaded, encodeFailed, uploadFailed, awaiting, ready })
+        foreach (ClipVideoChange change in Enum.GetValues<ClipVideoChange>())
         {
+            foreach (ClipVideoStatus to in AllStatuses)
+            {
+                string[] expected = (change, to) switch
+                {
+                    (ClipVideoChange.Attach, _) => ["awaiting_upload"],
+                    (ClipVideoChange.SourceUploaded, ClipVideoStatus.Uploaded) => ["awaiting_upload"],
+                    (ClipVideoChange.UploadFailed, ClipVideoStatus.UploadFailed) => ["awaiting_upload"],
+                    (ClipVideoChange.TranscodeProgress, ClipVideoStatus.Processing) => ["uploaded", "processing"],
+                    (ClipVideoChange.TranscodeReleased, ClipVideoStatus.Uploaded) => ["processing"],
+                    (ClipVideoChange.TranscodeFailed, ClipVideoStatus.EncodeFailed) => ["uploaded", "processing"],
+                    (ClipVideoChange.TranscodeReady, ClipVideoStatus.Ready) => AllStatusNames,
+                    _ => []
+                };
+
+                Assert.Equal(expected, ClipVideoTransitions.FromStates(change, to));
+            }
+        }
+    }
+
+    [PostgresFact]
+    public async Task UploadStateUpdates_KeepToTheirAllowedFromStates()
+    {
+        await using TestDatabase test = await TestDatabase.CreateAsync();
+
+        // AttachVideo: succeeds only on awaiting_upload; throws and leaves every other status untouched.
+        foreach (ClipVideoStatus status in AllStatuses)
+        {
+            string state = status.ToDatabase();
+            Guid clipId = await test.AddClipAsync(state, encodeProgress: 50, length: 30);
+            if (status == ClipVideoStatus.AwaitingUpload)
+            {
+                ClipsStatements.ClipRow attached = await test.Clips.AttachVideo(clipId,
+                    new HostedVideo(Guid.NewGuid(), Report(ClipVideoStatus.AwaitingUpload, 0)));
+                Assert.Equal("awaiting_upload", attached.VideoState);
+            }
+            else
+            {
+                await Assert.ThrowsAsync<InvalidOperationException>(() => test.Clips.AttachVideo(clipId,
+                    new HostedVideo(Guid.NewGuid(), Report(ClipVideoStatus.AwaitingUpload, 0))));
+                Assert.Equal((state, 50, 30, "Clip"), await test.RowAsync(clipId));
+            }
+        }
+
+        // SetSourceUploaded: moves only awaiting_upload -> uploaded.
+        foreach (ClipVideoStatus status in AllStatuses)
+        {
+            string state = status.ToDatabase();
+            Guid clipId = await test.AddClipAsync(state);
+            bool moved = await test.Clips.SetSourceUploaded(clipId);
+            Assert.Equal(status == ClipVideoStatus.AwaitingUpload, moved);
+            Assert.Equal(status == ClipVideoStatus.AwaitingUpload ? "uploaded" : state, await test.StateAsync(clipId));
+        }
+
+        // SetUploadFailed: moves only awaiting_upload -> upload_failed.
+        foreach (ClipVideoStatus status in AllStatuses)
+        {
+            string state = status.ToDatabase();
+            Guid clipId = await test.AddClipAsync(state);
+            await test.Clips.SetUploadFailed(clipId);
+            Assert.Equal(status == ClipVideoStatus.AwaitingUpload ? "upload_failed" : state, await test.StateAsync(clipId));
+        }
+    }
+
+    [PostgresFact]
+    public async Task TranscodeStateUpdates_KeepToTheirAllowedFromStates()
+    {
+        await using TestDatabase test = await TestDatabase.CreateAsync();
+
+        // SetTranscodeProgress: moves only uploaded/processing -> (processing, 55); leaves state and progress alone otherwise.
+        foreach (ClipVideoStatus status in AllStatuses)
+        {
+            string state = status.ToDatabase();
+            int initialProgress = status == ClipVideoStatus.Ready ? 100 : 70;
+            Guid clipId = await test.AddClipAsync(state, encodeProgress: initialProgress);
             await test.Clips.SetTranscodeProgress(clipId, 55);
+
+            bool allowed = status is ClipVideoStatus.Uploaded or ClipVideoStatus.Processing;
+            Assert.Equal(allowed ? ("processing", 55) : (state, initialProgress), await test.ProgressAsync(clipId));
         }
 
-        Assert.Equal(("processing", 55), await test.ProgressAsync(uploaded));
-        // The percentage is written only with the state.
-        Assert.Equal(("encode_failed", 70), await test.ProgressAsync(encodeFailed));
-        Assert.Equal(("upload_failed", 0), await test.ProgressAsync(uploadFailed));
-        Assert.Equal(("awaiting_upload", 0), await test.ProgressAsync(awaiting));
-        Assert.Equal(("ready", 100), await test.ProgressAsync(ready));
-    }
-
-    [PostgresFact]
-    public async Task SetTranscodeFailed_LeavesAFailedUploadAndAReadyClip()
-    {
-        await using TestDatabase test = await TestDatabase.CreateAsync();
-        Guid processing = await test.AddClipAsync("processing");
-        Guid uploaded = await test.AddClipAsync("uploaded");
-        Guid uploadFailed = await test.AddClipAsync("upload_failed");
-        Guid ready = await test.AddClipAsync("ready");
-
-        foreach (Guid clipId in new[] { processing, uploaded, uploadFailed, ready })
+        // SetTranscodeFailed: moves only uploaded/processing -> encode_failed.
+        foreach (ClipVideoStatus status in AllStatuses)
         {
+            string state = status.ToDatabase();
+            Guid clipId = await test.AddClipAsync(state);
             await test.Clips.SetTranscodeFailed(clipId);
+
+            bool allowed = status is ClipVideoStatus.Uploaded or ClipVideoStatus.Processing;
+            Assert.Equal(allowed ? "encode_failed" : state, await test.StateAsync(clipId));
         }
 
-        Assert.Equal("encode_failed", await test.StateAsync(processing));
-        Assert.Equal("encode_failed", await test.StateAsync(uploaded));
-        Assert.Equal("upload_failed", await test.StateAsync(uploadFailed));
-        Assert.Equal("ready", await test.StateAsync(ready));
-    }
+        // SetTranscodeReleased: moves only processing -> (uploaded, 0); leaves state and progress alone otherwise.
+        foreach (ClipVideoStatus status in AllStatuses)
+        {
+            string state = status.ToDatabase();
+            Guid clipId = await test.AddClipAsync(state, encodeProgress: 40);
+            await test.Clips.SetTranscodeReleased(clipId);
 
-    [PostgresFact]
-    public async Task SetSourceUploaded_MovesOnlyAClipWaitingForItsBytes()
-    {
-        await using TestDatabase test = await TestDatabase.CreateAsync();
-        Guid awaiting = await test.AddClipAsync("awaiting_upload");
-        Guid uploadFailed = await test.AddClipAsync("upload_failed");
-        Guid processing = await test.AddClipAsync("processing");
-
-        Assert.True(await test.Clips.SetSourceUploaded(awaiting));
-        // A rejected upload's file is gone: it stays failed, as the browser path's check says.
-        Assert.False(await test.Clips.SetSourceUploaded(uploadFailed));
-        Assert.False(await test.Clips.SetSourceUploaded(processing));
-
-        Assert.Equal("uploaded", await test.StateAsync(awaiting));
-        Assert.Equal("upload_failed", await test.StateAsync(uploadFailed));
-        Assert.Equal("processing", await test.StateAsync(processing));
-    }
-
-    [PostgresFact]
-    public async Task SetUploadFailed_AndSetTranscodeReleased_KeepToTheirStates()
-    {
-        await using TestDatabase test = await TestDatabase.CreateAsync();
-        Guid awaiting = await test.AddClipAsync("awaiting_upload");
-        Guid uploaded = await test.AddClipAsync("uploaded");
-        Guid processing = await test.AddClipAsync("processing", encodeProgress: 40);
-        Guid encodeFailed = await test.AddClipAsync("encode_failed", encodeProgress: 40);
-
-        await test.Clips.SetUploadFailed(awaiting);
-        await test.Clips.SetUploadFailed(uploaded);
-        await test.Clips.SetTranscodeReleased(processing);
-        await test.Clips.SetTranscodeReleased(encodeFailed);
-
-        Assert.Equal("upload_failed", await test.StateAsync(awaiting));
-        Assert.Equal("uploaded", await test.StateAsync(uploaded));
-        Assert.Equal(("uploaded", 0), await test.ProgressAsync(processing));
-        Assert.Equal(("encode_failed", 40), await test.ProgressAsync(encodeFailed));
+            bool allowed = status == ClipVideoStatus.Processing;
+            Assert.Equal(allowed ? ("uploaded", 0) : (state, 40), await test.ProgressAsync(clipId));
+        }
     }
 
     private static HostedVideoInfo Report(ClipVideoStatus status, int encodeProgress) =>

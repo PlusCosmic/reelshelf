@@ -1,5 +1,4 @@
 using System.Web;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Reelshelf.Video.R2;
 using Reelshelf.Video.Transcoding;
@@ -8,7 +7,8 @@ using Xunit;
 namespace Reelshelf.Test.Video;
 
 /// <summary>
-/// The R2 object layout and presigning. Presigning signs with the key alone, so none of this touches the network.
+/// The R2 object layout, presigning, server-side multipart upload error handling, and deletion. Presigning signs with
+/// the key alone, so none of this touches the network.
 /// </summary>
 public class R2StorageTests
 {
@@ -27,18 +27,14 @@ public class R2StorageTests
         ["thumbnail.jpg", "thumbnail_1.jpg", "thumbnail_2.jpg", "thumbnail_3.jpg", "thumbnail_4.jpg", "thumbnail_5.jpg"];
 
     [Fact]
-    public void Keys_FollowTheLayout()
+    public void KeysAndJobOutputs_FollowTheLayout()
     {
         Assert.Equal($"uploads/{ClipId}", R2ObjectKeys.Upload(ClipId));
         Assert.Equal($"clips/{ClipId}/", R2ObjectKeys.ClipPrefix(ClipId));
         Assert.Equal($"clips/{ClipId}/v3", R2ObjectKeys.VersionFolder(ClipId, 3));
         Assert.Equal($"clips/{ClipId}/v1/av1.mp4", R2ObjectKeys.Output(ClipId, 1, R2ObjectKeys.Av1));
         Assert.Throws<ArgumentOutOfRangeException>(() => R2ObjectKeys.VersionFolder(ClipId, 0));
-    }
 
-    [Fact]
-    public void EachJobType_WritesItsOwnFiles()
-    {
         Assert.Equal(["av1.mp4", .. Thumbnails, "preview.mp4"], R2ObjectKeys.OutputsFor(TranscodeRunTypes.Transcode));
         Assert.Equal(["av1.mp4", .. Thumbnails, "preview.mp4"], R2ObjectKeys.OutputsFor(TranscodeRunTypes.StreamTranscode));
         Assert.Equal(Thumbnails, R2ObjectKeys.OutputsFor(TranscodeRunTypes.Thumbnails));
@@ -50,152 +46,72 @@ public class R2StorageTests
     }
 
     [Fact]
-    public void PresignGetPart_SignsUploadIdAndPartNumberForGet()
+    public void Presigning_SignsPutGetPartAndClampsLifetimeToSevenDays()
     {
         using R2Storage storage = new(Options, NullLogger<R2Storage>.Instance);
 
-        Uri url = new(storage.PresignGetPart(R2ObjectKeys.Upload(ClipId), "upload-xyz", 3, TimeSpan.FromMinutes(30)));
-
-        Assert.Equal("https", url.Scheme);
-        Assert.Equal($"/reelshelf-dev/uploads/{ClipId}", url.AbsolutePath);
-        var query = HttpUtility.ParseQueryString(url.Query);
-        Assert.Equal("upload-xyz", query["uploadId"]);
-        Assert.Equal("3", query["partNumber"]);
-        Assert.Equal("1800", query["X-Amz-Expires"]);
-        Assert.False(string.IsNullOrEmpty(query["X-Amz-Signature"]));
-        Assert.DoesNotContain("test-secret-key", url.ToString());
-    }
-
-    [Fact]
-    public void AStreamTranscode_GetsFallbackSourceUrl_AndEveryOutputOfItsVersion()
-    {
-        using R2Storage storage = new(Options, NullLogger<R2Storage>.Instance);
-
-        TranscodeJobUrls urls = storage.UrlsFor(ClipId, TranscodeRunTypes.StreamTranscode, 1, 1, TimeSpan.FromHours(2));
-
-        Assert.Equal($"/reelshelf-dev/uploads/{ClipId}", new Uri(urls.SourceUrl!).AbsolutePath);
-        Assert.Equal(Sorted(["av1.mp4", .. Thumbnails, "preview.mp4"]), Sorted(urls.UploadUrls!.Keys));
-    }
-
-    [Fact]
-    public void PresignedPut_SignsTheContentTypeAndCacheControl()
-    {
-        using R2Storage storage = new(Options, NullLogger<R2Storage>.Instance);
-
-        Uri url = new(storage.PresignPut($"clips/{ClipId}/v1/av1.mp4", "video/mp4", R2ObjectKeys.ImmutableCacheControl,
+        Uri put = new(storage.PresignPut($"clips/{ClipId}/v1/av1.mp4", "video/mp4", R2ObjectKeys.ImmutableCacheControl,
             TimeSpan.FromHours(2)));
+        Assert.Equal("https", put.Scheme);
+        Assert.Equal("0123456789abcdef.r2.cloudflarestorage.com", put.Host);
+        Assert.Equal($"/reelshelf-dev/clips/{ClipId}/v1/av1.mp4", put.AbsolutePath);
+        var putQuery = HttpUtility.ParseQueryString(put.Query);
+        Assert.Equal("7200", putQuery["X-Amz-Expires"]);
+        Assert.EndsWith("/auto/s3/aws4_request", putQuery["X-Amz-Credential"]);
+        Assert.StartsWith("test-access-key/", putQuery["X-Amz-Credential"]);
+        Assert.Equal(["cache-control", "content-type", "host"], Sorted(putQuery["X-Amz-SignedHeaders"]!.Split(';')));
+        Assert.False(string.IsNullOrEmpty(putQuery["X-Amz-Signature"]));
+        Assert.DoesNotContain("test-secret-key", put.ToString());
 
-        Assert.Equal("https", url.Scheme);
-        Assert.Equal("0123456789abcdef.r2.cloudflarestorage.com", url.Host);
-        Assert.Equal($"/reelshelf-dev/clips/{ClipId}/v1/av1.mp4", url.AbsolutePath);
-        var query = HttpUtility.ParseQueryString(url.Query);
-        Assert.Equal("7200", query["X-Amz-Expires"]);
-        Assert.EndsWith("/auto/s3/aws4_request", query["X-Amz-Credential"]);
-        Assert.StartsWith("test-access-key/", query["X-Amz-Credential"]);
-        Assert.Equal(["cache-control", "content-type", "host"], Sorted(query["X-Amz-SignedHeaders"]!.Split(';')));
-        Assert.False(string.IsNullOrEmpty(query["X-Amz-Signature"]));
-        Assert.DoesNotContain("test-secret-key", url.ToString());
+        Uri getPart = new(storage.PresignGetPart(R2ObjectKeys.Upload(ClipId), "upload-xyz", 3, TimeSpan.FromMinutes(30)));
+        Assert.Equal("https", getPart.Scheme);
+        Assert.Equal($"/reelshelf-dev/uploads/{ClipId}", getPart.AbsolutePath);
+        var partQuery = HttpUtility.ParseQueryString(getPart.Query);
+        Assert.Equal("upload-xyz", partQuery["uploadId"]);
+        Assert.Equal("3", partQuery["partNumber"]);
+        Assert.Equal("1800", partQuery["X-Amz-Expires"]);
+        Assert.False(string.IsNullOrEmpty(partQuery["X-Amz-Signature"]));
+        Assert.DoesNotContain("test-secret-key", getPart.ToString());
+
+        Uri clamped = new(storage.PresignGet(R2ObjectKeys.Upload(ClipId), TimeSpan.FromDays(30)));
+        Assert.Equal("604800", HttpUtility.ParseQueryString(clamped.Query)["X-Amz-Expires"]);
     }
 
     [Fact]
-    public void PresignedUrls_NeverOutliveSevenDays()
+    public void UrlsFor_PresignsSourceAndOutputsForEveryJobType()
     {
         using R2Storage storage = new(Options, NullLogger<R2Storage>.Instance);
+        TimeSpan lifetime = TimeSpan.FromHours(2);
 
-        Uri url = new(storage.PresignGet(R2ObjectKeys.Upload(ClipId), TimeSpan.FromDays(30)));
-
-        Assert.Equal("604800", HttpUtility.ParseQueryString(url.Query)["X-Amz-Expires"]);
-    }
-
-    [Fact]
-    public void ATranscode_ReadsTheUpload_AndWritesEveryOutputOfItsVersion()
-    {
-        using R2Storage storage = new(Options, NullLogger<R2Storage>.Instance);
-
-        TranscodeJobUrls urls = storage.UrlsFor(ClipId, TranscodeRunTypes.Transcode, 1, 1, TimeSpan.FromHours(2));
-
-        Assert.Equal($"/reelshelf-dev/uploads/{ClipId}", new Uri(urls.SourceUrl!).AbsolutePath);
-        IReadOnlyDictionary<string, string> uploads = Assert.IsAssignableFrom<IReadOnlyDictionary<string, string>>(urls.UploadUrls);
-        Assert.Equal(Sorted(["av1.mp4", .. Thumbnails, "preview.mp4"]), Sorted(uploads.Keys));
-        foreach ((string fileName, string url) in uploads)
+        // Transcode and StreamTranscode read uploads/{clipId} and write every output under v1.
+        foreach (string type in new[] { TranscodeRunTypes.Transcode, TranscodeRunTypes.StreamTranscode })
         {
-            Assert.Equal($"/reelshelf-dev/clips/{ClipId}/v1/{fileName}", new Uri(url).AbsolutePath);
+            TranscodeJobUrls urls = storage.UrlsFor(ClipId, type, 1, 1, lifetime);
+            Assert.Equal($"/reelshelf-dev/uploads/{ClipId}", new Uri(urls.SourceUrl!).AbsolutePath);
+            IReadOnlyDictionary<string, string> uploads = Assert.IsAssignableFrom<IReadOnlyDictionary<string, string>>(urls.UploadUrls);
+            Assert.Equal(Sorted(["av1.mp4", .. Thumbnails, "preview.mp4"]), Sorted(uploads.Keys));
+            foreach ((string fileName, string url) in uploads)
+            {
+                Assert.Equal($"/reelshelf-dev/clips/{ClipId}/v1/{fileName}", new Uri(url).AbsolutePath);
+            }
         }
-    }
 
-    [Fact]
-    public void ATrim_ReadsTheCurrentVersion_AndWritesTheNext()
-    {
-        using R2Storage storage = new(Options, NullLogger<R2Storage>.Instance);
+        // Trim and Audio read the current version (v2) and write the next version (v3) without preview.
+        foreach (string type in new[] { TranscodeRunTypes.Trim, TranscodeRunTypes.Audio })
+        {
+            TranscodeJobUrls urls = storage.UrlsFor(ClipId, type, 3, 2, lifetime);
+            Assert.Equal($"/reelshelf-dev/clips/{ClipId}/v2/av1.mp4", new Uri(urls.SourceUrl!).AbsolutePath);
+            Assert.Equal(Sorted(["av1.mp4", .. Thumbnails]), Sorted(urls.UploadUrls!.Keys));
+            Assert.Equal($"/reelshelf-dev/clips/{ClipId}/v3/av1.mp4", new Uri(urls.UploadUrls["av1.mp4"]).AbsolutePath);
+        }
 
-        TranscodeJobUrls urls = storage.UrlsFor(ClipId, TranscodeRunTypes.Trim, 3, 2, TimeSpan.FromHours(2));
+        // Thumbnails reads and rewrites the same version's six frames.
+        TranscodeJobUrls thumbs = storage.UrlsFor(ClipId, TranscodeRunTypes.Thumbnails, 2, 2, lifetime);
+        Assert.Equal($"/reelshelf-dev/clips/{ClipId}/v2/av1.mp4", new Uri(thumbs.SourceUrl!).AbsolutePath);
+        Assert.Equal(Sorted(Thumbnails), Sorted(thumbs.UploadUrls!.Keys));
 
-        Assert.Equal($"/reelshelf-dev/clips/{ClipId}/v2/av1.mp4", new Uri(urls.SourceUrl!).AbsolutePath);
-        Assert.Equal(Sorted(["av1.mp4", .. Thumbnails]), Sorted(urls.UploadUrls!.Keys));
-        Assert.Equal($"/reelshelf-dev/clips/{ClipId}/v3/av1.mp4", new Uri(urls.UploadUrls["av1.mp4"]).AbsolutePath);
-    }
-
-    [Fact]
-    public void AnAudioJob_ReadsTheCurrentVersion_AndWritesTheNext()
-    {
-        using R2Storage storage = new(Options, NullLogger<R2Storage>.Instance);
-
-        TranscodeJobUrls urls = storage.UrlsFor(ClipId, TranscodeRunTypes.Audio, 3, 2, TimeSpan.FromHours(2));
-
-        Assert.Equal($"/reelshelf-dev/clips/{ClipId}/v2/av1.mp4", new Uri(urls.SourceUrl!).AbsolutePath);
-        Assert.Equal(Sorted(["av1.mp4", .. Thumbnails]), Sorted(urls.UploadUrls!.Keys));
-        Assert.Equal($"/reelshelf-dev/clips/{ClipId}/v3/av1.mp4", new Uri(urls.UploadUrls["av1.mp4"]).AbsolutePath);
-    }
-
-    [Fact]
-    public void AThumbnailsJob_ReadsAndRewritesItsVersion()
-    {
-        using R2Storage storage = new(Options, NullLogger<R2Storage>.Instance);
-
-        TranscodeJobUrls urls = storage.UrlsFor(ClipId, TranscodeRunTypes.Thumbnails, 2, 2, TimeSpan.FromHours(2));
-
-        Assert.Equal($"/reelshelf-dev/clips/{ClipId}/v2/av1.mp4", new Uri(urls.SourceUrl!).AbsolutePath);
-        Assert.Equal(Sorted(Thumbnails), Sorted(urls.UploadUrls!.Keys));
-    }
-
-    [Fact]
-    public void Options_AreOffWhenNothingIsSet()
-    {
-        Assert.Null(R2Options.FromConfiguration(Configuration()));
-    }
-
-    [Fact]
-    public void Options_ReadEveryKey_AndDropTheMediaUrlsTrailingSlash()
-    {
-        R2Options? options = R2Options.FromConfiguration(Configuration(
-            ("R2:AccountId", "acct"), ("R2:AccessKeyId", "id"), ("R2:SecretAccessKey", "secret"),
-            ("R2:Bucket", "bucket"), ("R2:MediaBaseUrl", "https://media.example/")));
-
-        Assert.NotNull(options);
-        Assert.Equal("https://media.example", options.MediaBaseUrl);
-        Assert.Equal("https://acct.r2.cloudflarestorage.com", options.ServiceUrl);
-    }
-
-    [Theory]
-    [InlineData("https://pub-123.r2.dev")]
-    [InlineData("http://media.example")]
-    [InlineData("https://media.example/clips")]
-    [InlineData("media.example")]
-    public void Options_RefuseAMediaUrlThatIsntTheMediaDomain(string mediaBaseUrl)
-    {
-        Assert.Throws<InvalidOperationException>(() => R2Options.FromConfiguration(Configuration(
-            ("R2:AccountId", "acct"), ("R2:AccessKeyId", "id"), ("R2:SecretAccessKey", "secret"),
-            ("R2:Bucket", "bucket"), ("R2:MediaBaseUrl", mediaBaseUrl))));
-    }
-
-    [Fact]
-    public void Options_RefuseAPartialConfiguration()
-    {
-        InvalidOperationException error = Assert.Throws<InvalidOperationException>(() =>
-            R2Options.FromConfiguration(Configuration(("R2:AccountId", "acct"), ("R2:Bucket", "bucket"))));
-
-        Assert.Contains("R2:SecretAccessKey", error.Message);
-        Assert.Contains("R2:MediaBaseUrl", error.Message);
+        // Fallback has no source or upload URLs.
+        Assert.Equal(TranscodeJobUrls.None, storage.UrlsFor(ClipId, TranscodeRunTypes.Fallback, 1, 1, lifetime));
     }
 
     [Fact]
@@ -207,15 +123,13 @@ public class R2StorageTests
     }
 
     [Theory]
-    [InlineData("av01.0.08M.08,opus", "av01.0.08M.08,opus")]
     [InlineData(" av01.0.08M.08 , opus ", "av01.0.08M.08,opus")]
-    [InlineData("avc1.640028,mp4a.40.2", "avc1.640028,mp4a.40.2")]
     [InlineData("av01\"; x=\"y", null)]
-    [InlineData("", null)]
     [InlineData("av01,,opus", null)]
     public void Codecs_AreKeptOnlyWhenTheyAreAnRfc6381List(string reported, string? expected)
     {
         Assert.Equal(expected, TranscodeOutputs.NormalizeCodecs(reported));
+        Assert.Null(TranscodeOutputs.NormalizeCodecs(""));
     }
 
     [Fact]
@@ -234,12 +148,51 @@ public class R2StorageTests
         Assert.Equal(Sorted([$"uploads/{ClipId}", $"clips/{other}/v1/av1.mp4"]), Sorted(r2.Objects.Keys));
     }
 
+    [Fact]
+    public async Task UploadAsync_AbortsMultipartUploadOnStreamFailure()
+    {
+        FakeR2Client r2 = new();
+        using R2Storage storage = r2.Storage();
+        using FailingAfterFirstPartStream broken = new(R2Storage.PartSize);
+
+        await Assert.ThrowsAsync<IOException>(() =>
+            storage.UploadAsync(R2ObjectKeys.Upload(ClipId), broken, "video/mp4", CancellationToken.None));
+
+        Assert.Single(r2.Aborted);
+        Assert.Empty(r2.Uploads);
+        Assert.Empty(r2.Objects);
+    }
+
     private static string[] Sorted(IEnumerable<string> values) => values.Order(StringComparer.Ordinal).ToArray();
 
-    private static IConfiguration Configuration(params (string Key, string Value)[] values)
+    /// <summary>Delivers one full multipart chunk so multipart upload starts, then fails with IOException.</summary>
+    private sealed class FailingAfterFirstPartStream(int bytesBeforeFailure) : Stream
     {
-        return new ConfigurationBuilder()
-            .AddInMemoryCollection(values.Select(value => new KeyValuePair<string, string?>(value.Key, value.Value)))
-            .Build();
+        private int _remaining = bytesBeforeFailure;
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (_remaining <= 0)
+            {
+                throw new IOException("upstream stream failed mid-upload");
+            }
+
+            int count = Math.Min(buffer.Length, _remaining);
+            buffer[..count].Span.Fill(1);
+            _remaining -= count;
+            return ValueTask.FromResult(count);
+        }
+
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override void Flush() => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 }

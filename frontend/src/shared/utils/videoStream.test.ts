@@ -50,7 +50,7 @@ afterEach(() => {
 });
 
 describe("splitCodecs", () => {
-  it("splits one video and one audio codec into their own types", () => {
+  it("splits one video and one audio codec into separate types, leaving ambiguous or single-codec types unchanged", () => {
     expect(splitCodecs('video/mp4; codecs="av01.0.08M.08,opus"')).toEqual({
       video: 'video/mp4; codecs="av01.0.08M.08"',
       audio: 'audio/mp4; codecs="opus"',
@@ -59,9 +59,7 @@ describe("splitCodecs", () => {
       video: 'video/mp4; codecs="avc1.640028"',
       audio: 'audio/mp4; codecs="mp4a.40.2"',
     });
-  });
 
-  it("leaves a type with one codec, none, or no clear split as it is", () => {
     for (const type of [
       av1Type,
       "video/mp4",
@@ -73,11 +71,10 @@ describe("splitCodecs", () => {
 });
 
 describe("canPlayProgressive", () => {
-  it("asks MediaCapabilities about the file at the source's size", async () => {
+  it("prefers MediaCapabilities (splitting audio codecs and sizing to source height) and falls back to canPlayType", async () => {
     const decodingInfo = mockMediaCapabilities(() =>
       Promise.resolve({ supported: true }),
     );
-    // canPlayType would say no; MediaCapabilities wins where it exists.
     expect(
       await canPlayProgressive(video(), { ...av1Source, height: 720 }),
     ).toBe(true);
@@ -89,36 +86,32 @@ describe("canPlayProgressive", () => {
         height: 720,
       }) as unknown,
     });
-  });
 
-  it("asks about the video and audio codecs separately, since MediaCapabilities takes one codec per stream", async () => {
-    const decodingInfo = mockMediaCapabilities(() =>
-      Promise.resolve({ supported: true }),
-    );
     expect(
       await canPlayProgressive(video(), {
         ...av1Source,
         type: 'video/mp4; codecs="av01.0.08M.08,opus"',
       }),
     ).toBe(true);
-    expect(decodingInfo).toHaveBeenCalledWith({
+    expect(decodingInfo).toHaveBeenLastCalledWith({
       type: "file",
       video: expect.objectContaining({ contentType: av1Type }) as unknown,
       audio: { contentType: 'audio/mp4; codecs="opus"' },
     });
-  });
 
-  it("falls back to canPlayType without MediaCapabilities, or when it rejects the type", async () => {
-    expect(await canPlayProgressive(video(av1Type), av1Source)).toBe(true);
-    expect(await canPlayProgressive(video(), av1Source)).toBe(false);
-
+    // Rejecting MediaCapabilities falls back to canPlayType.
     mockMediaCapabilities(() => Promise.reject(new TypeError("bad type")));
     expect(await canPlayProgressive(video(av1Type), av1Source)).toBe(true);
+
+    // Absent MediaCapabilities uses canPlayType directly.
+    Reflect.deleteProperty(navigator, "mediaCapabilities");
+    expect(await canPlayProgressive(video(av1Type), av1Source)).toBe(true);
+    expect(await canPlayProgressive(video(), av1Source)).toBe(false);
   });
 });
 
 describe("attachStream", () => {
-  it("plays a playable MP4 as the video's own src, and clears it on detach", async () => {
+  it("plays a playable MP4 as the video's own src, wires onFatal, and clears on detach", async () => {
     mockMediaCapabilities(() => Promise.resolve({ supported: true }));
     const element = video();
     const handlers = callbacks();
@@ -137,7 +130,11 @@ describe("attachStream", () => {
     expect(handlers.onUnsupported).not.toHaveBeenCalled();
   });
 
-  it("reports an MP4 this device can't decode as unsupported, attaching nothing", async () => {
+  it("reports onUnsupported without attaching when sources are empty or none can decode", async () => {
+    const emptyHandlers = callbacks();
+    attachStream(video(), [], emptyHandlers);
+    expect(emptyHandlers.onUnsupported).toHaveBeenCalledTimes(1);
+
     mockMediaCapabilities(() => Promise.resolve({ supported: false }));
     const element = video();
     const handlers = callbacks();
@@ -148,14 +145,7 @@ describe("attachStream", () => {
     expect(handlers.onFatal).not.toHaveBeenCalled();
   });
 
-  it("reports no sources at all as unsupported", () => {
-    const handlers = callbacks();
-    attachStream(video(), [], handlers);
-    expect(handlers.onUnsupported).toHaveBeenCalledTimes(1);
-  });
-
   it("attaches the first playable source in order", async () => {
-    // AV1 first: chosen where it decodes, skipped for the H.264 file behind it where it doesn't.
     const playsAv1 = video(av1Type, h264Type);
     attachStream(playsAv1, [av1Source, h264Source], callbacks());
     await vi.waitFor(() =>
@@ -171,23 +161,46 @@ describe("attachStream", () => {
     expect(handlers.onUnsupported).not.toHaveBeenCalled();
   });
 
-  it("leaves the video alone when detached before the MP4 check answers", async () => {
-    let answer: (info: { supported: boolean }) => void = () => undefined;
+  it("leaves the video alone when detached before source 1 answers or between source 1 failing and source 2 resolving", async () => {
+    // Case 1: detached before first source check resolves
+    let answer1: (info: { supported: boolean }) => void = () => undefined;
     mockMediaCapabilities(
       () =>
         new Promise((resolve) => {
-          answer = resolve;
+          answer1 = resolve;
         }),
     );
-    const element = video();
-    const handlers = callbacks();
-    const detach = attachStream(element, [av1Source], handlers);
-    detach();
-    answer({ supported: true });
+    const element1 = video();
+    const handlers1 = callbacks();
+    const detach1 = attachStream(element1, [av1Source], handlers1);
+    detach1();
+    answer1({ supported: true });
     await settle();
 
-    expect(element.hasAttribute("src")).toBe(false);
-    expect(handlers.onFatal).not.toHaveBeenCalled();
-    expect(handlers.onUnsupported).not.toHaveBeenCalled();
+    expect(element1.hasAttribute("src")).toBe(false);
+    expect(handlers1.onFatal).not.toHaveBeenCalled();
+    expect(handlers1.onUnsupported).not.toHaveBeenCalled();
+
+    // Case 2: source 1 returns unsupported, detached while source 2 check is in flight
+    const resolvers: ((info: { supported: boolean }) => void)[] = [];
+    mockMediaCapabilities(
+      () =>
+        new Promise((resolve) => {
+          resolvers.push(resolve);
+        }),
+    );
+    const element2 = video();
+    const handlers2 = callbacks();
+    const detach2 = attachStream(element2, [av1Source, h264Source], handlers2);
+
+    resolvers[0]({ supported: false });
+    await vi.waitFor(() => expect(resolvers).toHaveLength(2));
+    detach2();
+    resolvers[1]({ supported: true });
+    await settle();
+
+    expect(element2.hasAttribute("src")).toBe(false);
+    expect(handlers2.onFatal).not.toHaveBeenCalled();
+    expect(handlers2.onUnsupported).not.toHaveBeenCalled();
   });
 });

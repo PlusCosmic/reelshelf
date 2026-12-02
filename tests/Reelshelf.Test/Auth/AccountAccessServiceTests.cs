@@ -1,6 +1,7 @@
 using Reelshelf.Auth;
 using Reelshelf.Billing;
 using Reelshelf.Exceptions;
+using Reelshelf.FeatureFlags;
 using Xunit;
 
 namespace Reelshelf.Test.Auth;
@@ -11,140 +12,116 @@ public class AccountAccessServiceTests
         new(Guid.NewGuid(), "admin", null, null, null, true, UserRole.Admin, null, []);
 
     [Fact]
-    public async Task AnAdmin_CantChangeTheirOwnRole()
-    {
-        FakeStore store = new();
-
-        await Assert.ThrowsAsync<BadRequestException>(() =>
-            new AccountAccessService(store).SetRole(Admin, Admin.Id, UserRole.Editor, "stepping down"));
-        Assert.Empty(store.Calls);
-    }
-
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("   ")]
-    public async Task EveryChange_NeedsAReason(string? reason)
+    public async Task Validation_EnforcesReasonBoundsSelfGuardsAndGrantableTiers()
     {
         FakeStore store = new();
         AccountAccessService access = new(store);
+        Guid target = Guid.NewGuid();
 
         await Assert.ThrowsAsync<BadRequestException>(() =>
-            access.SetRole(Admin, Guid.NewGuid(), UserRole.Admin, reason));
+            access.SetRole(Admin, Admin.Id, UserRole.Editor, "stepping down"));
         await Assert.ThrowsAsync<BadRequestException>(() =>
-            access.SetGrantedTier(Admin, Guid.NewGuid(), AccountTier.Pro, reason));
+            access.SetSuspended(Admin, Admin.Id, true, "self suspend"));
+        await Assert.ThrowsAsync<BadRequestException>(() =>
+            access.SetGrantedTier(Admin, target, AccountTier.Free, "test"));
+
+        foreach (string? badReason in new string?[] { null, "", "   ", new string('x', AccountAccessService.MaxReasonLength + 1) })
+        {
+            await Assert.ThrowsAsync<BadRequestException>(() => access.SetRole(Admin, target, UserRole.Admin, badReason));
+            await Assert.ThrowsAsync<BadRequestException>(() =>
+                access.SetGrantedTier(Admin, target, AccountTier.Pro, badReason));
+            await Assert.ThrowsAsync<BadRequestException>(() => access.SetSuspended(Admin, target, true, badReason));
+        }
+
         Assert.Empty(store.Calls);
+
+        // Exact 500-character reason (after trimming) is accepted.
+        string maxReason = new('x', AccountAccessService.MaxReasonLength);
+        await access.SetGrantedTier(Admin, target, AccountTier.Pro, $" {maxReason} ");
+        Assert.Equal([$"tier {target} Pro {Admin.Id} {maxReason}"], store.Calls);
     }
 
     [Fact]
-    public async Task ALongReason_IsRefused()
+    public async Task RoleAndTierChanges_TrimReason_AndWakePersonSyncOnlyWhenChanged()
     {
-        FakeStore store = new();
-
-        await Assert.ThrowsAsync<BadRequestException>(() => new AccountAccessService(store)
-            .SetGrantedTier(Admin, Guid.NewGuid(), AccountTier.Pro, new string('x', 501)));
-        Assert.Empty(store.Calls);
-    }
-
-    [Fact]
-    public async Task Free_CantBeGranted()
-    {
-        FakeStore store = new();
-
-        await Assert.ThrowsAsync<BadRequestException>(() => new AccountAccessService(store)
-            .SetGrantedTier(Admin, Guid.NewGuid(), AccountTier.Free, "test"));
-        Assert.Empty(store.Calls);
-    }
-
-    [Fact]
-    public async Task Changes_AreRecordedAsTheAdmin_WithTheReasonTrimmed()
-    {
-        FakeStore store = new();
+        FakeStore store = new() { Outcome = AccessChangeOutcome.Changed };
+        PostHogPersonSyncSignal signal = new();
+        AccountAccessService access = new(store, signal);
         Guid account = Guid.NewGuid();
-        AccountAccessService access = new(store);
 
         await access.SetRole(Admin, account, UserRole.Admin, " helps run the site ");
-        await access.SetGrantedTier(Admin, account, null, "no longer testing");
+        Assert.True(await signal.WaitAsync(TimeSpan.Zero, CancellationToken.None));
+
+        await access.SetGrantedTier(Admin, account, null, " no longer testing ");
+        Assert.True(await signal.WaitAsync(TimeSpan.Zero, CancellationToken.None));
+
+        // Unchanged outcomes must NOT wake the person sync.
+        store.Outcome = AccessChangeOutcome.Unchanged;
+        await access.SetRole(Admin, account, UserRole.Admin, "already admin");
+        Assert.False(await signal.WaitAsync(TimeSpan.Zero, CancellationToken.None));
+        await access.SetGrantedTier(Admin, account, null, "already none");
+        Assert.False(await signal.WaitAsync(TimeSpan.Zero, CancellationToken.None));
 
         Assert.Equal(
         [
             $"role {account} Admin {Admin.Id} helps run the site",
-            $"tier {account} none {Admin.Id} no longer testing"
+            $"tier {account} none {Admin.Id} no longer testing",
+            $"role {account} Admin {Admin.Id} already admin",
+            $"tier {account} none {Admin.Id} already none"
         ], store.Calls);
     }
 
     [Fact]
-    public async Task DemotingTheLastAdmin_IsAConflict()
+    public async Task SetSuspended_TrimsReason_AndNeverWakesPersonSync()
     {
-        FakeStore store = new() { Outcome = AccessChangeOutcome.LastAdmin };
-
-        await Assert.ThrowsAsync<ConflictException>(() =>
-            new AccountAccessService(store).SetRole(Admin, Guid.NewGuid(), UserRole.Editor, "test"));
-    }
-
-    [Fact]
-    public async Task AnAccountThatIsGone_IsNotFound()
-    {
-        FakeStore store = new() { Outcome = AccessChangeOutcome.NotFound };
-
-        await Assert.ThrowsAsync<NotFoundException>(() =>
-            new AccountAccessService(store).SetGrantedTier(Admin, Guid.NewGuid(), AccountTier.Plus, "test"));
-    }
-
-    [Fact]
-    public async Task AnAdmin_CantSuspendThemselves()
-    {
-        FakeStore store = new();
-
-        await Assert.ThrowsAsync<BadRequestException>(() =>
-            new AccountAccessService(store).SetSuspended(Admin, Admin.Id, true, "test"));
-        Assert.Empty(store.Calls);
-    }
-
-    [Fact]
-    public async Task SuspendingAnAdmin_IsAConflict()
-    {
-        FakeStore store = new() { Outcome = AccessChangeOutcome.IsAdmin };
-
-        await Assert.ThrowsAsync<ConflictException>(() =>
-            new AccountAccessService(store).SetSuspended(Admin, Guid.NewGuid(), true, "test"));
-    }
-
-    [Fact]
-    public async Task Suspending_NeedsAReason_AndIsPassedOn()
-    {
-        FakeStore store = new();
+        FakeStore store = new() { Outcome = AccessChangeOutcome.Changed };
+        PostHogPersonSyncSignal signal = new();
+        AccountAccessService access = new(store, signal);
         Guid account = Guid.NewGuid();
-        AccountAccessService access = new(store);
 
-        await Assert.ThrowsAsync<BadRequestException>(() => access.SetSuspended(Admin, account, true, " "));
-        await access.SetSuspended(Admin, account, false, "appeal upheld");
+        await access.SetSuspended(Admin, account, true, " repeated abuse ");
+        await access.SetSuspended(Admin, account, false, " appeal upheld ");
 
-        Assert.Equal([$"suspended {account} False {Admin.Id} appeal upheld"], store.Calls);
+        Assert.False(await signal.WaitAsync(TimeSpan.Zero, CancellationToken.None));
+        Assert.Equal(
+        [
+            $"suspended {account} True {Admin.Id} repeated abuse",
+            $"suspended {account} False {Admin.Id} appeal upheld"
+        ], store.Calls);
     }
 
-    [Theory]
-    [InlineData("plus", AccountTier.Plus)]
-    [InlineData("Pro", AccountTier.Pro)]
-    [InlineData("UNLIMITED", AccountTier.Unlimited)]
-    public void GrantableTiers_ParseByName(string name, AccountTier expected)
+    [Fact]
+    public async Task Outcomes_MapToExpectedHttpExceptions()
     {
-        Assert.Equal(expected, GrantedTiers.Parse(name));
+        Guid target = Guid.NewGuid();
+
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            new AccountAccessService(new FakeStore { Outcome = AccessChangeOutcome.LastAdmin })
+                .SetRole(Admin, target, UserRole.Editor, "test"));
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            new AccountAccessService(new FakeStore { Outcome = AccessChangeOutcome.IsAdmin })
+                .SetSuspended(Admin, target, true, "test"));
+        await Assert.ThrowsAsync<NotFoundException>(() =>
+            new AccountAccessService(new FakeStore { Outcome = AccessChangeOutcome.NotFound })
+                .SetGrantedTier(Admin, target, AccountTier.Plus, "test"));
     }
 
-    [Theory]
-    [InlineData("free")]
-    [InlineData("3")]
-    [InlineData("")]
-    [InlineData(null)]
-    public void OtherTierNames_AreNoGrant(string? name)
+    [Fact]
+    public void GrantedTiers_Parse_MatchesGrantableTiersOnly()
     {
-        Assert.Null(GrantedTiers.Parse(name));
+        Assert.Equal(AccountTier.Plus, GrantedTiers.Parse("plus"));
+        Assert.Equal(AccountTier.Pro, GrantedTiers.Parse("Pro"));
+        Assert.Equal(AccountTier.Unlimited, GrantedTiers.Parse("UNLIMITED"));
+
+        foreach (string? invalid in new string?[] { "free", "3", "", null })
+        {
+            Assert.Null(GrantedTiers.Parse(invalid));
+        }
     }
 
     private sealed class FakeStore : IAccountAccessStore
     {
-        public AccessChangeOutcome Outcome { get; init; } = AccessChangeOutcome.Changed;
+        public AccessChangeOutcome Outcome { get; set; } = AccessChangeOutcome.Changed;
 
         public List<string> Calls { get; } = [];
 

@@ -12,11 +12,13 @@ public class LandingShelfTests
     private static readonly DateTimeOffset Now = new(2026, 10, 31, 12, 0, 0, TimeSpan.Zero);
 
     [Fact]
-    public async Task Refresh_KeepsIgdbsOrder_AndAsksForTheConfiguredRanking()
+    public async Task Cache_StartsEmpty_AndRefresh_KeepsIgdbsOrder_WithNullClothWhenUnreadable()
     {
-        FakeSource source = new([Game(1, "Counter-Strike 2"), Game(2, "Dota 2"), Game(3, "PUBG: Battlegrounds")]);
         LandingShelfCache cache = new();
+        Assert.Empty(cache.Current.Games);
+        Assert.Null(cache.Current.UpdatedAt);
 
+        FakeSource source = new([Game(1, "Counter-Strike 2"), Game(2, "Dota 2"), Game(3, "PUBG: Battlegrounds")]);
         bool refreshed = await Refresher(source, cache, new LandingShelfOptions { PopularityType = 1, GameCount = 12 })
             .RefreshAsync(CancellationToken.None);
 
@@ -24,18 +26,8 @@ public class LandingShelfTests
         Assert.Equal((1, 12), source.LastRequest);
         Assert.Equal(["Counter-Strike 2", "Dota 2", "PUBG: Battlegrounds"], cache.Current.Games.Select(g => g.Name));
         Assert.Equal(Now, cache.Current.UpdatedAt);
-    }
-
-    [Fact]
-    public async Task Refresh_LeavesTheClothEmpty_WhenACoverCannotBeRead()
-    {
-        LandingShelfCache cache = new();
-
-        await Refresher(new FakeSource([Game(7, "Rust")]), cache).RefreshAsync(CancellationToken.None);
-
-        LandingShelfGame rust = Assert.Single(cache.Current.Games);
-        Assert.Null(rust.ClothColor);
-        Assert.Equal("https://images.igdb.com/igdb/image/upload/t_cover_big/co7.jpg", rust.CoverUrl);
+        Assert.All(cache.Current.Games, g => Assert.Null(g.ClothColor));
+        Assert.Equal("https://images.igdb.com/igdb/image/upload/t_cover_big/co1.jpg", cache.Current.Games[0].CoverUrl);
     }
 
     [Fact]
@@ -49,15 +41,6 @@ public class LandingShelfTests
 
         Assert.False(refreshed);
         Assert.Same(previous, cache.Current);
-    }
-
-    [Fact]
-    public void Cache_StartsEmpty_SoThePageKeepsItsBuiltInShelf()
-    {
-        LandingShelfResponse shelf = new LandingShelfCache().Current;
-
-        Assert.Empty(shelf.Games);
-        Assert.Null(shelf.UpdatedAt);
     }
 
     private static PopularGame Game(long id, string name) =>

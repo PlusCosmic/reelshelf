@@ -5,8 +5,6 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
-using Reelshelf.Video.Transcoding;
 using Reelshelf.Video.Transcoding.Overflow;
 using Xunit;
 using Task = System.Threading.Tasks.Task;
@@ -15,8 +13,7 @@ namespace Reelshelf.Test.Video;
 
 /// <summary>
 /// The overflow pool on Google Cloud Batch: the job <see cref="BatchOverflowTaskLauncher"/> creates, how it counts
-/// tasks and clears jobs that never start (against a fake Batch), the backend's startup checks, and the transcode
-/// queue's presign lifetime now that <c>Transcoding:StaleAfter</c> is short.
+/// tasks and clears jobs that never start (against a fake Batch), and the backend's startup checks.
 /// </summary>
 public class BatchOverflowTests
 {
@@ -61,24 +58,6 @@ public class BatchOverflowTests
     }
 
     [Fact]
-    public void JobIds_AreValidBatchIds_AndDiffer()
-    {
-        string id = BatchOverflowTaskLauncher.NewJobId(Now);
-
-        Assert.Matches("^overflow-20261022-160000-[0-9a-f]{4}$", id);
-        Assert.Matches("^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$", id);
-        Assert.NotEqual(id, BatchOverflowTaskLauncher.NewJobId(Now));
-    }
-
-    [Fact]
-    public void TheFilter_FindsThePoolsUnfinishedJobs_ByTheAllocationLabel()
-    {
-        Assert.Equal(
-            "allocation_policy.labels.pool=\"reelshelf-overflow\" AND status.state!=\"SUCCEEDED\" AND status.state!=\"FAILED\"",
-            BatchOverflowTaskLauncher.ActiveJobsFilter(Options(Settings())));
-    }
-
-    [Fact]
     public void ActiveTasks_AreTheAskedForLessTheFinished()
     {
         // Just created: no status yet, so every task counts.
@@ -89,16 +68,22 @@ public class BatchOverflowTests
         Assert.Equal(3, BatchOverflowTaskLauncher.ActiveTasks(
             JobOf(3, JobStatus.Types.State.Running, ("RUNNING", 2), ("PENDING", 1))));
         Assert.Equal(0, BatchOverflowTaskLauncher.ActiveTasks(JobOf(4, JobStatus.Types.State.Succeeded, ("SUCCEEDED", 4))));
+        Assert.Equal(0, BatchOverflowTaskLauncher.ActiveTasks(JobOf(4, JobStatus.Types.State.Failed, ("FAILED", 4))));
         Assert.Equal(0, BatchOverflowTaskLauncher.ActiveTasks(JobOf(4, JobStatus.Types.State.DeletionInProgress)));
     }
 
     [Fact]
-    public void NeverStarted_OnlyAnOldJobWithNoTaskEverStarted()
+    public void NeverStarted_OnlyAnOldQueuedOrScheduledJobWithNoTaskEverStarted()
     {
+        Assert.Equal(TimeSpan.FromMinutes(3), new OverflowBatchOptions().ProvisionTimeout);
+
         TimeSpan timeout = TimeSpan.FromMinutes(10);
         Job stuck = JobOf(2, JobStatus.Types.State.Scheduled, ("PENDING", 2));
         stuck.CreateTime = Timestamp.FromDateTimeOffset(Now - TimeSpan.FromMinutes(11));
         Assert.True(BatchOverflowTaskLauncher.NeverStarted(stuck, Now, timeout));
+
+        Job noCreateTime = JobOf(2, JobStatus.Types.State.Scheduled, ("PENDING", 2));
+        Assert.False(BatchOverflowTaskLauncher.NeverStarted(noCreateTime, Now, timeout));
 
         Job young = stuck.Clone();
         young.CreateTime = Timestamp.FromDateTimeOffset(Now - TimeSpan.FromMinutes(9));
@@ -111,11 +96,19 @@ public class BatchOverflowTests
         Job running = JobOf(2, JobStatus.Types.State.Running, ("PENDING", 2));
         running.CreateTime = stuck.CreateTime;
         Assert.False(BatchOverflowTaskLauncher.NeverStarted(running, Now, timeout));
+
+        Job failed = JobOf(2, JobStatus.Types.State.Failed, ("PENDING", 2));
+        failed.CreateTime = stuck.CreateTime;
+        Assert.False(BatchOverflowTaskLauncher.NeverStarted(failed, Now, timeout));
     }
 
     [Fact]
-    public async Task Counting_DeletesJobsThatNeverStarted_AndCountsTheRest()
+    public async Task Counting_FiltersByPoolLabel_DeletesJobsThatNeverStarted_AndCountsTheRest()
     {
+        Assert.Equal(
+            "allocation_policy.labels.pool=\"reelshelf-overflow\" AND status.state!=\"SUCCEEDED\" AND status.state!=\"FAILED\"",
+            BatchOverflowTaskLauncher.ActiveJobsFilter(Options(Settings())));
+
         FakeBatch batch = new();
         Job stuck = JobOf(3, JobStatus.Types.State.Scheduled, ("PENDING", 3));
         stuck.Name = "projects/p/locations/europe-west9/jobs/stuck";
@@ -131,7 +124,7 @@ public class BatchOverflowTests
         Assert.Equal(2, active);
         Assert.Equal(["projects/p/locations/europe-west9/jobs/stuck"], batch.Deleted);
         Assert.Equal("projects/p/locations/europe-west9", batch.ListedParent);
-        Assert.Contains("allocation_policy.labels.pool=\"reelshelf-overflow\"", batch.ListedFilter);
+        Assert.Equal(BatchOverflowTaskLauncher.ActiveJobsFilter(Options(Settings())), batch.ListedFilter);
     }
 
     [Fact]
@@ -147,26 +140,39 @@ public class BatchOverflowTests
     }
 
     [Fact]
-    public async Task AfterAJobNeverStarted_ThePoolStartsNothing_SoTheNextPoolIsAsked()
+    public async Task AfterAJobNeverStarted_ThePoolHoldsBack_ThenRecoversAfterProvisionTimeout()
     {
         FakeBatch batch = new();
         Job stuck = JobOf(3, JobStatus.Types.State.Scheduled);
         stuck.Name = "projects/p/locations/europe-west9/jobs/stuck";
         stuck.CreateTime = Timestamp.FromDateTimeOffset(Now - TimeSpan.FromMinutes(30));
         batch.Jobs.Add(stuck);
-        BatchOverflowTaskLauncher launcher = Launcher(batch);
+        MutableTime time = new(Now);
+        BatchOverflowTaskLauncher launcher = Launcher(batch, time);
 
-        await launcher.CountActiveTasksAsync(CancellationToken.None);
+        Assert.Equal(0, await launcher.CountActiveTasksAsync(CancellationToken.None));
 
+        // Held back for ProvisionTimeout (3m default) so the scaler offers tasks to the next pool.
+        Assert.Equal(0, await launcher.StartTasksAsync(3, CancellationToken.None));
+        time.Now = Now + TimeSpan.FromMinutes(2);
         Assert.Equal(0, await launcher.StartTasksAsync(3, CancellationToken.None));
         Assert.Empty(batch.Created);
+
+        // Once ProvisionTimeout passes, the pool accepts tasks again.
+        time.Now = Now + TimeSpan.FromMinutes(3);
+        Assert.Equal(3, await launcher.StartTasksAsync(3, CancellationToken.None));
+        Assert.Single(batch.Created);
     }
 
     [Fact]
-    public async Task Starting_CreatesOneJobForAllTheWorkers()
+    public async Task Starting_CreatesOneJobWithValidUniqueIds()
     {
-        FakeBatch batch = new();
+        string id = BatchOverflowTaskLauncher.NewJobId(Now);
+        Assert.Matches("^overflow-20261022-160000-[0-9a-f]{4}$", id);
+        Assert.Matches("^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$", id);
+        Assert.NotEqual(id, BatchOverflowTaskLauncher.NewJobId(Now));
 
+        FakeBatch batch = new();
         int started = await Launcher(batch).StartTasksAsync(5, CancellationToken.None);
 
         Assert.Equal(5, started);
@@ -178,7 +184,45 @@ public class BatchOverflowTests
     }
 
     [Fact]
-    public void Setup_Batch_RegistersTheBatchLauncher()
+    public void BatchOptions_Problems_RejectMissingAndInvalidSettings()
+    {
+        Assert.Empty(Options(Settings()).Problems());
+
+        string[] requiredKeys =
+        [
+            "Overflow:Batch:ProjectId",
+            "Overflow:Batch:Region",
+            "Overflow:Batch:InstanceTemplate",
+            "Overflow:Batch:ServiceAccount",
+            "Overflow:Batch:WorkerImage",
+            "Overflow:Batch:WorkerSecret",
+            "Overflow:Batch:ApiBaseUrl"
+        ];
+        foreach (string key in requiredKeys)
+        {
+            Dictionary<string, string?> settings = Settings();
+            settings[key] = " ";
+            Assert.Contains(Options(settings).Problems(), problem => problem.Contains($"{key} is missing"));
+        }
+
+        (string Key, string Value, string Expected)[] invalid =
+        [
+            ("Overflow:StartedBy", "Reelshelf Overflow", "StartedBy must be 1 to 63 lowercase letters"),
+            ("Overflow:Batch:ApiBaseUrl", "reelshelf.example", "ApiBaseUrl must be an absolute http(s) URL"),
+            ("Overflow:Batch:Vcpus", "0", "Vcpus and MemoryMib must be at least 1"),
+            ("Overflow:Batch:ProvisionTimeout", "00:00:00", "ProvisionTimeout must be positive"),
+            ("Overflow:Batch:CredentialsBase64", "not base64!", "CredentialsBase64 isn't base64")
+        ];
+        foreach ((string key, string value, string expected) in invalid)
+        {
+            Dictionary<string, string?> settings = Settings();
+            settings[key] = value;
+            Assert.Contains(Options(settings).Problems(), problem => problem.Contains(expected));
+        }
+    }
+
+    [Fact]
+    public void Setup_Batch_RegistersTheBatchLauncher_AndThrowsOnInvalidOptions()
     {
         IServiceCollection services = Build(Settings());
 
@@ -187,48 +231,11 @@ public class BatchOverflowTests
         // Batch is the default pool, and the only one without Overflow:Pools.
         Assert.Contains(services, descriptor => descriptor.ServiceType == typeof(BatchOverflowTaskLauncher));
         Assert.DoesNotContain(services, descriptor => descriptor.ServiceType == typeof(EcsOverflowTaskLauncher));
-    }
 
-    [Theory]
-    [InlineData("Overflow:Batch:ProjectId")]
-    [InlineData("Overflow:Batch:Region")]
-    [InlineData("Overflow:Batch:InstanceTemplate")]
-    [InlineData("Overflow:Batch:ServiceAccount")]
-    [InlineData("Overflow:Batch:WorkerImage")]
-    [InlineData("Overflow:Batch:WorkerSecret")]
-    [InlineData("Overflow:Batch:ApiBaseUrl")]
-    public void Setup_Batch_FailsWithoutARequiredSetting(string key)
-    {
-        Dictionary<string, string?> settings = Settings();
-        settings[key] = " ";
-
-        Assert.Contains($"{key} is missing", Assert.Throws<InvalidOperationException>(() => Build(settings)).Message);
-    }
-
-    [Theory]
-    [InlineData("Overflow:StartedBy", "Reelshelf Overflow", "StartedBy must be 1 to 63 lowercase letters")]
-    [InlineData("Overflow:Batch:ApiBaseUrl", "reelshelf.example", "ApiBaseUrl must be an absolute http(s) URL")]
-    [InlineData("Overflow:Batch:Vcpus", "0", "Vcpus and MemoryMib must be at least 1")]
-    [InlineData("Overflow:Batch:ProvisionTimeout", "00:00:00", "ProvisionTimeout must be positive")]
-    [InlineData("Overflow:Batch:CredentialsBase64", "not base64!", "CredentialsBase64 isn't base64")]
-    public void Setup_Batch_FailsOnBadSettings(string key, string value, string message)
-    {
-        Dictionary<string, string?> settings = Settings();
-        settings[key] = value;
-
-        Assert.Contains(message, Assert.Throws<InvalidOperationException>(() => Build(settings)).Message);
-    }
-
-    [Fact]
-    public void PresignedUrls_OutliveTheShortStaleAfter()
-    {
-        TranscodingOptions defaults = new();
-        Assert.Equal(TimeSpan.FromMinutes(5), defaults.StaleAfter);
-        Assert.Equal(TimeSpan.FromHours(2), TranscodeQueue.PresignLifetime(defaults));
-        Assert.Equal(TimeSpan.FromHours(6), TranscodeQueue.PresignLifetime(new TranscodingOptions { PresignLifetime = TimeSpan.FromHours(6) }));
-        // Never shorter than a job can still count as running, plus the hour a late upload gets.
-        Assert.Equal(TimeSpan.FromHours(4),
-            TranscodeQueue.PresignLifetime(new TranscodingOptions { StaleAfter = TimeSpan.FromHours(3), PresignLifetime = TimeSpan.FromMinutes(30) }));
+        Dictionary<string, string?> invalid = Settings();
+        invalid["Overflow:Batch:ProjectId"] = " ";
+        Assert.Contains("Overflow:Batch:ProjectId is missing",
+            Assert.Throws<InvalidOperationException>(() => Build(invalid)).Message);
     }
 
     private static Dictionary<string, string?> Settings() => new()
@@ -256,8 +263,8 @@ public class BatchOverflowTests
         return builder.Services;
     }
 
-    private static BatchOverflowTaskLauncher Launcher(FakeBatch batch) =>
-        new(batch, Microsoft.Extensions.Options.Options.Create(Options(Settings())), new FixedTime(Now),
+    private static BatchOverflowTaskLauncher Launcher(FakeBatch batch, TimeProvider? time = null) =>
+        new(batch, Microsoft.Extensions.Options.Options.Create(Options(Settings())), time ?? new MutableTime(Now),
             NullLogger<BatchOverflowTaskLauncher>.Instance);
 
     private static Job JobOf(int taskCount, JobStatus.Types.State state, params (string State, long Count)[] counts)
@@ -314,8 +321,10 @@ public class BatchOverflowTests
         }
     }
 
-    private sealed class FixedTime(DateTimeOffset now) : TimeProvider
+    private sealed class MutableTime(DateTimeOffset now) : TimeProvider
     {
-        public override DateTimeOffset GetUtcNow() => now;
+        public DateTimeOffset Now { get; set; } = now;
+
+        public override DateTimeOffset GetUtcNow() => Now;
     }
 }

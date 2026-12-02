@@ -199,7 +199,7 @@ mod tests {
     use chrono::TimeZone;
 
     #[test]
-    fn the_log_writes_a_daily_file_keeps_fourteen_days_and_never_a_token() {
+    fn daily_log_rotates_after_fourteen_days_and_redacts_tokens_in_direct_and_tracing_writes() {
         let directory = tempfile::tempdir().unwrap();
         let now = FixedOffset::east_opt(0)
             .unwrap()
@@ -210,34 +210,29 @@ mod tests {
         fs::write(directory.path().join("uploader-20261107.log"), "kept").unwrap();
         fs::write(directory.path().join("notes.txt"), "not ours").unwrap();
 
-        log.write("Signed in with rsd_AbC-123_xyz");
+        log.write("Signed in with rsd_AbC-123_xyz and Authorization: Bearer rsd_Second_999");
 
-        let today = fs::read_to_string(directory.path().join("uploader-20261120.log")).unwrap();
-        assert!(today.contains("Signed in with rsd_[redacted]"), "{today}");
-        assert!(!today.contains("AbC-123"));
-        assert!(today.starts_with("2026-11-20 09:30:00.000 +00:00 "));
-        assert!(!directory.path().join("uploader-20261106.log").exists());
-        assert!(directory.path().join("uploader-20261107.log").exists());
-        assert!(directory.path().join("notes.txt").exists());
-    }
-
-    #[test]
-    fn tracing_events_go_to_the_file_redacted() {
-        let directory = tempfile::tempdir().unwrap();
-        let log = DailyFileLog::new(directory.path());
         let subscriber = tracing_subscriber::fmt()
             .with_writer(log.clone())
             .with_ansi(false)
             .with_timer(LocalTime)
             .finish();
-
         tracing::subscriber::with_default(subscriber, || {
-            tracing::info!(token = "rsd_secretValue", "Signed in");
+            tracing::info!(token = "rsd_secretValue", "Tracing event");
         });
 
-        let today = fs::read_to_string(log.path_for(Local::now().date_naive())).unwrap();
-        assert!(today.contains("Signed in"), "{today}");
-        assert!(today.contains("rsd_[redacted]"), "{today}");
+        let today = fs::read_to_string(directory.path().join("uploader-20261120.log")).unwrap();
+        assert!(
+            today.contains("Signed in with rsd_[redacted] and Authorization: Bearer rsd_[redacted]"),
+            "{today}"
+        );
+        assert!(today.contains("Tracing event"), "{today}");
+        assert!(!today.contains("AbC-123"));
+        assert!(!today.contains("Second_999"));
         assert!(!today.contains("secretValue"));
+        assert!(today.starts_with("2026-11-20 09:30:00.000 +00:00 "));
+        assert!(!directory.path().join("uploader-20261106.log").exists());
+        assert!(directory.path().join("uploader-20261107.log").exists());
+        assert!(directory.path().join("notes.txt").exists());
     }
 }

@@ -6,6 +6,7 @@ using Npgsql;
 using Reelshelf.ApexLegends.LegendDetection;
 using Reelshelf.ClipTranscription;
 using Reelshelf.Core;
+using Reelshelf.Plans;
 using Reelshelf.Video;
 using Reelshelf.Video.Transcoding;
 using Xunit;
@@ -80,56 +81,64 @@ public class TranscodeQueueTests
         Assert.Equal(TranscodeReportOutcome.LeaseLost, await test.Queue.FailAsync(job.RunId, job.LeaseId, "late", false));
         Assert.Equal(TranscodeReportOutcome.NotFound, await test.Queue.ReportProgressAsync(Guid.NewGuid(), job.LeaseId, 50, false));
         Assert.Equal("ready", (await test.ClipStateAsync(clipId)).State);
+
+        // Outputs the queue can't use (malformed codecs, negative height) are ignored without stopping the clip from becoming ready.
+        Guid unusableOutputsClip = await test.AddClipAsync("uploaded");
+        await test.Queue.EnqueueAsync(unusableOutputsClip, TranscodeRunTypes.Transcode, new TranscodeRunInput("a"));
+        ClaimedTranscodeRun unusableJob = Assert.IsType<ClaimedTranscodeRun>(await test.Queue.ClaimAsync());
+        using JsonDocument badOutputs = JsonDocument.Parse("""{"codecs": "av01\" onerror=\"x", "height": -5}""");
+        await test.Queue.CompleteAsync(unusableJob.RunId, unusableJob.LeaseId, badOutputs.RootElement, 5, 50);
+
+        ClipAfter unusableAfter = await test.ClipAsync(unusableOutputsClip);
+        Assert.Equal(("ready", 1, (string?)null, (int?)null),
+            (unusableAfter.VideoState, unusableAfter.VideoVersion, unusableAfter.VideoCodecs, unusableAfter.VideoHeight));
+        Assert.Contains(unusableOutputsClip, test.Storage.DeletedSources);
     }
 
     [PostgresFact]
-    public async Task Trim_MovesTheReadyClipToItsNewVersion_AndDeletesTheOldOne()
+    public async Task TrimAndAudio_MoveReadyClipsToNewVersions_AndDeleteOldVersions()
     {
         await using TestQueue test = await TestQueue.CreateAsync();
-        Guid clipId = await test.AddClipAsync("ready");
-        await test.Queue.EnqueueAsync(clipId, TranscodeRunTypes.Trim,
+
+        Guid trimClip = await test.AddClipAsync("ready");
+        await test.Queue.EnqueueAsync(trimClip, TranscodeRunTypes.Trim,
             new TranscodeRunInput(TrimStartSeconds: 1, TrimEndSeconds: 9), videoVersion: 2);
 
-        ClaimedTranscodeRun job = Assert.IsType<ClaimedTranscodeRun>(await test.Queue.ClaimAsync());
+        ClaimedTranscodeRun trimJob = Assert.IsType<ClaimedTranscodeRun>(await test.Queue.ClaimAsync());
         // A trim reads the current version and writes the next.
-        Assert.Equal($"get trim {clipId} v2 from v1 for {TimeSpan.FromHours(2)}", job.SourceUrl);
+        Assert.Equal($"get trim {trimClip} v2 from v1 for {TimeSpan.FromHours(2)}", trimJob.SourceUrl);
 
         // The clip keeps playing its current version while the trim runs.
-        await test.Queue.ReportProgressAsync(job.RunId, job.LeaseId, 50, true);
-        Assert.Equal("ready", (await test.ClipStateAsync(clipId)).State);
+        await test.Queue.ReportProgressAsync(trimJob.RunId, trimJob.LeaseId, 50, true);
+        Assert.Equal("ready", (await test.ClipStateAsync(trimClip)).State);
 
-        using JsonDocument outputs = JsonDocument.Parse("""{"codecs": "av01.0.05M.08,opus", "height": 720}""");
+        using JsonDocument trimOutputs = JsonDocument.Parse("""{"codecs": "av01.0.05M.08,opus", "height": 720}""");
         Assert.Equal(TranscodeReportOutcome.Applied,
-            await test.Queue.CompleteAsync(job.RunId, job.LeaseId, outputs.RootElement, 8, 4_000_000));
+            await test.Queue.CompleteAsync(trimJob.RunId, trimJob.LeaseId, trimOutputs.RootElement, 8, 4_000_000));
 
-        ClipAfter clip = await test.ClipAsync(clipId);
+        ClipAfter trimmed = await test.ClipAsync(trimClip);
         Assert.Equal(("ready", 8, 4_000_000L, 2, "av01.0.05M.08,opus", 720),
-            (clip.VideoState, clip.Length, clip.StorageSize, clip.VideoVersion, clip.VideoCodecs, clip.VideoHeight));
-        Assert.Equal([(clipId, 1)], test.Storage.DeletedVersions);
+            (trimmed.VideoState, trimmed.Length, trimmed.StorageSize, trimmed.VideoVersion, trimmed.VideoCodecs, trimmed.VideoHeight));
+        Assert.Equal([(trimClip, 1)], test.Storage.DeletedVersions);
         Assert.Empty(test.Storage.DeletedSources);
-    }
 
-    [PostgresFact]
-    public async Task Audio_MovesTheReadyClipToItsNewVersion_WithAacCodecs_AndDeletesTheOldOne()
-    {
-        await using TestQueue test = await TestQueue.CreateAsync();
-        Guid clipId = await test.AddClipAsync("ready");
-        await test.Queue.EnqueueAsync(clipId, TranscodeRunTypes.Audio, new TranscodeRunInput(), videoVersion: 2);
+        Guid audioClip = await test.AddClipAsync("ready");
+        await test.Queue.EnqueueAsync(audioClip, TranscodeRunTypes.Audio, new TranscodeRunInput(), videoVersion: 2);
 
-        ClaimedTranscodeRun job = Assert.IsType<ClaimedTranscodeRun>(await test.Queue.ClaimAsync());
-        Assert.Equal($"get audio {clipId} v2 from v1 for {TimeSpan.FromHours(2)}", job.SourceUrl);
+        ClaimedTranscodeRun audioJob = Assert.IsType<ClaimedTranscodeRun>(await test.Queue.ClaimAsync());
+        Assert.Equal($"get audio {audioClip} v2 from v1 for {TimeSpan.FromHours(2)}", audioJob.SourceUrl);
 
-        await test.Queue.ReportProgressAsync(job.RunId, job.LeaseId, 50, true);
-        Assert.Equal("ready", (await test.ClipStateAsync(clipId)).State);
+        await test.Queue.ReportProgressAsync(audioJob.RunId, audioJob.LeaseId, 50, true);
+        Assert.Equal("ready", (await test.ClipStateAsync(audioClip)).State);
 
-        using JsonDocument outputs = JsonDocument.Parse("""{"codecs": "av01.0.08M.08,mp4a.40.2", "height": 1080}""");
+        using JsonDocument audioOutputs = JsonDocument.Parse("""{"codecs": "av01.0.08M.08,mp4a.40.2", "height": 1080}""");
         Assert.Equal(TranscodeReportOutcome.Applied,
-            await test.Queue.CompleteAsync(job.RunId, job.LeaseId, outputs.RootElement, 30, 15_000_000));
+            await test.Queue.CompleteAsync(audioJob.RunId, audioJob.LeaseId, audioOutputs.RootElement, 30, 15_000_000));
 
-        ClipAfter clip = await test.ClipAsync(clipId);
+        ClipAfter reencoded = await test.ClipAsync(audioClip);
         Assert.Equal(("ready", 2, "av01.0.08M.08,mp4a.40.2", 1080),
-            (clip.VideoState, clip.VideoVersion, clip.VideoCodecs, clip.VideoHeight));
-        Assert.Equal([(clipId, 1)], test.Storage.DeletedVersions);
+            (reencoded.VideoState, reencoded.VideoVersion, reencoded.VideoCodecs, reencoded.VideoHeight));
+        Assert.Equal([(trimClip, 1), (audioClip, 1)], test.Storage.DeletedVersions);
         Assert.Empty(test.Storage.DeletedSources);
     }
 
@@ -204,22 +213,6 @@ public class TranscodeQueueTests
     }
 
     [PostgresFact]
-    public async Task Completion_WithOutputsItCantUse_StillReadiesTheClip()
-    {
-        await using TestQueue test = await TestQueue.CreateAsync();
-        Guid clipId = await test.AddClipAsync("uploaded");
-        await test.Queue.EnqueueAsync(clipId, TranscodeRunTypes.Transcode, new TranscodeRunInput("a"));
-        ClaimedTranscodeRun job = Assert.IsType<ClaimedTranscodeRun>(await test.Queue.ClaimAsync());
-
-        using JsonDocument outputs = JsonDocument.Parse("""{"codecs": "av01\" onerror=\"x", "height": -5}""");
-        await test.Queue.CompleteAsync(job.RunId, job.LeaseId, outputs.RootElement, 5, 50);
-
-        ClipAfter clip = await test.ClipAsync(clipId);
-        Assert.Equal(("ready", 1, (string?)null, (int?)null),
-            (clip.VideoState, clip.VideoVersion, clip.VideoCodecs, clip.VideoHeight));
-    }
-
-    [PostgresFact]
     public async Task Enqueue_KeepsOneActiveTranscodePerClip()
     {
         await using TestQueue test = await TestQueue.CreateAsync();
@@ -241,7 +234,7 @@ public class TranscodeQueueTests
     }
 
     [PostgresFact]
-    public async Task Claim_HandsAPoolOnlyItsJobTypes_AndLeavesTheRestForOtherWorkers()
+    public async Task Claim_HandsAPoolOnlyItsJobTypes_ForFreshAndStaleJobs_AndLeavesTheRestForOtherWorkers()
     {
         await using TestQueue test = await TestQueue.CreateAsync(
             workerJobTypes: new() { ["aws"] = "transcode, trim,thumbnails" });
@@ -262,20 +255,13 @@ public class TranscodeQueueTests
 
         // A pool with no entry claims every type.
         Assert.Equal(audio, (await test.Queue.ClaimAsync("default"))?.RunId);
-    }
 
-    [PostgresFact]
-    public async Task Claim_DoesNotReclaimAStaleJobOfATypeThePoolMayNotTake()
-    {
-        await using TestQueue test = await TestQueue.CreateAsync(workerJobTypes: new() { ["aws"] = "transcode" });
-        Guid clipId = await test.AddClipAsync("ready");
-        Guid? audio = await test.Queue.EnqueueAsync(clipId, TranscodeRunTypes.Audio, new TranscodeRunInput(), videoVersion: 2);
-        Assert.Equal(audio, (await test.Queue.ClaimAsync("default"))?.RunId);
+        // Even when the disallowed job goes stale, the restricted pool still may not reclaim it.
         await test.Connection.ExecuteAsync(
             "UPDATE transcode_run SET heartbeat_at = now() - interval '1 hour' WHERE id = @Id", new { Id = audio });
-
         Assert.Null(await test.Queue.ClaimAsync("aws"));
-        Assert.Equal(2, (await test.Queue.ClaimAsync("default"))?.Attempt);
+        ClaimedTranscodeRun reclaimed = Assert.IsType<ClaimedTranscodeRun>(await test.Queue.ClaimAsync("default"));
+        Assert.Equal((audio, 2), (reclaimed.RunId, reclaimed.Attempt));
     }
 
     [PostgresFact]
@@ -357,7 +343,7 @@ public class TranscodeQueueTests
     }
 
     [PostgresFact]
-    public async Task Transcode_ThatRunsOutOfAttempts_LeavesItsClipEncodeFailed()
+    public async Task ExhaustedAndNonRetryableFailures_FailRuns_AndOnlyTranscodeFailsItsClip()
     {
         await using TestQueue test = await TestQueue.CreateAsync(maxAttempts: 2);
 
@@ -385,16 +371,12 @@ public class TranscodeQueueTests
             await test.Queue.FailAsync(attempt.RunId, attempt.LeaseId, "worker ran out of disk", true));
         Assert.Equal("failed", await test.RunStatusAsync(attempt.RunId));
         Assert.Equal("encode_failed", (await test.ClipStateAsync(failing)).State);
-    }
 
-    [PostgresFact]
-    public async Task NonRetryableFailure_FailsAtOnce_AndOnlyATranscodeFailsItsClip()
-    {
-        await using TestQueue test = await TestQueue.CreateAsync();
+        // A non-retryable failure fails immediately, truncates long errors, and only fails the clip for a transcode.
         Guid uploaded = await test.AddClipAsync("uploaded");
         Guid ready = await test.AddClipAsync("ready");
-        await test.Queue.EnqueueAsync(uploaded, TranscodeRunTypes.Transcode, new TranscodeRunInput("a"));
-        await test.Queue.EnqueueAsync(ready, TranscodeRunTypes.Thumbnails, new TranscodeRunInput("b"));
+        await test.Queue.EnqueueAsync(uploaded, TranscodeRunTypes.Transcode, new TranscodeRunInput("c"));
+        await test.Queue.EnqueueAsync(ready, TranscodeRunTypes.Thumbnails, new TranscodeRunInput("d"));
 
         ClaimedTranscodeRun transcode = Assert.IsType<ClaimedTranscodeRun>(await test.Queue.ClaimAsync());
         ClaimedTranscodeRun thumbnails = Assert.IsType<ClaimedTranscodeRun>(await test.Queue.ClaimAsync());
@@ -412,23 +394,24 @@ public class TranscodeQueueTests
     }
 
     [PostgresFact]
-    public async Task Release_RefundsTheAttempt_AndPutsTheJobAndItsClipBack()
+    public async Task Release_RefundsAttempt_RefusesStaleLease_AndLeavesNonTranscodeClipsReady()
     {
         await using TestQueue test = await TestQueue.CreateAsync();
-        Guid clipId = await test.AddClipAsync("uploaded");
-        await test.Queue.EnqueueAsync(clipId, TranscodeRunTypes.Transcode, new TranscodeRunInput("a"));
+
+        // Refunding an attempt puts the job and its clip back, accepts idempotent repeats, and preserves release_count.
+        Guid refundedClip = await test.AddClipAsync("uploaded");
+        await test.Queue.EnqueueAsync(refundedClip, TranscodeRunTypes.Transcode, new TranscodeRunInput("a"));
 
         ClaimedTranscodeRun first = Assert.IsType<ClaimedTranscodeRun>(await test.Queue.ClaimAsync());
         await test.Queue.ReportProgressAsync(first.RunId, first.LeaseId, 40, true);
-        Assert.Equal(("processing", 40), await test.ClipStateAsync(clipId));
+        Assert.Equal(("processing", 40), await test.ClipStateAsync(refundedClip));
 
         Assert.Equal(TranscodeReportOutcome.Applied, await test.Queue.ReleaseAsync(first.RunId, first.LeaseId));
         RunAfter run = await test.RunAsync(first.RunId);
         Assert.Equal(("pending", 0, (Guid?)null, false, (int?)null, true),
             (run.Status, run.Attempts, run.LeaseId, run.HasHeartbeat, run.Progress, run.Available));
-        Assert.Equal(("uploaded", 0), await test.ClipStateAsync(clipId));
+        Assert.Equal(("uploaded", 0), await test.ClipStateAsync(refundedClip));
 
-        // Repeating the release is accepted and changes nothing; the released lease can report nothing else.
         Assert.Equal(TranscodeReportOutcome.Applied, await test.Queue.ReleaseAsync(first.RunId, first.LeaseId));
         Assert.Equal(0, (await test.RunAsync(first.RunId)).Attempts);
         Assert.Equal(TranscodeReportOutcome.LeaseLost, await test.Queue.ReleaseAsync(first.RunId, Guid.NewGuid()));
@@ -437,49 +420,40 @@ public class TranscodeQueueTests
         Assert.Equal(TranscodeReportOutcome.LeaseLost, await test.Queue.FailAsync(first.RunId, first.LeaseId, "late", true));
         Assert.Equal(TranscodeReportOutcome.NotFound, await test.Queue.ReleaseAsync(Guid.NewGuid(), first.LeaseId));
 
-        // Claimable straight away, as a first attempt under a new lease.
         ClaimedTranscodeRun second = Assert.IsType<ClaimedTranscodeRun>(await test.Queue.ClaimAsync());
         Assert.Equal((first.RunId, 1), (second.RunId, second.Attempt));
         Assert.NotEqual(first.LeaseId, second.LeaseId);
         Assert.Equal(TranscodeReportOutcome.Applied, await test.Queue.CompleteAsync(second.RunId, second.LeaseId, null, 5, 50));
-        Assert.Equal("ready", (await test.ClipStateAsync(clipId)).State);
-        // The completion keeps the count of releases next to what the worker reported.
+        Assert.Equal("ready", (await test.ClipStateAsync(refundedClip)).State);
         Assert.Equal(("1", "5"), await test.Connection.QuerySingleAsync<(string, string)>(
             "SELECT output ->> 'release_count', output ->> 'length_seconds' FROM transcode_run WHERE id = @RunId",
             new { first.RunId }));
-    }
 
-    [PostgresFact]
-    public async Task Release_UnderAStaleLease_IsRefused_AndLeavesTheNewWorkersJob()
-    {
-        await using TestQueue test = await TestQueue.CreateAsync();
-        Guid clipId = await test.AddClipAsync("uploaded");
-        await test.Queue.EnqueueAsync(clipId, TranscodeRunTypes.Transcode, new TranscodeRunInput("a"));
+        // Release under a stale lease is refused and leaves the reclaiming worker's job alone.
+        Guid staleClip = await test.AddClipAsync("uploaded");
+        await test.Queue.EnqueueAsync(staleClip, TranscodeRunTypes.Transcode, new TranscodeRunInput("b"));
 
-        ClaimedTranscodeRun first = Assert.IsType<ClaimedTranscodeRun>(await test.Queue.ClaimAsync());
+        ClaimedTranscodeRun staleFirst = Assert.IsType<ClaimedTranscodeRun>(await test.Queue.ClaimAsync());
         await test.BackdateHeartbeatAsync(TimeSpan.FromHours(2));
-        ClaimedTranscodeRun second = Assert.IsType<ClaimedTranscodeRun>(await test.Queue.ClaimAsync());
-        await test.Queue.ReportProgressAsync(second.RunId, second.LeaseId, 30, true);
+        ClaimedTranscodeRun staleSecond = Assert.IsType<ClaimedTranscodeRun>(await test.Queue.ClaimAsync());
+        await test.Queue.ReportProgressAsync(staleSecond.RunId, staleSecond.LeaseId, 30, true);
 
-        Assert.Equal(TranscodeReportOutcome.LeaseLost, await test.Queue.ReleaseAsync(first.RunId, first.LeaseId));
-        RunAfter run = await test.RunAsync(second.RunId);
-        Assert.Equal(("running", 2, second.LeaseId), (run.Status, run.Attempts, run.LeaseId));
-        Assert.Equal(("processing", 30), await test.ClipStateAsync(clipId));
-    }
+        Assert.Equal(TranscodeReportOutcome.LeaseLost, await test.Queue.ReleaseAsync(staleFirst.RunId, staleFirst.LeaseId));
+        RunAfter staleRun = await test.RunAsync(staleSecond.RunId);
+        Assert.Equal(("running", 2, staleSecond.LeaseId), (staleRun.Status, staleRun.Attempts, staleRun.LeaseId));
+        Assert.Equal(("processing", 30), await test.ClipStateAsync(staleClip));
 
-    [PostgresFact]
-    public async Task Release_OfAJobOtherThanATranscode_LeavesItsReadyClipReady()
-    {
-        await using TestQueue test = await TestQueue.CreateAsync();
-        Guid clipId = await test.AddClipAsync("ready");
-        await test.Queue.EnqueueAsync(clipId, TranscodeRunTypes.Trim, new TranscodeRunInput(TrimEndSeconds: 5), videoVersion: 2);
+        // Releasing a non-transcode job leaves its ready clip ready.
+        Guid trimClip = await test.AddClipAsync("ready");
+        await test.Queue.EnqueueAsync(trimClip, TranscodeRunTypes.Trim, new TranscodeRunInput(TrimEndSeconds: 5), videoVersion: 2);
 
-        ClaimedTranscodeRun job = Assert.IsType<ClaimedTranscodeRun>(await test.Queue.ClaimAsync());
-        Assert.Equal(TranscodeReportOutcome.Applied, await test.Queue.ReleaseAsync(job.RunId, job.LeaseId));
+        ClaimedTranscodeRun trimJob = Assert.IsType<ClaimedTranscodeRun>(await test.Queue.ClaimAsync());
+        Assert.Equal(trimClip, trimJob.ClipId);
+        Assert.Equal(TranscodeReportOutcome.Applied, await test.Queue.ReleaseAsync(trimJob.RunId, trimJob.LeaseId));
 
-        RunAfter run = await test.RunAsync(job.RunId);
-        Assert.Equal(("pending", 0), (run.Status, run.Attempts));
-        Assert.Equal("ready", (await test.ClipStateAsync(clipId)).State);
+        RunAfter trimRun = await test.RunAsync(trimJob.RunId);
+        Assert.Equal(("pending", 0), (trimRun.Status, trimRun.Attempts));
+        Assert.Equal("ready", (await test.ClipStateAsync(trimClip)).State);
     }
 
     [PostgresFact]
@@ -503,7 +477,7 @@ public class TranscodeQueueTests
     }
 
     [PostgresFact]
-    public async Task StreamTranscode_IsClaimedOnlyByStreamingWorkers_AndBehindCompletedTranscodes()
+    public async Task StreamTranscode_ClaimPresignProgressAndComplete_ValidateParts_SetCover_AndCleanUpSource()
     {
         await using TestQueue test = await TestQueue.CreateAsync();
         Guid streamingClip = await test.AddClipAsync("awaiting_upload");
@@ -526,54 +500,150 @@ public class TranscodeQueueTests
         Assert.Null(parts.BadRequest);
         Assert.Equal([1, 5], parts.Parts!.Select(p => p.PartNumber).ToList());
 
-        PresignedSourcePartsResult wrongLease = await test.Queue.PresignSourcePartsAsync(second.RunId, Guid.NewGuid(), [1]);
-        Assert.Equal(TranscodeReportOutcome.LeaseLost, wrongLease.Outcome);
+        Assert.Equal(TranscodeReportOutcome.LeaseLost,
+            (await test.Queue.PresignSourcePartsAsync(second.RunId, Guid.NewGuid(), [1])).Outcome);
+        Assert.Equal(TranscodeReportOutcome.NotFound,
+            (await test.Queue.PresignSourcePartsAsync(Guid.NewGuid(), second.LeaseId, [1])).Outcome);
+
+        // PresignSourcePartsAsync bad-request validation: non-streaming job, empty, >100, duplicate, out-of-range.
+        PresignedSourcePartsResult nonStreaming = await test.Queue.PresignSourcePartsAsync(first.RunId, first.LeaseId, [1]);
+        Assert.Equal((TranscodeReportOutcome.Applied, "Only streaming transcode jobs have source parts"),
+            (nonStreaming.Outcome, nonStreaming.BadRequest));
+
+        PresignedSourcePartsResult empty = await test.Queue.PresignSourcePartsAsync(second.RunId, second.LeaseId, []);
+        Assert.Equal(TranscodeReportOutcome.Applied, empty.Outcome);
+        Assert.NotNull(empty.BadRequest);
+
+        PresignedSourcePartsResult tooMany = await test.Queue.PresignSourcePartsAsync(
+            second.RunId, second.LeaseId, Enumerable.Range(1, 101).ToList());
+        Assert.Equal(TranscodeReportOutcome.Applied, tooMany.Outcome);
+        Assert.NotNull(tooMany.BadRequest);
+
+        PresignedSourcePartsResult duplicate = await test.Queue.PresignSourcePartsAsync(second.RunId, second.LeaseId, [2, 2]);
+        Assert.Equal(TranscodeReportOutcome.Applied, duplicate.Outcome);
+        Assert.NotNull(duplicate.BadRequest);
+
+        PresignedSourcePartsResult belowRange = await test.Queue.PresignSourcePartsAsync(second.RunId, second.LeaseId, [0]);
+        Assert.Equal(TranscodeReportOutcome.Applied, belowRange.Outcome);
+        Assert.NotNull(belowRange.BadRequest);
+
+        PresignedSourcePartsResult aboveRange = await test.Queue.PresignSourcePartsAsync(second.RunId, second.LeaseId, [6]);
+        Assert.Equal(TranscodeReportOutcome.Applied, aboveRange.Outcome);
+        Assert.NotNull(aboveRange.BadRequest);
+
+        // CoverReady exposes thumbnail.jpg while the clip stays awaiting_upload, without setting thumbnails_ready.
+        Assert.Equal(TranscodeReportOutcome.Applied,
+            await test.Queue.ReportProgressAsync(second.RunId, second.LeaseId, 0, thumbnailsReady: false, coverReady: true));
+        Assert.Equal("awaiting_upload", (await test.ClipStateAsync(streamingClip)).State);
+        (bool coverReady, bool thumbnailsReady) = await test.Connection.QuerySingleAsync<(bool, bool)>($"""
+            SELECT {ClipVideoColumns.CoverReadySql("c")}, {ClipVideoColumns.ThumbnailsReadySql("c")}
+            FROM clip c WHERE c.id = @ClipId
+            """, new { ClipId = streamingClip });
+        Assert.True(coverReady);
+        Assert.False(thumbnailsReady);
+
+        // Completing a streaming transcode aborts any open multipart upload and deletes the source object.
+        Assert.Equal(TranscodeReportOutcome.Applied,
+            await test.Queue.CompleteAsync(second.RunId, second.LeaseId, null, 25, 8_000_000));
+        Assert.Equal("ready", (await test.ClipStateAsync(streamingClip)).State);
+        Assert.Equal([streamingClip], test.Storage.AbortedSourceUploads);
+        Assert.Equal([streamingClip], test.Storage.DeletedSources);
     }
 
     [PostgresFact]
-    public async Task StreamTranscode_FailureAfterUploadCompleted_QueuesNormalTranscodeFallback()
+    public async Task StreamTranscode_FailureStaleAndOverLimit_FallBackOrRejectSafely()
     {
         await using TestQueue test = await TestQueue.CreateAsync();
-        Guid clipId = await test.AddClipAsync("uploaded");
-        await test.Queue.EnqueueAsync(clipId, TranscodeRunTypes.StreamTranscode,
-            new TranscodeRunInput("uploads/s", UploadId: "up-1", PartSize: 8_388_608, PartCount: 5, DeclaredSize: 36_000_000));
+
+        // Explicit failure after upload completed never marks encode_failed; it resets to uploaded and queues fallback.
+        Guid explicitFailClip = await test.AddClipAsync("uploaded");
+        await test.Queue.EnqueueAsync(explicitFailClip, TranscodeRunTypes.StreamTranscode,
+            new TranscodeRunInput($"uploads/{explicitFailClip}", UploadId: "up-1", PartSize: 8_388_608, PartCount: 5, DeclaredSize: 36_000_000));
 
         ClaimedTranscodeRun job = Assert.IsType<ClaimedTranscodeRun>(await test.Queue.ClaimAsync(supportsStreaming: true));
         Assert.Equal(TranscodeReportOutcome.Applied,
             await test.Queue.ReportProgressAsync(job.RunId, job.LeaseId, 40, thumbnailsReady: false, coverReady: true));
-        Assert.Equal(("processing", 40), await test.ClipStateAsync(clipId));
+        Assert.Equal(("processing", 40), await test.ClipStateAsync(explicitFailClip));
 
-        // Streaming failure never marks the clip encode_failed; it resets to uploaded and queues a normal transcode.
         Assert.Equal(TranscodeReportOutcome.Applied,
             await test.Queue.FailAsync(job.RunId, job.LeaseId, "Timed out waiting for part 3", retryable: false));
         Assert.Equal("failed", await test.RunStatusAsync(job.RunId));
-        Assert.Equal(("uploaded", 0), await test.ClipStateAsync(clipId));
+        Assert.Equal(("uploaded", 0), await test.ClipStateAsync(explicitFailClip));
 
         ClaimedTranscodeRun fallback = Assert.IsType<ClaimedTranscodeRun>(await test.Queue.ClaimAsync(supportsStreaming: false));
-        Assert.Equal(TranscodeRunTypes.Transcode, fallback.Type);
-        Assert.Equal(clipId, fallback.ClipId);
-    }
+        Assert.Equal((TranscodeRunTypes.Transcode, explicitFailClip), (fallback.Type, fallback.ClipId));
 
-    [PostgresFact]
-    public async Task StreamTranscode_CoverReady_SetsCoverWithoutSettingThumbnailsReady()
-    {
-        await using TestQueue test = await TestQueue.CreateAsync();
-        Guid clipId = await test.AddClipAsync("awaiting_upload");
-        await test.Queue.EnqueueAsync(clipId, TranscodeRunTypes.StreamTranscode,
-            new TranscodeRunInput("uploads/s", UploadId: "up-1", PartSize: 8_388_608, PartCount: 5, DeclaredSize: 36_000_000));
+        // Stale streaming transcode reclaimed in ClaimAsync fails after 1 attempt and queues the normal fallback.
+        Guid staleClip = await test.AddClipAsync("uploaded");
+        await test.Queue.EnqueueAsync(staleClip, TranscodeRunTypes.StreamTranscode,
+            new TranscodeRunInput($"uploads/{staleClip}", UploadId: "up-2", PartSize: 8_388_608, PartCount: 5, DeclaredSize: 36_000_000));
 
-        ClaimedTranscodeRun job = Assert.IsType<ClaimedTranscodeRun>(await test.Queue.ClaimAsync(supportsStreaming: true));
+        ClaimedTranscodeRun staleJob = Assert.IsType<ClaimedTranscodeRun>(await test.Queue.ClaimAsync(supportsStreaming: true));
+        Assert.Equal(staleClip, staleJob.ClipId);
         Assert.Equal(TranscodeReportOutcome.Applied,
-            await test.Queue.ReportProgressAsync(job.RunId, job.LeaseId, 0, thumbnailsReady: false, coverReady: true));
+            await test.Queue.ReportProgressAsync(staleJob.RunId, staleJob.LeaseId, 25, thumbnailsReady: false));
+        Assert.Equal(("processing", 25), await test.ClipStateAsync(staleClip));
 
-        // Clip stays awaiting_upload while uploading, cover_ready is true, thumbnails_ready stays false.
-        Assert.Equal("awaiting_upload", (await test.ClipStateAsync(clipId)).State);
-        (bool coverReady, bool thumbnailsReady) = await test.Connection.QuerySingleAsync<(bool, bool)>($"""
-            SELECT {ClipVideoColumns.CoverReadySql("c")}, {ClipVideoColumns.ThumbnailsReadySql("c")}
-            FROM clip c WHERE c.id = @ClipId
-            """, new { ClipId = clipId });
-        Assert.True(coverReady);
-        Assert.False(thumbnailsReady);
+        await test.Connection.ExecuteAsync(
+            "UPDATE transcode_run SET heartbeat_at = heartbeat_at - interval '2 hours' WHERE id = @RunId",
+            new { staleJob.RunId });
+        ClaimedTranscodeRun staleFallback = Assert.IsType<ClaimedTranscodeRun>(await test.Queue.ClaimAsync(supportsStreaming: false));
+        Assert.Equal("failed", await test.RunStatusAsync(staleJob.RunId));
+        Assert.StartsWith("Gave up after 1 attempts", await test.Connection.QuerySingleAsync<string>(
+            "SELECT error FROM transcode_run WHERE id = @RunId", new { staleJob.RunId }));
+        Assert.Equal((TranscodeRunTypes.Transcode, staleClip), (staleFallback.Type, staleFallback.ClipId));
+        Assert.Equal(("uploaded", 0), await test.ClipStateAsync(staleClip));
+
+        // CompleteAsync rejects a streaming transcode exceeding MaxDurationSeconds + LengthToleranceSeconds.
+        Guid tooLongClip = await test.AddClipAsync("awaiting_upload");
+        await test.Queue.EnqueueAsync(tooLongClip, TranscodeRunTypes.StreamTranscode,
+            new TranscodeRunInput($"uploads/{tooLongClip}", UploadId: "up-3", PartSize: 8_388_608, PartCount: 5,
+                DeclaredSize: 36_000_000, MaxDurationSeconds: 60));
+
+        ClaimedTranscodeRun tooLongJob = Assert.IsType<ClaimedTranscodeRun>(await test.Queue.ClaimAsync(supportsStreaming: true));
+        Assert.Equal(tooLongClip, tooLongJob.ClipId);
+        Assert.Equal(TranscodeReportOutcome.Applied,
+            await test.Queue.CompleteAsync(tooLongJob.RunId, tooLongJob.LeaseId, null,
+                60 + TierLimits.LengthToleranceSeconds + 1, 4_000_000));
+        Assert.Equal("failed", await test.RunStatusAsync(tooLongJob.RunId));
+        Assert.Equal("Clip length 62s exceeds plan limit of 60s", await test.Connection.QuerySingleAsync<string>(
+            "SELECT error FROM transcode_run WHERE id = @RunId", new { tooLongJob.RunId }));
+        Assert.Equal("awaiting_upload", (await test.ClipStateAsync(tooLongClip)).State);
+        Assert.Empty(test.Storage.AbortedSourceUploads);
+        Assert.Empty(test.Storage.DeletedSources);
+
+        // Within MaxDurationSeconds + LengthToleranceSeconds is accepted and cleans up the source.
+        Guid withinToleranceClip = await test.AddClipAsync("awaiting_upload");
+        await test.Queue.EnqueueAsync(withinToleranceClip, TranscodeRunTypes.StreamTranscode,
+            new TranscodeRunInput($"uploads/{withinToleranceClip}", UploadId: "up-4", PartSize: 8_388_608, PartCount: 5,
+                DeclaredSize: 36_000_000, MaxDurationSeconds: 60));
+
+        ClaimedTranscodeRun withinJob = Assert.IsType<ClaimedTranscodeRun>(await test.Queue.ClaimAsync(supportsStreaming: true));
+        Assert.Equal(withinToleranceClip, withinJob.ClipId);
+        Assert.Equal(TranscodeReportOutcome.Applied,
+            await test.Queue.CompleteAsync(withinJob.RunId, withinJob.LeaseId, null,
+                60 + TierLimits.LengthToleranceSeconds, 4_000_000));
+        Assert.Equal("succeeded", await test.RunStatusAsync(withinJob.RunId));
+        Assert.Equal("ready", (await test.ClipStateAsync(withinToleranceClip)).State);
+        Assert.Equal([withinToleranceClip], test.Storage.AbortedSourceUploads);
+        Assert.Equal([withinToleranceClip], test.Storage.DeletedSources);
+
+        // Rejected/superseded streaming outputs are deleted when the clip is not on that R2 version.
+        Guid supersededClip = await test.AddClipAsync("ready");
+        await test.Connection.ExecuteAsync("UPDATE clip SET video_version = 2 WHERE id = @ClipId",
+            new { ClipId = supersededClip });
+        await test.Queue.EnqueueAsync(supersededClip, TranscodeRunTypes.StreamTranscode,
+            new TranscodeRunInput($"uploads/{supersededClip}", UploadId: "up-5", PartSize: 8_388_608, PartCount: 5,
+                DeclaredSize: 36_000_000, MaxDurationSeconds: 60),
+            videoVersion: 1);
+
+        ClaimedTranscodeRun supersededJob = Assert.IsType<ClaimedTranscodeRun>(await test.Queue.ClaimAsync(supportsStreaming: true));
+        Assert.Equal(supersededClip, supersededJob.ClipId);
+        Assert.Equal(TranscodeReportOutcome.Applied,
+            await test.Queue.CompleteAsync(supersededJob.RunId, supersededJob.LeaseId, null, 65, 4_000_000));
+        Assert.Equal("failed", await test.RunStatusAsync(supersededJob.RunId));
+        Assert.Equal([(supersededClip, 1)], test.Storage.DeletedVersions);
+        Assert.Equal(2, (await test.ClipAsync(supersededClip)).VideoVersion);
     }
 
     private sealed class RunAfter
@@ -601,6 +671,7 @@ public class TranscodeQueueTests
     /// <summary>Hands out URLs that say what they were presigned for, and records what it was asked to delete.</summary>
     private sealed class FakeStorage : ITranscodeStorage
     {
+        public List<Guid> AbortedSourceUploads { get; } = [];
         public List<Guid> DeletedSources { get; } = [];
         public List<(Guid ClipId, int Version)> DeletedVersions { get; } = [];
 
@@ -610,6 +681,12 @@ public class TranscodeQueueTests
 
         public string PresignGetPart(Guid clipId, string uploadId, int partNumber, TimeSpan lifetime) =>
             $"getpart {clipId} {uploadId} part {partNumber} for {lifetime}";
+
+        public Task AbortSourceUploadAsync(Guid clipId)
+        {
+            AbortedSourceUploads.Add(clipId);
+            return Task.CompletedTask;
+        }
 
         public Task DeleteSourceAsync(Guid clipId)
         {

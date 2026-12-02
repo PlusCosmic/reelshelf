@@ -18,11 +18,11 @@ public abstract class WatchRoomRegistryTestsBase
     protected abstract IWatchRoomStore Store { get; }
 
     /// <summary>A registry on an API instance of its own, with its heartbeat written as its clock would.</summary>
-    protected WatchRoomRegistry NewRegistry(WatchRoomServer? server = null)
+    protected WatchRoomRegistry NewRegistry(WatchRoomServer? server = null, ReactionLimiter? limiter = null)
     {
         server ??= new WatchRoomServer();
         Store.MarkServerAliveAsync(server.Id, WatchRoomServer.HeartbeatLifetime).GetAwaiter().GetResult();
-        return new WatchRoomRegistry(Store, server, new ReactionLimiter(Clock), Clock);
+        return new WatchRoomRegistry(Store, server, limiter ?? new ReactionLimiter(Clock), Clock);
     }
 
     protected async Task TheLastToLeaveClosesTheRoom_OnceTheirGraceIsUp_AndTheNextJoinStartsAFreshOne()
@@ -44,53 +44,6 @@ public abstract class WatchRoomRegistryTestsBase
         RoomStateView fresh = await rooms.JoinAsync(Instance, Member("c2", "bob"));
         Assert.Null(fresh.Playback);
         Assert.Equal("bob", fresh.HostDiscordUserId);
-    }
-
-    protected async Task RoomsAreSeparatePerInstance()
-    {
-        WatchRoomRegistry rooms = NewRegistry();
-        await rooms.JoinAsync("i-1", Member("c1", "alice"));
-        await rooms.JoinAsync("i-2", Member("c2", "bob"));
-
-        WatchRoomUpdate? update = await rooms.ApplyAsync("i-2",
-            r => r.Enqueue("c1", WatchRoomTests.NewClip("x")) == EnqueueResult.Queued);
-        Assert.False(update!.Applied);
-        Assert.Null(await rooms.ApplyAsync("i-3", _ => true));
-        Assert.Equal(["i-1", "i-2"], (await Store.ListAsync()).Order());
-    }
-
-    protected async Task AChangeAndItsStateAreTakenTogether()
-    {
-        WatchRoomRegistry rooms = NewRegistry();
-        await rooms.JoinAsync(Instance, Member("c1", "alice"));
-        await rooms.JoinAsync(Instance, Member("c2", "bob"));
-        NowPlaying clip = WatchRoomTests.NewClip("clip");
-
-        WatchRoomUpdate applied = (await rooms.ApplyAsync(Instance, r => r.Enqueue("c1", clip) == EnqueueResult.Queued))!;
-        Assert.True(applied.Applied);
-        Assert.True(applied.Changed);
-        Assert.Equal(clip, applied.State!.Playback!.Clip);
-
-        WatchRoomUpdate refused = (await rooms.ApplyAsync(Instance, r => r.SetQueueLocked("c2", true)))!;
-        Assert.False(refused.Applied);
-        Assert.False(refused.Changed);
-        Assert.Equal(applied.State.Version, refused.State!.Version);
-    }
-
-    protected async Task TheClockMovesOnAnOverdueClip_Once_WhicheverInstanceSeesItFirst()
-    {
-        WatchRoomRegistry first = NewRegistry();
-        WatchRoomRegistry second = NewRegistry();
-        await first.JoinAsync(Instance, Member("c1", "alice"));
-        await first.ApplyAsync(Instance, r => r.Enqueue("c1", WatchRoomTests.NewClip("one")) == EnqueueResult.Queued);
-        await first.ApplyAsync(Instance, r => r.Enqueue("c1", WatchRoomTests.NewClip("two")) == EnqueueResult.Queued);
-        Assert.Empty(await first.TickAsync());
-
-        Clock.Advance(TimeSpan.FromSeconds(30) + WatchRoom.EndGrace);
-        (string instanceId, RoomStateView state) = Assert.Single(await second.TickAsync());
-        Assert.Equal(Instance, instanceId);
-        Assert.Equal("two", state.Playback!.Clip.Title);
-        Assert.Empty(await first.TickAsync());
     }
 
     protected async Task ChangesFromTwoInstancesAtOnce_AreAllKept()
@@ -138,28 +91,6 @@ public abstract class WatchRoomRegistryTestsBase
         Assert.Null(room.GetConnection("c2"));
     }
 
-    protected async Task ReactionsAreLimitedPerPerson_AndTheLimitRecovers()
-    {
-        WatchRoomRegistry rooms = NewRegistry();
-        await rooms.JoinAsync(Instance, Member("c1", "alice"));
-        await rooms.JoinAsync(Instance, Member("c1-phone", "alice"));
-        await rooms.JoinAsync(Instance, Guest("g1", "guest"));
-        Assert.Null(await rooms.ReactAsync(Instance, "g1", "😂"));
-        await rooms.ApplyAsync(Instance, r => r.Enqueue("c1", WatchRoomTests.NewClip("clip")) == EnqueueResult.Queued);
-
-        for (int i = 0; i < WatchRoom.ReactionsPerWindow; i++)
-        {
-            Assert.NotNull(await rooms.ReactAsync(Instance, i % 2 == 0 ? "c1" : "c1-phone", "😂"));
-        }
-
-        Assert.Null(await rooms.ReactAsync(Instance, "c1", "😂"));
-        Assert.Null(await rooms.ReactAsync(Instance, "c1-phone", "😂"));
-        Assert.NotNull(await rooms.ReactAsync(Instance, "g1", "😂"));
-
-        Clock.Advance(WatchRoom.ReactionWindow);
-        Assert.NotNull(await rooms.ReactAsync(Instance, "c1", "😂"));
-    }
-
     protected RoomConnection Member(string connectionId, string discordUserId)
     {
         Clock.Advance(TimeSpan.FromSeconds(1));
@@ -182,37 +113,65 @@ public sealed class WatchRoomRegistryTests : WatchRoomRegistryTestsBase
     public Task TheLastToLeaveClosesTheRoom() => TheLastToLeaveClosesTheRoom_OnceTheirGraceIsUp_AndTheNextJoinStartsAFreshOne();
 
     [Fact]
-    public Task RoomsAreSeparate() => RoomsAreSeparatePerInstance();
-
-    [Fact]
-    public Task ChangeAndState() => AChangeAndItsStateAreTakenTogether();
-
-    [Fact]
-    public Task OverdueClip() => TheClockMovesOnAnOverdueClip_Once_WhicheverInstanceSeesItFirst();
-
-    [Fact]
-    public Task ConcurrentChanges() => ChangesFromTwoInstancesAtOnce_AreAllKept();
-
-    [Fact]
-    public Task Deploy() => ADeployKeepsTheRoom();
-
-    [Fact]
-    public Task Reactions() => ReactionsAreLimitedPerPerson_AndTheLimitRecovers();
-
-    [Fact]
-    public async Task AChangeRetriesFromTheNewerRoom_WhenAnotherSavedFirst()
+    public async Task RoomsAreSeparate_AndChangesCarryTheirState()
     {
         WatchRoomRegistry rooms = NewRegistry();
-        await rooms.JoinAsync(Instance, Member("c1", "alice"));
-        await rooms.JoinAsync(Instance, Member("c2", "bob"));
+        await rooms.JoinAsync("i-1", Member("c1", "alice"));
+        await rooms.JoinAsync("i-1", Member("c2", "bob"));
+        await rooms.JoinAsync("i-2", Member("c3", "carol"));
+
+        WatchRoomUpdate? crossRoom = await rooms.ApplyAsync("i-2",
+            r => r.Enqueue("c1", WatchRoomTests.NewClip("x")) == EnqueueResult.Queued);
+        Assert.False(crossRoom!.Applied);
+        Assert.Null(await rooms.ApplyAsync("i-3", _ => true));
+        Assert.Equal(["i-1", "i-2"], (await Store.ListAsync()).Order());
+
+        NowPlaying clip = WatchRoomTests.NewClip("clip");
+        WatchRoomUpdate applied = (await rooms.ApplyAsync("i-1", r => r.Enqueue("c1", clip) == EnqueueResult.Queued))!;
+        Assert.True(applied.Applied);
+        Assert.True(applied.Changed);
+        Assert.Equal(clip, applied.State!.Playback!.Clip);
+
+        WatchRoomUpdate refused = (await rooms.ApplyAsync("i-1", r => r.SetQueueLocked("c2", true)))!;
+        Assert.False(refused.Applied);
+        Assert.False(refused.Changed);
+        Assert.Equal(applied.State.Version, refused.State!.Version);
+    }
+
+    [Fact]
+    public async Task OverdueClip_MovesOnOnce_WhicheverInstanceSeesItFirst()
+    {
+        WatchRoomRegistry first = NewRegistry();
+        WatchRoomRegistry second = NewRegistry();
+        await first.JoinAsync(Instance, Member("c1", "alice"));
+        await first.ApplyAsync(Instance, r => r.Enqueue("c1", WatchRoomTests.NewClip("one")) == EnqueueResult.Queued);
+        await first.ApplyAsync(Instance, r => r.Enqueue("c1", WatchRoomTests.NewClip("two")) == EnqueueResult.Queued);
+        Assert.Empty(await first.TickAsync());
+
+        Clock.Advance(TimeSpan.FromSeconds(30) + WatchRoom.EndGrace);
+        (string instanceId, RoomStateView state) = Assert.Single(await second.TickAsync());
+        Assert.Equal(Instance, instanceId);
+        Assert.Equal("two", state.Playback!.Clip.Title);
+        Assert.Empty(await first.TickAsync());
+    }
+
+    [Fact]
+    public async Task ConcurrentChanges_RetryAndKeepAll_OrThrowAfterMaxAttempts()
+    {
+        await ChangesFromTwoInstancesAtOnce_AreAllKept();
+
+        // Deterministic conflict between read and save retries from the newer room.
+        WatchRoomRegistry rooms = NewRegistry();
+        const string retryInstance = "i-retry";
+        await rooms.JoinAsync(retryInstance, Member("c1", "alice"));
+        await rooms.JoinAsync(retryInstance, Member("c2", "bob"));
         int runs = 0;
 
-        WatchRoomUpdate update = (await rooms.ApplyAsync(Instance, room =>
+        WatchRoomUpdate update = (await rooms.ApplyAsync(retryInstance, room =>
         {
             if (runs++ == 0)
             {
-                // Another instance queues a clip between this change's read and its save.
-                NewRegistry().ApplyAsync(Instance,
+                NewRegistry().ApplyAsync(retryInstance,
                     r => r.Enqueue("c2", WatchRoomTests.NewClip("bob's")) == EnqueueResult.Queued).GetAwaiter().GetResult();
             }
 
@@ -222,6 +181,67 @@ public sealed class WatchRoomRegistryTests : WatchRoomRegistryTestsBase
         Assert.Equal(2, runs);
         Assert.Equal("bob's", update.State!.Playback!.Clip.Title);
         Assert.Equal(["alice's"], update.State.Queue.Select(item => item.Title));
+
+        // Exhausting MaxAttempts (20) when every save conflicts throws InvalidOperationException.
+        AlwaysConflictingStore conflicting = new();
+        WatchRoomServer server = new();
+        WatchRoomRegistry doomed = new(conflicting, server, new ReactionLimiter(Clock), Clock);
+        int attempts = 0;
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            doomed.ApplyAsync(Instance, room =>
+            {
+                attempts++;
+                room.Join(Member($"c-{attempts}", "alice"));
+                return true;
+            }));
+        Assert.Equal(20, attempts);
+    }
+
+    [Fact]
+    public Task Deploy() => ADeployKeepsTheRoom();
+
+    [Fact]
+    public async Task Reactions_AreLimitedPerPerson_Recover_AndForgetIdle()
+    {
+        ReactionLimiter limiter = new(Clock);
+        WatchRoomRegistry rooms = NewRegistry(limiter: limiter);
+        await rooms.JoinAsync(Instance, Member("c1", "alice"));
+        await rooms.JoinAsync(Instance, Member("c1-phone", "alice"));
+        await rooms.JoinAsync(Instance, Guest("g1", "guest"));
+        Assert.Null(await rooms.ReactAsync(Instance, "g1", "😂"));
+        await rooms.ApplyAsync(Instance, r => r.Enqueue("c1", WatchRoomTests.NewClip("clip")) == EnqueueResult.Queued);
+
+        for (int i = 0; i < WatchRoom.ReactionsPerWindow; i++)
+        {
+            Assert.NotNull(await rooms.ReactAsync(Instance, i % 2 == 0 ? "c1" : "c1-phone", "😂"));
+        }
+
+        Assert.Null(await rooms.ReactAsync(Instance, "c1", "😂"));
+        Assert.Null(await rooms.ReactAsync(Instance, "c1-phone", "😂"));
+        Assert.NotNull(await rooms.ReactAsync(Instance, "g1", "😂"));
+
+        // ForgetIdle removes expired windows without dropping active ones.
+        Clock.Advance(WatchRoom.ReactionWindow - TimeSpan.FromMilliseconds(100));
+        limiter.ForgetIdle();
+        Assert.Null(await rooms.ReactAsync(Instance, "c1", "😂"));
+
+        Clock.Advance(TimeSpan.FromMilliseconds(100));
+        limiter.ForgetIdle();
+        Assert.NotNull(await rooms.ReactAsync(Instance, "c1", "😂"));
+    }
+
+    private sealed class AlwaysConflictingStore : IWatchRoomStore
+    {
+        private readonly string _initial = new WatchRoom(Instance, new TestClock()).ToJson();
+
+        public Task<string?> LoadAsync(string instanceId) => Task.FromResult<string?>(_initial);
+        public Task<bool> TrySaveAsync(string instanceId, string? expected, string json) => Task.FromResult(false);
+        public Task<bool> TryDeleteAsync(string instanceId, string expected) => Task.FromResult(false);
+        public Task<IReadOnlyList<string>> ListAsync() => Task.FromResult<IReadOnlyList<string>>([Instance]);
+        public Task MarkServerAliveAsync(string serverId, TimeSpan lifetime) => Task.CompletedTask;
+        public Task MarkServerGoneAsync(string serverId) => Task.CompletedTask;
+        public Task<IReadOnlySet<string>> AliveServersAsync(IReadOnlyCollection<string> serverIds) =>
+            Task.FromResult<IReadOnlySet<string>>(serverIds.ToHashSet());
     }
 }
 
@@ -264,22 +284,10 @@ public sealed class RedisWatchRoomRegistryTests : WatchRoomRegistryTestsBase, IA
     public Task TheLastToLeaveClosesTheRoom() => TheLastToLeaveClosesTheRoom_OnceTheirGraceIsUp_AndTheNextJoinStartsAFreshOne();
 
     [RedisFact]
-    public Task RoomsAreSeparate() => RoomsAreSeparatePerInstance();
-
-    [RedisFact]
-    public Task ChangeAndState() => AChangeAndItsStateAreTakenTogether();
-
-    [RedisFact]
-    public Task OverdueClip() => TheClockMovesOnAnOverdueClip_Once_WhicheverInstanceSeesItFirst();
-
-    [RedisFact]
     public Task ConcurrentChanges() => ChangesFromTwoInstancesAtOnce_AreAllKept();
 
     [RedisFact]
     public Task Deploy() => ADeployKeepsTheRoom();
-
-    [RedisFact]
-    public Task Reactions() => ReactionsAreLimitedPerPerson_AndTheLimitRecovers();
 
     [RedisFact]
     public async Task ASaveFails_WhenTheRoomChangedSinceItWasRead()

@@ -527,4 +527,89 @@ mod tests {
         assert_eq!(clip_id, "6f9619ff-8b86-d011-b42d-00c04fc964ff");
         assert_eq!(parts, r#"{"1":"\"etag-1-1024\""}"#);
     }
+
+    #[test]
+    fn ledger_state_transitions_counts_and_upsert_invariants() {
+        use chrono::TimeZone;
+
+        let directory = tempfile::tempdir().unwrap();
+        let ledger = Ledger::open(&directory.path().join("ledger.db")).unwrap();
+        let root = "/clips";
+        let t0 = Utc.with_ymd_and_hms(2026, 11, 10, 12, 0, 0).unwrap();
+        let scanned = |path: &str, size: u64, secs: i64| ScannedFile {
+            relative_path: path.to_string(),
+            size,
+            last_write: t0 + chrono::Duration::seconds(secs),
+        };
+
+        // Baseline is ignored by recent() and preserved by add_baseline idempotently.
+        let base_file = scanned("Apex/old.mp4", 100, 0);
+        assert_eq!(ledger.add_baseline(root, std::slice::from_ref(&base_file), t0), 1);
+        assert_eq!(ledger.add_baseline(root, std::slice::from_ref(&base_file), t0), 0);
+        assert!(ledger.knows(root, &base_file));
+
+        // Upsert normalizes path separators and updates in place without duplicating rows.
+        let mut entry = LedgerEntry::new(root, &scanned("Apex\\win.mp4", 200, 1), LedgerState::Waiting, t0);
+        ledger.save(&entry);
+        entry.progress = 55;
+        entry.state = LedgerState::Uploading;
+        entry.path = "Apex/win.mp4".to_string();
+        ledger.save(&entry);
+        assert_eq!(ledger.count(root, &[LedgerState::Uploading]), 1);
+        assert_eq!(ledger.find(root, "Apex\\win.mp4").unwrap().progress, 55);
+
+        // assign_book matches folder case-insensitively and moves NeedsBook -> Waiting.
+        let book = Uuid::new_v4();
+        let needs_a = LedgerEntry::new(
+            root,
+            &scanned("Marvel Rivals/a.mp4", 300, 2),
+            LedgerState::NeedsBook,
+            t0 + chrono::Duration::seconds(2),
+        );
+        let needs_b = LedgerEntry::new(
+            root,
+            &scanned("Other/b.mp4", 300, 3),
+            LedgerState::NeedsBook,
+            t0 + chrono::Duration::seconds(3),
+        );
+        ledger.save(&needs_a);
+        ledger.save(&needs_b);
+        assert_eq!(
+            ledger.assign_book(root, "marvel rivals", book, t0 + chrono::Duration::seconds(4)),
+            1
+        );
+        let assigned = ledger.find(root, "Marvel Rivals/a.mp4").unwrap();
+        assert_eq!(assigned.state, LedgerState::Waiting);
+        assert_eq!(assigned.category_id, Some(book));
+        assert_eq!(ledger.count(root, &[LedgerState::NeedsBook]), 1);
+
+        // retry_failed_once gives failed rows exactly one attempt left (max_attempts - 1).
+        let mut failed = LedgerEntry::new(
+            root,
+            &scanned("Halo/fail.mp4", 400, 5),
+            LedgerState::Failed,
+            t0 + chrono::Duration::seconds(5),
+        );
+        failed.attempts = 5;
+        failed.next_attempt_at = Some(t0 + chrono::Duration::seconds(60));
+        ledger.save(&failed);
+        assert_eq!(ledger.retry_failed_once(root, 5, t0 + chrono::Duration::seconds(6)), 1);
+        let retried = ledger.find(root, "Halo/fail.mp4").unwrap();
+        assert_eq!(retried.state, LedgerState::Waiting);
+        assert_eq!(retried.attempts, 4);
+        assert_eq!(retried.next_attempt_at, None);
+
+        // in_state returns rows ordered by created_at; recent() excludes baseline, is newest-first, and respects cap.
+        let waiting = ledger.in_state(root, &[LedgerState::Waiting]);
+        assert_eq!(
+            waiting.iter().map(|e| e.path.as_str()).collect::<Vec<_>>(),
+            vec!["Marvel Rivals/a.mp4", "Halo/fail.mp4"]
+        );
+        let recent = ledger.recent(2);
+        assert_eq!(
+            recent.iter().map(|e| e.path.as_str()).collect::<Vec<_>>(),
+            vec!["Halo/fail.mp4", "Other/b.mp4"]
+        );
+        assert!(ledger.recent(10).iter().all(|e| e.state != LedgerState::Baseline));
+    }
 }

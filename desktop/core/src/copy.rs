@@ -481,11 +481,13 @@ mod tests {
     use chrono::{FixedOffset, Utc};
 
     #[test]
-    fn counts_and_formats_as_the_copy_guide_says() {
+    fn counts_formats_times_dates_and_waits_follow_the_copy_guide() {
+        assert_eq!(clips(0), "0 clips");
         assert_eq!(clips(1), "1 clip");
         assert_eq!(clips(1000), "1,000 clips");
         assert_eq!(clips(1_234_567), "1,234,567 clips");
         assert_eq!(length(41.2), "0:41");
+        assert_eq!(length(60.0), "1:00");
         assert_eq!(length(134.0), "2:14");
         assert_eq!(length(3725.0), "1:02:05");
         assert_eq!(size(77_600_000), "74 MB");
@@ -495,6 +497,7 @@ mod tests {
             recent::meta::<Utc>("Apex Legends", Some(41.0), 77_600_000, None),
             "Apex Legends · 0:41 · 74 MB"
         );
+        assert_eq!(notifications::shelved_title(1), "1 clip is on the shelf");
         assert_eq!(notifications::shelved_title(3), "3 clips are on the shelf");
         assert_eq!(
             notifications::shelved_books([("Apex Legends", 2), ("Valorant", 1)]),
@@ -505,23 +508,29 @@ mod tests {
             "Which book do Marvel Rivals clips go on?"
         );
         assert_eq!(
+            notifications::needs_book_detail(1, &folder("Marvel Rivals")),
+            "1 clip is waiting in Marvel Rivals\\"
+        );
+        assert_eq!(
             notifications::needs_book_detail(2, &folder("Marvel Rivals")),
             "2 clips are waiting in Marvel Rivals\\"
+        );
+        assert_eq!(
+            tray::quit_while_uploading(1),
+            "Quit and stop 1 upload? They'll carry on next time."
         );
         assert_eq!(
             tray::quit_while_uploading(2),
             "Quit and stop 2 uploads? They'll carry on next time."
         );
-    }
 
-    #[test]
-    fn times_dates_and_waits() {
         let zone = FixedOffset::east_opt(3600).unwrap();
         let at = zone.with_ymd_and_hms(2026, 9, 6, 9, 5, 0).unwrap();
         assert_eq!(time(&at), "09:05");
         assert_eq!(date(&at), "6 Sept 2026");
-        assert_eq!(in_time(Duration::from_secs(15)), "in 15 seconds");
         assert_eq!(in_time(Duration::from_millis(200)), "in 1 second");
+        assert_eq!(in_time(Duration::from_secs(15)), "in 15 seconds");
+        assert_eq!(in_time(Duration::from_secs(60)), "in 1 minute");
         assert_eq!(in_time(Duration::from_secs(61)), "in 2 minutes");
         assert_eq!(folder(""), "");
     }

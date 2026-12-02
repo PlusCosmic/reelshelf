@@ -8,94 +8,85 @@ namespace Reelshelf.Test.Games;
 public class ClothColorTests
 {
     [Fact]
-    public void FromRgb_TakesTheCoverHue_AndMutesIt()
+    public void FromRgb_MutesCoverHue_LetsSmallAccentWin_AndKeepsLightDarkAndGreyInBand()
     {
-        string cloth = ClothColor.FromRgb(Pixels((230, 30, 30), 100))!;
+        // Pure red stays red but is pulled well back into muted bookcloth saturation.
+        (int r, int g, int b) = Parse(ClothColor.FromRgb(Pixels((230, 30, 30), 100))!);
+        Assert.True(r > g && r > b, "red cover should stay red");
+        Assert.True(g > 40 && b > 40, "red cover should be muted");
 
-        (int r, int g, int b) = Parse(cloth);
-        Assert.True(r > g && r > b, $"{cloth} should stay red");
-        // Pure red is far more saturated than any bookcloth; the result is pulled well back from it.
-        Assert.True(g > 40 && b > 40, $"{cloth} should be muted");
-    }
+        // Mostly grey with a small green logo accent picks up the green accent.
+        byte[] accented = [.. Pixels((120, 120, 120), 85), .. Pixels((60, 200, 60), 15)];
+        (int ar, int ag, int ab) = Parse(ClothColor.FromRgb(accented)!);
+        Assert.True(ag > ar && ag > ab);
 
-    [Fact]
-    public void FromRgb_LetsASmallAccentWin_OverAGreyCover()
-    {
-        // Mostly grey with a green accent, like a cover whose colour is all in the logo.
-        byte[] pixels = [.. Pixels((120, 120, 120), 85), .. Pixels((60, 200, 60), 15)];
+        // Pure grey produces a neutral grey cloth.
+        (int gr, int gg, int gb) = Parse(ClothColor.FromRgb(Pixels((150, 150, 150), 100))!);
+        Assert.Equal(gr, gg);
+        Assert.Equal(gg, gb);
 
-        (int r, int g, int b) = Parse(ClothColor.FromRgb(pixels)!);
-
-        Assert.True(g > r && g > b);
-    }
-
-    [Fact]
-    public void FromRgb_GivesAGreyCoverAGreyCloth()
-    {
-        (int r, int g, int b) = Parse(ClothColor.FromRgb(Pixels((150, 150, 150), 100))!);
-
-        Assert.Equal(r, g);
-        Assert.Equal(g, b);
-    }
-
-    [Fact]
-    public void FromRgb_KeepsLightAndDarkCoversInTheClothBand()
-    {
+        // Pale and near-black covers stay inside the visible mid-tone cloth band.
         (int lr, int lg, int lb) = Parse(ClothColor.FromRgb(Pixels((200, 240, 255), 100))!);
         (int dr, int dg, int db) = Parse(ClothColor.FromRgb(Pixels((10, 20, 60), 100))!);
-
         Assert.True(Math.Max(lr, Math.Max(lg, lb)) < 200, "a pale cover still gets a mid-tone cloth");
         Assert.True(Math.Max(dr, Math.Max(dg, db)) > 40, "a near-black cover still gets a visible cloth");
     }
 
     [Fact]
-    public void FromRgb_ReturnsNull_WhenThereIsNothingButBlackAndWhite()
+    public void FromRgb_ReturnsNull_ForBlackWhiteOnlyOrEmpty_AndIgnoresTrailingBytes()
     {
-        byte[] pixels = [.. Pixels((0, 0, 0), 50), .. Pixels((255, 255, 255), 50)];
+        byte[] bw = [.. Pixels((0, 0, 0), 50), .. Pixels((255, 255, 255), 50)];
+        Assert.Null(ClothColor.FromRgb(bw));
+        Assert.Null(ClothColor.FromRgb([]));
+        Assert.Null(ClothColor.FromRgb([200, 30]));
 
-        Assert.Null(ClothColor.FromRgb(pixels));
+        // Trailing incomplete RGB triplet does not throw or corrupt a valid pixel buffer.
+        byte[] withTrailing = [.. Pixels((230, 30, 30), 10), 12, 34];
+        Assert.NotNull(ClothColor.FromRgb(withTrailing));
     }
 
-    /// <summary>Runs the real ffmpeg, which CI installs, on a generated solid-colour cover.</summary>
-    [Theory]
-    [InlineData("jpg")]
-    [InlineData("png")]
-    public async Task FromImageAsync_ReadsACoverImage(string extension)
+    /// <summary>Runs the real ffmpeg, which CI installs, on generated cover images and rejects bad inputs.</summary>
+    [Fact]
+    public async Task FromImageAsync_ReadsJpgAndPngCovers_AndRejectsEmptyOrCorruptInput()
     {
-        string path = Path.Combine(Path.GetTempPath(), $"cover-{Guid.NewGuid():N}.{extension}");
-        try
+        foreach (string extension in new[] { "jpg", "png" })
         {
-            await FFMpegArguments
-                .FromFileInput("color=c=0x2060c0:size=264x352", verifyExists: false, options => options.ForceFormat("lavfi"))
-                .OutputToFile(path, overwrite: true, options => options.WithCustomArgument("-frames:v 1"))
-                .ProcessAsynchronously();
+            string path = Path.Combine(Path.GetTempPath(), $"cover-{Guid.NewGuid():N}.{extension}");
+            try
+            {
+                await FFMpegArguments
+                    .FromFileInput("color=c=0x2060c0:size=264x352", verifyExists: false, options => options.ForceFormat("lavfi"))
+                    .OutputToFile(path, overwrite: true, options => options.WithCustomArgument("-frames:v 1"))
+                    .ProcessAsynchronously();
 
-            (int r, int g, int b) = Parse((await ClothColor.FromImageAsync(await File.ReadAllBytesAsync(path), CancellationToken.None))!);
+                (int r, int g, int b) = Parse((await ClothColor.FromImageAsync(await File.ReadAllBytesAsync(path), CancellationToken.None))!);
+                Assert.True(b > r && b > g);
+            }
+            finally
+            {
+                if (File.Exists(path)) File.Delete(path);
+            }
+        }
 
-            Assert.True(b > r && b > g);
-        }
-        finally
-        {
-            File.Delete(path);
-        }
+        await Assert.ThrowsAsync<ArgumentException>(() => ClothColor.FromImageAsync([], CancellationToken.None));
+        await Assert.ThrowsAnyAsync<Exception>(() => ClothColor.FromImageAsync("not an image"u8.ToArray(), CancellationToken.None));
     }
 
     [Fact]
-    public async Task FromImageAsync_RejectsAnEmptyImage()
+    public void CanFetch_OnlyAllowsIgdbCoversOverHttps()
     {
-        await Assert.ThrowsAsync<ArgumentException>(() => ClothColor.FromImageAsync([], CancellationToken.None));
-    }
-
-    [Theory]
-    [InlineData("https://images.igdb.com/igdb/image/upload/t_cover_big/co9rk1.jpg", true)]
-    [InlineData("http://images.igdb.com/igdb/image/upload/t_cover_big/co9rk1.jpg", false)]
-    [InlineData("https://example.com/cover.jpg", false)]
-    [InlineData("https://images.igdb.com.example.com/cover.jpg", false)]
-    [InlineData("file:///etc/passwd", false)]
-    [InlineData(null, false)]
-    public void CanFetch_OnlyAllowsIgdbCoversOverHttps(string? url, bool expected)
-    {
-        Assert.Equal(expected, GameCoverColors.CanFetch(url));
+        Assert.True(GameCoverColors.CanFetch("https://images.igdb.com/igdb/image/upload/t_cover_big/co9rk1.jpg"));
+        foreach (string? bad in new string?[]
+        {
+            "http://images.igdb.com/igdb/image/upload/t_cover_big/co9rk1.jpg",
+            "https://example.com/cover.jpg",
+            "https://images.igdb.com.example.com/cover.jpg",
+            "file:///etc/passwd",
+            null
+        })
+        {
+            Assert.False(GameCoverColors.CanFetch(bad));
+        }
     }
 
     private static byte[] Pixels((byte R, byte G, byte B) colour, int count)

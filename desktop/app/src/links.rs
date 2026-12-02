@@ -161,7 +161,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_site_is_production_unless_a_debug_build_names_another() {
+    fn site_origin_device_page_and_links_resolve_properly() {
         assert_eq!(site_from(None), "https://reelshelf.app");
         assert_eq!(
             site_from(Some(" http://localhost:5173/api/ ".into())),
@@ -171,10 +171,7 @@ mod tests {
         assert_eq!(site_from(Some("not a url".into())), "https://reelshelf.app");
         assert_eq!(device_page("https://reelshelf.app"), "reelshelf.app/device");
         assert_eq!(device_page("http://localhost:5173"), "localhost:5173/device");
-    }
 
-    #[test]
-    fn links_point_where_the_site_has_them() {
         let site = "https://reelshelf.app";
         let id = Uuid::nil();
         assert_eq!(Link::Plans.url(site), "https://reelshelf.app/plan");

@@ -93,6 +93,8 @@ fn decodes<T: DeserializeOwned>(value: &Value) -> Result<(), String> {
 
 /// Deserializes a JSON value into a type, answering why it couldn't.
 type Decode = fn(&Value) -> Result<(), String>;
+/// Serializes sample instances of a request type to check what the wire JSON actually emits.
+type Encode = fn() -> Vec<Value>;
 
 /// A Rust type and the schema it mirrors.
 struct TypeMap {
@@ -101,15 +103,18 @@ struct TypeMap {
     shape: fn() -> Shape,
     /// For types the client reads: deserializes an example built from the schema.
     decode: Option<Decode>,
+    /// For types the client sends: serializes sample instances and checks their JSON keys against the schema.
+    encode: Option<Encode>,
 }
 
 macro_rules! sent {
-    ($rust:ty => $schema:literal) => {
+    ($rust:ty => $schema:literal, $samples:expr) => {
         TypeMap {
             rust: stringify!($rust),
             schema: $schema,
             shape: shape::<$rust>,
             decode: None,
+            encode: Some($samples),
         }
     };
 }
@@ -121,6 +126,7 @@ macro_rules! read {
             schema: $schema,
             shape: shape::<$rust>,
             decode: Some(decodes::<$rust>),
+            encode: None,
         }
     };
 }
@@ -128,9 +134,20 @@ macro_rules! read {
 /// Every Rust type the client sends or reads, by its schema.
 fn types() -> Vec<TypeMap> {
     vec![
-        sent!(DeviceAuthorizeRequest => "DeviceAuthorizeRequest"),
+        sent!(DeviceAuthorizeRequest => "DeviceAuthorizeRequest", || vec![
+            serde_json::to_value(DeviceAuthorizeRequest {
+                device_name: "Desk PC".into(),
+                client: None,
+            }).unwrap(),
+            serde_json::to_value(DeviceAuthorizeRequest {
+                device_name: "Studio Mac".into(),
+                client: Some("monitor".into()),
+            }).unwrap(),
+        ]),
         read!(DeviceAuthorization => "DeviceAuthorizationResponse"),
-        sent!(DeviceTokenRequest => "DeviceTokenRequest"),
+        sent!(DeviceTokenRequest => "DeviceTokenRequest", || vec![
+            serde_json::to_value(DeviceTokenRequest { device_code: "dc".into() }).unwrap(),
+        ]),
         read!(DeviceToken => "DeviceTokenResponse"),
         read!(DeviceTokenErrorBody => "DeviceTokenError"),
         read!(GameCategory => "GameCategoryResponse"),
@@ -139,13 +156,31 @@ fn types() -> Vec<TypeMap> {
         read!(CreateClipResponse => "CreateClipResponse"),
         read!(UploadTarget => "UploadTarget"),
         read!(MultipartUploadInfo => "MultipartUploadInfo"),
-        sent!(PresignUploadPartsRequest => "PresignUploadPartsRequest"),
+        sent!(PresignUploadPartsRequest => "PresignUploadPartsRequest", || vec![
+            serde_json::to_value(PresignUploadPartsRequest {
+                upload_id: "up-1".into(),
+                part_numbers: vec![1, 2],
+            }).unwrap(),
+        ]),
         read!(PresignedUploadParts => "PresignedUploadParts"),
         read!(PresignedUploadPart => "PresignedUploadPart"),
         read!(UploadedParts => "UploadedParts"),
         read!(UploadedPart => "UploadedPart"),
-        sent!(CompleteUploadRequest => "CompleteUploadRequest"),
-        sent!(CompletedUploadPart => "CompletedUploadPart"),
+        sent!(CompleteUploadRequest => "CompleteUploadRequest", || vec![
+            serde_json::to_value(CompleteUploadRequest {
+                upload_id: "up-1".into(),
+                parts: vec![CompletedUploadPart {
+                    part_number: 1,
+                    etag: "\"e1\"".into(),
+                }],
+            }).unwrap(),
+        ]),
+        sent!(CompletedUploadPart => "CompletedUploadPart", || vec![
+            serde_json::to_value(CompletedUploadPart {
+                part_number: 1,
+                etag: "\"e1\"".into(),
+            }).unwrap(),
+        ]),
         read!(CompletedUpload => "CompletedUpload"),
         read!(ClipVideoStatus => "ClipVideoStatus"),
         read!(CurrentUser => "CurrentUserResponse"),
@@ -183,10 +218,42 @@ fn types() -> Vec<TypeMap> {
         read!(AdminAccountIdentity => "AdminAccountIdentity"),
         read!(AdminAccountDetail => "AdminAccountDetail"),
         read!(AdminAccessChange => "AdminAccessChange"),
-        sent!(SetAccountRoleRequest => "SetAccountRoleRequest"),
-        sent!(SetGrantedTierRequest => "SetGrantedTierRequest"),
-        sent!(SetAccountSuspensionRequest => "SetAccountSuspensionRequest"),
-        sent!(ResolveContentReportRequest => "ResolveContentReportRequest"),
+        sent!(SetAccountRoleRequest => "SetAccountRoleRequest", || vec![
+            serde_json::to_value(SetAccountRoleRequest {
+                role: "admin".into(),
+                reason: Some("Moderator".into()),
+            }).unwrap(),
+            serde_json::to_value(SetAccountRoleRequest {
+                role: "editor".into(),
+                reason: None,
+            }).unwrap(),
+        ]),
+        sent!(SetGrantedTierRequest => "SetGrantedTierRequest", || vec![
+            serde_json::to_value(SetGrantedTierRequest {
+                tier: Some("pro".into()),
+                reason: Some("Grant".into()),
+            }).unwrap(),
+            serde_json::to_value(SetGrantedTierRequest {
+                tier: None,
+                reason: None,
+            }).unwrap(),
+        ]),
+        sent!(SetAccountSuspensionRequest => "SetAccountSuspensionRequest", || vec![
+            serde_json::to_value(SetAccountSuspensionRequest {
+                suspended: true,
+                reason: Some("Spam".into()),
+            }).unwrap(),
+            serde_json::to_value(SetAccountSuspensionRequest {
+                suspended: false,
+                reason: None,
+            }).unwrap(),
+        ]),
+        sent!(ResolveContentReportRequest => "ResolveContentReportRequest", || vec![
+            serde_json::to_value(ResolveContentReportRequest {
+                note: Some("Confirmed".into()),
+            }).unwrap(),
+            serde_json::to_value(ResolveContentReportRequest { note: None }).unwrap(),
+        ]),
         read!(AdminContentReport => "AdminContentReport"),
         read!(AdminContentReportEvidence => "AdminContentReportEvidence"),
     ]
@@ -656,6 +723,30 @@ fn mismatches(document: &Value) -> Vec<String> {
                     };
                     problems.push(format!(
                         "{label}: an example with {which} doesn't deserialize: {error}: {value}"
+                    ));
+                }
+            }
+        }
+        if let Some(encode) = map.encode {
+            let properties = schema.get("properties").and_then(Value::as_object);
+            let names: BTreeSet<&str> = properties
+                .map(|properties| properties.keys().map(String::as_str).collect())
+                .unwrap_or_default();
+            let req = required(schema);
+            for sample in encode() {
+                let Some(object) = sample.as_object() else {
+                    problems.push(format!("{label}: serialized request isn't a JSON object: {sample}"));
+                    continue;
+                };
+                let keys: BTreeSet<&str> = object.keys().map(String::as_str).collect();
+                for key in keys.difference(&names) {
+                    problems.push(format!(
+                        "{label}: serialized key {key} isn't a property of the schema: {sample}"
+                    ));
+                }
+                for property in req.difference(&keys) {
+                    problems.push(format!(
+                        "{label}: required property {property} missing from serialized request: {sample}"
                     ));
                 }
             }

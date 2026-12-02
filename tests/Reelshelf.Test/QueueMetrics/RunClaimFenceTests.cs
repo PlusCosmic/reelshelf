@@ -22,41 +22,135 @@ public class RunClaimFenceTests
     private const int MaxAttempts = 3;
 
     [PostgresFact]
-    public async Task LegendDetection_LateResultsOfAReclaimedRun_ChangeNothing()
+    public async Task AllRunQueues_FenceLateResults_AndCheckStatuses()
     {
         await using TestSchema test = await TestSchema.CreateAsync();
-        LegendDetectionStatements statements = new(test.DataSource.CreateConnection());
-        Guid clipId = await test.AddClipAsync();
-        await statements.QueueAutoRunAsync(clipId, "openai", "model", null);
 
-        LegendDetectionStatements.ClaimedRunRow first = (await statements.ClaimNextRunAsync(RetryAfter, StaleAfter, MaxAttempts))!;
-        Assert.Null(await statements.ClaimNextRunAsync(RetryAfter, StaleAfter, MaxAttempts));
-        await test.AgeAsync("legend_detection_run", first.Id);
-        LegendDetectionStatements.ClaimedRunRow second = (await statements.ClaimNextRunAsync(RetryAfter, StaleAfter, MaxAttempts))!;
-        Assert.Equal(first.Id, second.Id);
-        Assert.NotEqual(first.ClaimId, second.ClaimId);
-        Assert.Equal(2, second.Attempts);
+        // Legend detection
+        LegendDetectionStatements legend = new(test.Connection);
+        Guid legendClipId = await test.AddClipAsync();
+        await legend.QueueAutoRunAsync(legendClipId, "openai", "model", null);
 
-        // The first processor's late answer and failure are both dropped while the reclaimer works.
-        Assert.Equal((false, false), await statements.CompleteRunAsync(first.Id, first.ClaimId, "v1", 6, Recognition("Ash"), 10));
-        Assert.False(await statements.FailRunAsync(first.Id, first.ClaimId, "boom", null, null, retry: true));
-        Assert.Equal(("running", (string?)null), await test.StatusAsync("legend_detection_run", first.Id, "player_legend"));
+        LegendDetectionStatements.ClaimedRunRow legendFirst = (await legend.ClaimNextRunAsync(RetryAfter, StaleAfter, MaxAttempts))!;
+        Assert.Null(await legend.ClaimNextRunAsync(RetryAfter, StaleAfter, MaxAttempts));
+        await test.AgeAsync("legend_detection_run", legendFirst.Id);
+        LegendDetectionStatements.ClaimedRunRow legendSecond = (await legend.ClaimNextRunAsync(RetryAfter, StaleAfter, MaxAttempts))!;
+        Assert.Equal(legendFirst.Id, legendSecond.Id);
+        Assert.NotEqual(legendFirst.ClaimId, legendSecond.ClaimId);
+        Assert.Equal(2, legendSecond.Attempts);
 
-        Assert.Equal((true, false), await statements.CompleteRunAsync(second.Id, second.ClaimId, "v1", 6, Recognition("Wraith"), 10));
+        Assert.Equal((false, false), await legend.CompleteRunAsync(legendFirst.Id, legendFirst.ClaimId, "v1", 6, Recognition("Ash"), 10));
+        Assert.False(await legend.FailRunAsync(legendFirst.Id, legendFirst.ClaimId, "boom", null, null, retry: true));
+        Assert.Equal(("running", (string?)null), await test.StatusAsync("legend_detection_run", legendFirst.Id, "player_legend"));
 
-        // Neither processor can change a finished run: no overwrite, and no retryable failure back to pending.
-        Assert.Equal((false, false), await statements.CompleteRunAsync(first.Id, first.ClaimId, "v1", 6, Recognition("Ash"), 10));
-        Assert.False(await statements.FailRunAsync(first.Id, first.ClaimId, "late", null, null, retry: true));
-        Assert.False(await statements.FailRunAsync(second.Id, second.ClaimId, "late", null, null, retry: true));
-        Assert.Equal(("succeeded", "Wraith"), await test.StatusAsync("legend_detection_run", first.Id, "player_legend"));
-        Assert.Null(await statements.ClaimNextRunAsync(TimeSpan.Zero, TimeSpan.Zero, MaxAttempts));
+        Assert.Equal((true, false), await legend.CompleteRunAsync(legendSecond.Id, legendSecond.ClaimId, "v1", 6, Recognition("Wraith"), 10));
+        Assert.Equal((false, false), await legend.CompleteRunAsync(legendFirst.Id, legendFirst.ClaimId, "v1", 6, Recognition("Ash"), 10));
+        Assert.False(await legend.FailRunAsync(legendFirst.Id, legendFirst.ClaimId, "late", null, null, retry: true));
+        Assert.False(await legend.FailRunAsync(legendSecond.Id, legendSecond.ClaimId, "late", null, null, retry: true));
+        Assert.Equal(("succeeded", "Wraith"), await test.StatusAsync("legend_detection_run", legendFirst.Id, "player_legend"));
+        Assert.Null(await legend.ClaimNextRunAsync(TimeSpan.Zero, TimeSpan.Zero, MaxAttempts));
+
+        // Clip transcription
+        ClipTranscriptionStatements transcription = new(test.Connection);
+        Guid transcriptionRunId = await test.AddTranscriptionRunAsync(await test.AddClipAsync(), "pending");
+        TranscriptionPrompt prompt = TranscriptionPrompt.For("Game", "game", "model");
+        ClipAudio audio = new(true, null, 1000, 5);
+
+        ClipTranscriptionStatements.ClaimedRunRow transFirst = (await transcription.ClaimNextRunAsync(RetryAfter, StaleAfter, MaxAttempts))!;
+        await test.AgeAsync("clip_transcription_run", transcriptionRunId);
+        ClipTranscriptionStatements.ClaimedRunRow transSecond = (await transcription.ClaimNextRunAsync(RetryAfter, StaleAfter, MaxAttempts))!;
+        Assert.Equal((transcriptionRunId, transcriptionRunId), (transFirst.Id, transSecond.Id));
+        Assert.NotEqual(transFirst.ClaimId, transSecond.ClaimId);
+
+        Assert.False(await transcription.CompleteRunAsync(transcriptionRunId, transFirst.ClaimId, prompt, audio, Transcript("late"), null, 10));
+        Assert.False(await transcription.FailRunAsync(transcriptionRunId, transFirst.ClaimId, "boom", prompt, retry: true));
+        Assert.Equal(("running", (string?)null), await test.StatusAsync("clip_transcription_run", transcriptionRunId, "transcript"));
+
+        Assert.True(await transcription.CompleteRunAsync(transcriptionRunId, transSecond.ClaimId, prompt, audio, Transcript("kept"), null, 10));
+        Assert.False(await transcription.CompleteRunAsync(transcriptionRunId, transFirst.ClaimId, prompt, audio, Transcript("late"), null, 10));
+        Assert.False(await transcription.FailRunAsync(transcriptionRunId, transFirst.ClaimId, "late", prompt, retry: true));
+        Assert.False(await transcription.FailRunAsync(transcriptionRunId, transSecond.ClaimId, "late", prompt, retry: true));
+        Assert.Equal(("succeeded", "kept"), await test.StatusAsync("clip_transcription_run", transcriptionRunId, "transcript"));
+
+        // Clip summary
+        ClipSummaryStatements summary = new(test.Connection);
+        Guid summaryClipId = await test.AddClipAsync();
+        Guid summarySourceId = await test.AddTranscriptionRunAsync(summaryClipId, "succeeded");
+        Guid summaryRunId = await test.AddSummaryRunAsync(summaryClipId, summarySourceId);
+        ClipEmbedding embedding = new(new float[ClipSummarizerFactory.EmbeddingDimensions], 1);
+
+        ClipSummaryStatements.ClaimedRunRow summaryFirst = (await summary.ClaimNextRunAsync(RetryAfter, StaleAfter, MaxAttempts))!;
+        await test.AgeAsync("clip_summary_run", summaryRunId);
+        ClipSummaryStatements.ClaimedRunRow summarySecond = (await summary.ClaimNextRunAsync(RetryAfter, StaleAfter, MaxAttempts))!;
+        Assert.Equal((summaryRunId, summaryRunId), (summaryFirst.Id, summarySecond.Id));
+        Assert.NotEqual(summaryFirst.ClaimId, summarySecond.ClaimId);
+
+        Assert.False(await summary.CompleteRunAsync(summaryRunId, summaryFirst.ClaimId, "v1", Summary("late"), embedding, 10));
+        Assert.False(await summary.FailRunAsync(summaryRunId, summaryFirst.ClaimId, "boom", null, null, retry: true));
+        Assert.Equal(("running", (string?)null), await test.StatusAsync("clip_summary_run", summaryRunId, "description"));
+
+        Assert.True(await summary.CompleteRunAsync(summaryRunId, summarySecond.ClaimId, "v1", Summary("kept"), embedding, 10));
+        Assert.False(await summary.CompleteRunAsync(summaryRunId, summaryFirst.ClaimId, "v1", Summary("late"), embedding, 10));
+        Assert.False(await summary.FailRunAsync(summaryRunId, summaryFirst.ClaimId, "late", null, null, retry: true));
+        Assert.False(await summary.FailRunAsync(summaryRunId, summarySecond.ClaimId, "late", null, null, retry: true));
+        Assert.Equal(("succeeded", "kept"), await test.StatusAsync("clip_summary_run", summaryRunId, "description"));
+
+        // Status CHECK constraint across all three tables
+        foreach (string table in new[] { "legend_detection_run", "clip_transcription_run", "clip_summary_run" })
+        {
+            PostgresException refused = await Assert.ThrowsAsync<PostgresException>(() =>
+                test.Connection.ExecuteAsync($"UPDATE {table} SET status = 'cancelled'"));
+            Assert.Equal($"{table}_status_check", refused.ConstraintName);
+        }
+    }
+
+    [PostgresFact]
+    public async Task AllRunQueues_FailExhaustedStaleRunsOnClaim_WithoutClaimingThem()
+    {
+        await using TestSchema test = await TestSchema.CreateAsync();
+
+        // Legend detection
+        LegendDetectionStatements legend = new(test.Connection);
+        await legend.QueueAutoRunAsync(await test.AddClipAsync(), "openai", "model", null);
+        LegendDetectionStatements.ClaimedRunRow legendRun = (await legend.ClaimNextRunAsync(RetryAfter, StaleAfter, maxAttempts: 1))!;
+        await test.AgeAsync("legend_detection_run", legendRun.Id);
+
+        Assert.Null(await legend.ClaimNextRunAsync(RetryAfter, StaleAfter, maxAttempts: 1));
+        Assert.Equal(("failed", (string?)"Gave up after 1 attempts"), await test.StatusAsync("legend_detection_run", legendRun.Id, "error"));
+        Assert.Equal(1, await test.AttemptsAsync("legend_detection_run", legendRun.Id));
+        Assert.False(await legend.FailRunAsync(legendRun.Id, legendRun.ClaimId, "late", null, null, retry: true));
+
+        // Clip transcription
+        ClipTranscriptionStatements transcription = new(test.Connection);
+        await test.AddTranscriptionRunAsync(await test.AddClipAsync(), "pending");
+        ClipTranscriptionStatements.ClaimedRunRow transRun = (await transcription.ClaimNextRunAsync(RetryAfter, StaleAfter, maxAttempts: 1))!;
+        await test.AgeAsync("clip_transcription_run", transRun.Id);
+
+        Assert.Null(await transcription.ClaimNextRunAsync(RetryAfter, StaleAfter, maxAttempts: 1));
+        Assert.Equal(("failed", (string?)"Gave up after 1 attempts"), await test.StatusAsync("clip_transcription_run", transRun.Id, "error"));
+        Assert.Equal(1, await test.AttemptsAsync("clip_transcription_run", transRun.Id));
+        Assert.False(await transcription.FailRunAsync(transRun.Id, transRun.ClaimId, "late",
+            TranscriptionPrompt.For("Game", "game", "model"), retry: true));
+
+        // Clip summary
+        ClipSummaryStatements summary = new(test.Connection);
+        Guid summaryClipId = await test.AddClipAsync();
+        Guid sourceId = await test.AddTranscriptionRunAsync(summaryClipId, "succeeded");
+        await test.AddSummaryRunAsync(summaryClipId, sourceId);
+        ClipSummaryStatements.ClaimedRunRow summaryRun = (await summary.ClaimNextRunAsync(RetryAfter, StaleAfter, maxAttempts: 1))!;
+        await test.AgeAsync("clip_summary_run", summaryRun.Id);
+
+        Assert.Null(await summary.ClaimNextRunAsync(RetryAfter, StaleAfter, maxAttempts: 1));
+        Assert.Equal(("failed", (string?)"Gave up after 1 attempts"), await test.StatusAsync("clip_summary_run", summaryRun.Id, "error"));
+        Assert.Equal(1, await test.AttemptsAsync("clip_summary_run", summaryRun.Id));
+        Assert.False(await summary.FailRunAsync(summaryRun.Id, summaryRun.ClaimId, "late", null, null, retry: true));
     }
 
     [PostgresFact]
     public async Task LegendDetection_ArchivedRunsLateFailure_IsFailedNotPending()
     {
         await using TestSchema test = await TestSchema.CreateAsync();
-        LegendDetectionStatements statements = new(test.DataSource.CreateConnection());
+        LegendDetectionStatements statements = new(test.Connection);
         Guid failingClip = await test.AddClipAsync();
         Guid answeringClip = await test.AddClipAsync();
         await statements.QueueAutoRunAsync(failingClip, "openai", "model", null);
@@ -70,97 +164,6 @@ public class RunClaimFenceTests
         Assert.Equal(("failed", (string?)"boom"), await test.StatusAsync("legend_detection_run", failing.Id, "error"));
         // An archived run's answer is kept, and reported as archived so it doesn't escalate.
         Assert.Equal((true, true), await statements.CompleteRunAsync(answering.Id, answering.ClaimId, "v1", 6, Recognition("Ash"), 10));
-    }
-
-    [PostgresFact]
-    public async Task LegendDetection_ARunOutOfAttempts_IsFailedByTheClaimAndNeverClaimed()
-    {
-        await using TestSchema test = await TestSchema.CreateAsync();
-        LegendDetectionStatements statements = new(test.DataSource.CreateConnection());
-        await statements.QueueAutoRunAsync(await test.AddClipAsync(), "openai", "model", null);
-        LegendDetectionStatements.ClaimedRunRow run = (await statements.ClaimNextRunAsync(RetryAfter, StaleAfter, maxAttempts: 1))!;
-        await test.AgeAsync("legend_detection_run", run.Id);
-
-        Assert.Null(await statements.ClaimNextRunAsync(RetryAfter, StaleAfter, maxAttempts: 1));
-        Assert.Equal(("failed", (string?)"Gave up after 1 attempts"), await test.StatusAsync("legend_detection_run", run.Id, "error"));
-        Assert.Equal(1, await test.Connection.ExecuteScalarAsync<int>(
-            "SELECT attempts FROM legend_detection_run WHERE id = @Id", new { run.Id }));
-        Assert.False(await statements.FailRunAsync(run.Id, run.ClaimId, "late", null, null, retry: true));
-    }
-
-    [PostgresFact]
-    public async Task ClipTranscription_LateResultsOfAReclaimedRun_ChangeNothing()
-    {
-        await using TestSchema test = await TestSchema.CreateAsync();
-        ClipTranscriptionStatements statements = new(test.DataSource.CreateConnection());
-        Guid runId = await test.AddTranscriptionRunAsync(await test.AddClipAsync(), "pending");
-        TranscriptionPrompt prompt = TranscriptionPrompt.For("Game", "game", "model");
-        ClipAudio audio = new(true, null, 1000, 5);
-
-        ClipTranscriptionStatements.ClaimedRunRow first = (await statements.ClaimNextRunAsync(RetryAfter, StaleAfter, MaxAttempts))!;
-        await test.AgeAsync("clip_transcription_run", runId);
-        ClipTranscriptionStatements.ClaimedRunRow second = (await statements.ClaimNextRunAsync(RetryAfter, StaleAfter, MaxAttempts))!;
-        Assert.Equal((runId, runId), (first.Id, second.Id));
-        Assert.NotEqual(first.ClaimId, second.ClaimId);
-
-        Assert.False(await statements.CompleteRunAsync(runId, first.ClaimId, prompt, audio, Transcript("late"), null, 10));
-        Assert.False(await statements.FailRunAsync(runId, first.ClaimId, "boom", prompt, retry: true));
-        Assert.Equal(("running", (string?)null), await test.StatusAsync("clip_transcription_run", runId, "transcript"));
-
-        Assert.True(await statements.CompleteRunAsync(runId, second.ClaimId, prompt, audio, Transcript("kept"), null, 10));
-        Assert.False(await statements.CompleteRunAsync(runId, first.ClaimId, prompt, audio, Transcript("late"), null, 10));
-        Assert.False(await statements.FailRunAsync(runId, first.ClaimId, "late", prompt, retry: true));
-        Assert.False(await statements.FailRunAsync(runId, second.ClaimId, "late", prompt, retry: true));
-        Assert.Equal(("succeeded", "kept"), await test.StatusAsync("clip_transcription_run", runId, "transcript"));
-    }
-
-    [PostgresFact]
-    public async Task ClipSummary_LateResultsOfAReclaimedRun_ChangeNothing()
-    {
-        await using TestSchema test = await TestSchema.CreateAsync();
-        ClipSummaryStatements statements = new(test.DataSource.CreateConnection());
-        Guid clipId = await test.AddClipAsync();
-        Guid sourceId = await test.AddTranscriptionRunAsync(clipId, "succeeded");
-        Guid runId = await test.Connection.ExecuteScalarAsync<Guid>("""
-            INSERT INTO clip_summary_run (clip_id, source_transcription_run_id, trigger, provider, model, embedding_model)
-            VALUES (@ClipId, @SourceId, 'auto', 'openai', 'model', 'embedding') RETURNING id
-            """, new { ClipId = clipId, SourceId = sourceId });
-        ClipEmbedding embedding = new(new float[ClipSummarizerFactory.EmbeddingDimensions], 1);
-
-        ClipSummaryStatements.ClaimedRunRow first = (await statements.ClaimNextRunAsync(RetryAfter, StaleAfter, MaxAttempts))!;
-        await test.AgeAsync("clip_summary_run", runId);
-        ClipSummaryStatements.ClaimedRunRow second = (await statements.ClaimNextRunAsync(RetryAfter, StaleAfter, MaxAttempts))!;
-        Assert.Equal((runId, runId), (first.Id, second.Id));
-        Assert.NotEqual(first.ClaimId, second.ClaimId);
-
-        Assert.False(await statements.CompleteRunAsync(runId, first.ClaimId, "v1", Summary("late"), embedding, 10));
-        Assert.False(await statements.FailRunAsync(runId, first.ClaimId, "boom", null, null, retry: true));
-        Assert.Equal(("running", (string?)null), await test.StatusAsync("clip_summary_run", runId, "description"));
-
-        Assert.True(await statements.CompleteRunAsync(runId, second.ClaimId, "v1", Summary("kept"), embedding, 10));
-        Assert.False(await statements.CompleteRunAsync(runId, first.ClaimId, "v1", Summary("late"), embedding, 10));
-        Assert.False(await statements.FailRunAsync(runId, first.ClaimId, "late", null, null, retry: true));
-        Assert.False(await statements.FailRunAsync(runId, second.ClaimId, "late", null, null, retry: true));
-        Assert.Equal(("succeeded", "kept"), await test.StatusAsync("clip_summary_run", runId, "description"));
-    }
-
-    [PostgresFact]
-    public async Task RunStatuses_AreChecked()
-    {
-        await using TestSchema test = await TestSchema.CreateAsync();
-        Guid clipId = await test.AddClipAsync();
-        Guid sourceId = await test.AddTranscriptionRunAsync(clipId, "succeeded");
-        await test.Connection.ExecuteAsync("""
-            INSERT INTO legend_detection_run (clip_id, trigger, provider, model) VALUES (@ClipId, 'auto', 'openai', 'model');
-            INSERT INTO clip_summary_run (clip_id, source_transcription_run_id, trigger, provider, model, embedding_model)
-            VALUES (@ClipId, @SourceId, 'auto', 'openai', 'model', 'embedding');
-            """, new { ClipId = clipId, SourceId = sourceId });
-        foreach (string table in new[] { "legend_detection_run", "clip_transcription_run", "clip_summary_run" })
-        {
-            PostgresException refused = await Assert.ThrowsAsync<PostgresException>(() =>
-                test.Connection.ExecuteAsync($"UPDATE {table} SET status = 'cancelled'"));
-            Assert.Equal($"{table}_status_check", refused.ConstraintName);
-        }
     }
 
     private static LegendRecognition Recognition(string legend) =>
@@ -185,7 +188,6 @@ public class RunClaimFenceTests
 
         private Guid _gameCategoryId;
 
-        public NpgsqlDataSource DataSource => dataSource;
         public NpgsqlConnection Connection => connection;
 
         public static async Task<TestSchema> CreateAsync()
@@ -240,6 +242,12 @@ public class RunClaimFenceTests
                 RETURNING id
                 """, new { ClipId = clipId, Status = status });
 
+        public async Task<Guid> AddSummaryRunAsync(Guid clipId, Guid sourceId) =>
+            await connection.ExecuteScalarAsync<Guid>("""
+                INSERT INTO clip_summary_run (clip_id, source_transcription_run_id, trigger, provider, model, embedding_model)
+                VALUES (@ClipId, @SourceId, 'auto', 'openai', 'model', 'embedding') RETURNING id
+                """, new { ClipId = clipId, SourceId = sourceId });
+
         /// <summary>Makes a running run look as if its processor went quiet an hour ago.</summary>
         public async Task AgeAsync(string table, Guid runId) =>
             await connection.ExecuteAsync($"UPDATE {table} SET started_at = now() - interval '1 hour' WHERE id = @RunId",
@@ -248,6 +256,9 @@ public class RunClaimFenceTests
         public async Task<(string Status, string? Value)> StatusAsync(string table, Guid runId, string column) =>
             await connection.QuerySingleAsync<(string, string?)>(
                 $"SELECT status, {column}::text FROM {table} WHERE id = @RunId", new { RunId = runId });
+
+        public async Task<int> AttemptsAsync(string table, Guid runId) =>
+            await connection.ExecuteScalarAsync<int>($"SELECT attempts FROM {table} WHERE id = @RunId", new { RunId = runId });
 
         public async ValueTask DisposeAsync()
         {

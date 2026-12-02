@@ -11,32 +11,55 @@ namespace Reelshelf.Test.Video;
 
 /// <summary>
 /// Reads clips through the statements the clip pages use, against a real Postgres, to check what
-/// <c>thumbnails_ready</c> says (<see cref="Reelshelf.Video.ClipVideoColumns.ThumbnailsReadySql"/>) and so what the
-/// projected clip hands out: an R2 clip's thumbnail only once its worker reported it or the clip is ready, and
-/// sources only once it is ready. Runs in a schema of the test's own, dropped afterwards.
+/// <c>thumbnails_ready</c> and <c>cover_ready</c> say (<see cref="Reelshelf.Video.ClipVideoColumns.ThumbnailsReadySql"/>,
+/// <see cref="Reelshelf.Video.ClipVideoColumns.CoverReadySql"/>) and so what the projected clip hands out: an R2 clip's
+/// thumbnail only once its worker reported a cover or all frames or the clip is ready, and sources only once it is ready.
+/// Runs in a schema of the test's own, dropped afterwards.
 /// </summary>
 public class ClipThumbnailsReadyTests
 {
     private static readonly GameCategory Category = new() { Id = Guid.NewGuid(), Name = "Apex Legends", Slug = "apex-legends" };
 
     [PostgresFact]
-    public async Task AnR2Clip_HasNoThumbnailOrSources_UntilTheWorkerReportsThumbnails()
+    public async Task AnR2Clip_ProjectsThumbnailOnCoverOrThumbnailsReady_AndSourcesOnlyWhenReady()
     {
         await using TestDatabase test = await TestDatabase.CreateAsync();
-        Guid clipId = await test.AddClipAsync("r2", "processing");
-        Guid runId = await test.AddRunAsync(clipId, videoVersion: 1);
+        Guid processingClipId = await test.AddClipAsync("r2", "processing");
+        Guid runId = await test.AddRunAsync(processingClipId, videoVersion: 1);
+        Guid readyClipId = await test.AddClipAsync("r2", "ready");
 
-        ClipVideo before = await test.ProjectAsync(clipId);
+        // Processing clip with no cover or thumbnails reported yet: neither thumbnail nor sources.
+        ClipsStatements.ClipWithTagsRow beforeRow = await test.RowAsync(processingClipId);
+        Assert.False(beforeRow.CoverReady);
+        Assert.False(beforeRow.ThumbnailsReady);
+        ClipVideo before = test.Project(beforeRow);
         Assert.Null(before.ThumbnailUrl);
         Assert.Empty(before.Sources);
 
+        // Early cover_ready_at (streaming transcode frame 0): ThumbnailUrl appears while ThumbnailsReady and Sources stay empty.
+        await test.Connection.ExecuteAsync(
+            "UPDATE transcode_run SET cover_ready_at = now() WHERE id = @RunId", new { RunId = runId });
+        ClipsStatements.ClipWithTagsRow coverRow = await test.RowAsync(processingClipId);
+        Assert.True(coverRow.CoverReady);
+        Assert.False(coverRow.ThumbnailsReady);
+        ClipVideo afterCover = test.Project(coverRow);
+        Assert.Equal($"https://media.example/clips/{processingClipId}/v1/thumbnail.jpg", afterCover.ThumbnailUrl);
+        Assert.Empty(afterCover.Sources);
+
+        // All six frames reported: ThumbnailsReady becomes true, still no playable sources while processing.
         await test.Connection.ExecuteAsync(
             "UPDATE transcode_run SET thumbnails_ready_at = now() WHERE id = @RunId", new { RunId = runId });
+        ClipsStatements.ClipWithTagsRow thumbnailsRow = await test.RowAsync(processingClipId);
+        Assert.True(thumbnailsRow.CoverReady);
+        Assert.True(thumbnailsRow.ThumbnailsReady);
+        ClipVideo afterThumbnails = test.Project(thumbnailsRow);
+        Assert.Equal($"https://media.example/clips/{processingClipId}/v1/thumbnail.jpg", afterThumbnails.ThumbnailUrl);
+        Assert.Empty(afterThumbnails.Sources);
 
-        ClipVideo after = await test.ProjectAsync(clipId);
-        Assert.Equal($"https://media.example/clips/{clipId}/v1/thumbnail.jpg", after.ThumbnailUrl);
-        // Still encoding: there is no av1.mp4 to play yet.
-        Assert.Empty(after.Sources);
+        // A ready clip has both its thumbnail and playable source without needing any transcode_run row.
+        ClipVideo ready = test.Project(await test.RowAsync(readyClipId));
+        Assert.Equal($"https://media.example/clips/{readyClipId}/v1/thumbnail.jpg", ready.ThumbnailUrl);
+        Assert.Equal($"https://media.example/clips/{readyClipId}/v1/av1.mp4", Assert.Single(ready.Sources).Url);
     }
 
     [PostgresFact]
@@ -48,18 +71,8 @@ public class ClipThumbnailsReadyTests
 
         ClipsStatements.ClipWithTagsRow row = Assert.Single((await test.Clips.GetClipsWithTags(test.OwnerId, null)).Rows);
         Assert.False(row.ThumbnailsReady);
+        Assert.False(row.CoverReady);
         Assert.Null(test.Projection.ProjectClip(row, Category, false, false).Video.ThumbnailUrl);
-    }
-
-    [PostgresFact]
-    public async Task AReadyClip_HasItsThumbnailAndSources_WithoutAnyRun()
-    {
-        await using TestDatabase test = await TestDatabase.CreateAsync();
-        Guid r2ClipId = await test.AddClipAsync("r2", "ready");
-
-        ClipVideo r2 = await test.ProjectAsync(r2ClipId);
-        Assert.Equal($"https://media.example/clips/{r2ClipId}/v1/thumbnail.jpg", r2.ThumbnailUrl);
-        Assert.Equal($"https://media.example/clips/{r2ClipId}/v1/av1.mp4", Assert.Single(r2.Sources).Url);
     }
 
     private sealed class TestDatabase : IAsyncDisposable
@@ -126,13 +139,12 @@ public class ClipThumbnailsReadyTests
                 RETURNING id
                 """, new { ClipId = clipId, VideoVersion = videoVersion, ThumbnailsReady = thumbnailsReady });
 
-        /// <summary>The clip as its own page gets it.</summary>
-        public async Task<ClipVideo> ProjectAsync(Guid clipId)
-        {
-            ClipsStatements.ClipWithTagsRow row = Assert.IsType<ClipsStatements.ClipWithTagsRow>(
+        public async Task<ClipsStatements.ClipWithTagsRow> RowAsync(Guid clipId) =>
+            Assert.IsType<ClipsStatements.ClipWithTagsRow>(
                 await Clips.GetClipWithTagsByIdAndOwner(clipId, OwnerId));
-            return Projection.ProjectClip(row, Category, isViewed: false, isShared: false).Video;
-        }
+
+        public ClipVideo Project(ClipsStatements.ClipWithTagsRow row) =>
+            Projection.ProjectClip(row, Category, isViewed: false, isShared: false).Video;
 
         public async ValueTask DisposeAsync()
         {

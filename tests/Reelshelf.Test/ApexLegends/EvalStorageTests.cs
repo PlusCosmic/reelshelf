@@ -104,6 +104,17 @@ public class EvalStorageTests
         Assert.Equal(priced.CostUsd / 2, cascade[0].FirstCostUsd);
         Assert.Null(cascade[0].EscalationCostUsd);
 
+        // When the provider bills cost_usd directly on succeeded runs, CostBilled is true and overrides token pricing.
+        await connection.ExecuteAsync("""
+            UPDATE legend_detection_run
+            SET cost_usd = 0.0025
+            WHERE eval_id = @EvalId AND status = 'succeeded'
+            """, new { EvalId = evalId });
+        LegendEval billed = LegendEval.From(
+            (await statements.GetEvalsAsync(0.8)).Single(row => row.Id == evalId.Value));
+        Assert.True(billed.CostBilled);
+        Assert.Equal(0.005m, billed.CostUsd);
+
         Assert.True(await statements.DeleteEvalAsync(escalationId.Value));
         Assert.True(await statements.DeleteEvalAsync(evalId.Value));
         Assert.Equal(0, await connection.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM legend_detection_run"));

@@ -107,9 +107,10 @@ mod keychain {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::HashSet;
 
     #[test]
-    fn the_memory_keeps_each_secret_apart() {
+    fn the_memory_keeps_each_secret_apart_with_distinct_keychain_accounts() {
         let secrets = MemorySecrets::default();
         let dev = Secret::DeviceToken {
             site: "https://dev.example".to_owned(),
@@ -122,6 +123,16 @@ mod tests {
         assert_eq!(secrets.read(&prod), None);
         secrets.delete(&dev);
         assert_eq!(secrets.read(&dev), None);
-        assert_ne!(dev.account(), prod.account());
+
+        let accounts: HashSet<String> = [
+            dev.account(),
+            prod.account(),
+            Secret::GrafanaUrl.account(),
+            Secret::GrafanaToken.account(),
+            Secret::GithubToken.account(),
+        ]
+        .into_iter()
+        .collect();
+        assert_eq!(accounts.len(), 5);
     }
 }

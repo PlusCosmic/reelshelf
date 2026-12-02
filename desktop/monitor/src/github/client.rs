@@ -235,21 +235,253 @@ impl Client {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::github::Checks;
+    use wiremock::matchers::{header, method, path, query_param};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    fn client_for(server: &MockServer, token: &str) -> Client {
+        let mut client = Client::new(token.to_owned());
+        client.base = server.uri();
+        client
+    }
 
     #[test]
-    fn debug_never_shows_the_token() {
+    fn debug_redacts_token_and_errors_format_status_and_message() {
         let client = Client::new("github_pat_secret".into());
         let shown = format!("{client:?}");
         assert!(!shown.contains("github_pat_secret"), "{shown}");
         assert!(shown.contains("api.github.com"));
-    }
 
-    #[test]
-    fn errors_name_the_status_and_message() {
         let e = Error::Status {
             status: 401,
             message: "Bad credentials".to_owned(),
         };
         assert_eq!(e.to_string(), "GitHub answered 401: Bad credentials");
+    }
+
+    #[tokio::test]
+    async fn releases_loads_deployed_bump_main_uploader_and_deduplicates_sha_compares() {
+        let server = MockServer::start().await;
+        let runs_by_sha: Value =
+            serde_json::from_str(include_str!("../../tests/fixtures/github/runs-by-sha.json")).unwrap();
+
+        // Infrastructure compose files.
+        Mock::given(method("GET"))
+            .and(path("/repos/PlusCosmic/infrastructure/contents/services"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_string(include_str!("../../tests/fixtures/github/services.json")),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+        for (file, body) in [
+            ("clips.yml", include_str!("../../tests/fixtures/github/clips.yml")),
+            (
+                "clips-dev.yml",
+                include_str!("../../tests/fixtures/github/clips-dev.yml"),
+            ),
+            (
+                "reelshelf-worker.yml",
+                include_str!("../../tests/fixtures/github/reelshelf-worker.yml"),
+            ),
+            (
+                "reelshelf-worker-dev.yml",
+                include_str!("../../tests/fixtures/github/reelshelf-worker-dev.yml"),
+            ),
+        ] {
+            Mock::given(method("GET"))
+                .and(path(format!(
+                    "/repos/PlusCosmic/infrastructure/contents/services/{file}"
+                )))
+                .and(header("accept", "application/vnd.github.raw+json"))
+                .respond_with(ResponseTemplate::new(200).set_body_string(body))
+                .expect(1)
+                .mount(&server)
+                .await;
+        }
+
+        // SHA comparisons: each unique SHA is requested at most ONCE even though clips.yml + worker share SHAs.
+        for (sha, body) in [
+            (
+                "3f8936c3213939ff0ecf85f0d8856fb0628b51c6",
+                include_str!("../../tests/fixtures/github/compare-app.json"),
+            ),
+            (
+                "118e6fc57a33f9bba08eac689f75c578003da0dc",
+                include_str!("../../tests/fixtures/github/compare-worker.json"),
+            ),
+            (
+                "0262ee127b6c63559afa791496ba7d26245dcc77",
+                include_str!("../../tests/fixtures/github/compare-main.json"),
+            ),
+        ] {
+            Mock::given(method("GET"))
+                .and(path(format!("/repos/PlusCosmic/reelshelf/compare/{sha}...main")))
+                .respond_with(ResponseTemplate::new(200).set_body_string(body))
+                .expect(1)
+                .mount(&server)
+                .await;
+        }
+
+        // Open PRs (infrastructure + reelshelf) and their head SHA runs.
+        Mock::given(method("GET"))
+            .and(path("/repos/PlusCosmic/infrastructure/pulls"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_string(include_str!("../../tests/fixtures/github/pulls-infrastructure.json")),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/repos/PlusCosmic/reelshelf/pulls"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_string(include_str!("../../tests/fixtures/github/pulls-reelshelf.json")),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+        for (repo, sha) in [
+            ("PlusCosmic/infrastructure", "e15394fe1e34ca22673a907fc8232059b25bf145"),
+            ("PlusCosmic/reelshelf", "dc6b0c71f814f8de9f404941b5f89a2b8abe973e"),
+            ("PlusCosmic/reelshelf", "130a179e367836ee5d376a0e7f916e236dc49f9a"),
+            ("PlusCosmic/reelshelf", "11433cedf0a0ceab1c1459ea412a68693ad47c89"),
+        ] {
+            Mock::given(method("GET"))
+                .and(path(format!("/repos/{repo}/actions/runs")))
+                .and(query_param("head_sha", sha))
+                .respond_with(ResponseTemplate::new(200).set_body_string(runs_by_sha[sha].to_string()))
+                .expect(1)
+                .mount(&server)
+                .await;
+        }
+
+        // Main workflows & uploader tags/workflow.
+        Mock::given(method("GET"))
+            .and(path("/repos/PlusCosmic/reelshelf/actions/workflows/ci.yml/runs"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_string(include_str!("../../tests/fixtures/github/runs-ci.json")),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path(
+                "/repos/PlusCosmic/reelshelf/actions/workflows/publish-app-images.yml/runs",
+            ))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_string(include_str!("../../tests/fixtures/github/runs-publish-app-images.json")),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/repos/PlusCosmic/reelshelf/git/matching-refs/tags/uploader-v"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_string(include_str!("../../tests/fixtures/github/tags-uploader.json")),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path(
+                "/repos/PlusCosmic/reelshelf/actions/workflows/publish-uploader.yml/runs",
+            ))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_string(include_str!("../../tests/fixtures/github/runs-publish-uploader.json")),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let releases = client_for(&server, "github_pat_test").releases().await;
+        let deployed = releases.deployed.as_ref().unwrap();
+        assert_eq!(deployed.len(), 6);
+        assert_eq!(releases.prod_behind(), Some(6));
+        assert_eq!(releases.bump.as_ref().unwrap().as_ref().unwrap().pull.number, 354);
+        assert_eq!(releases.main_checks(), Some(Checks::Failing));
+        assert_eq!(
+            releases.uploader.as_ref().unwrap().tag.as_deref(),
+            Some("uploader-v0.1.0")
+        );
+        let pulls = releases.pulls.as_ref().unwrap();
+        assert_eq!(pulls.len(), 3);
+        assert_eq!(pulls[0].checks, Some(Checks::Passing));
+        assert_eq!(pulls[1].checks, Some(Checks::Failing));
+        assert_eq!(pulls[2].checks, Some(Checks::Running));
+    }
+
+    #[tokio::test]
+    async fn releases_isolates_per_section_http_failures_and_sends_github_headers() {
+        let server = MockServer::start().await;
+
+        // Infrastructure repo fails with 404 JSON message while reelshelf endpoints succeed.
+        Mock::given(method("GET"))
+            .and(path("/repos/PlusCosmic/infrastructure/contents/services"))
+            .and(header("authorization", "Bearer github_pat_headers"))
+            .and(header("x-github-api-version", "2022-11-28"))
+            .and(header("accept", "application/vnd.github+json"))
+            .respond_with(ResponseTemplate::new(404).set_body_string(r#"{"message":"Not Found"}"#))
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/repos/PlusCosmic/infrastructure/pulls"))
+            .respond_with(ResponseTemplate::new(403).set_body_string(r#"{"message":"Resource not accessible"}"#))
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/repos/PlusCosmic/reelshelf/pulls"))
+            .respond_with(ResponseTemplate::new(200).set_body_string("[]"))
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/repos/PlusCosmic/reelshelf/actions/workflows/ci.yml/runs"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(r#"{"workflow_runs":[]}"#))
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path(
+                "/repos/PlusCosmic/reelshelf/actions/workflows/publish-app-images.yml/runs",
+            ))
+            .respond_with(ResponseTemplate::new(200).set_body_string(r#"{"workflow_runs":[]}"#))
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/repos/PlusCosmic/reelshelf/git/matching-refs/tags/uploader-v"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_string(include_str!("../../tests/fixtures/github/tags-uploader.json")),
+            )
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path(
+                "/repos/PlusCosmic/reelshelf/actions/workflows/publish-uploader.yml/runs",
+            ))
+            .respond_with(ResponseTemplate::new(200).set_body_string(r#"{"workflow_runs":[]}"#))
+            .mount(&server)
+            .await;
+
+        let releases = client_for(&server, "github_pat_headers").releases().await;
+        assert_eq!(releases.deployed.unwrap_err(), "GitHub answered 404: Not Found");
+        assert_eq!(
+            releases.bump.unwrap_err(),
+            "GitHub answered 403: Resource not accessible"
+        );
+        assert!(releases.pulls.unwrap().is_empty());
+        assert_eq!(releases.uploader.unwrap().tag.as_deref(), Some("uploader-v0.1.0"));
+        assert_eq!(releases.main.unwrap().len(), 2);
+
+        let reqs = server.received_requests().await.unwrap();
+        assert!(reqs.iter().all(|r| {
+            r.headers
+                .get("user-agent")
+                .and_then(|v| v.to_str().ok())
+                .is_some_and(|ua| ua.starts_with("reelshelf-monitor/"))
+        }));
     }
 }

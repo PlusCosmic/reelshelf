@@ -24,7 +24,7 @@ public class RunQueueMetricsTests
     ];
 
     [Fact]
-    public void Gauges_ReportTheLatestSamples_TaggedByQueueAndTrigger()
+    public async Task GaugesAndSampler_ReportTagsZeroFillAndClearPerQueue()
     {
         using ServiceProvider services = new ServiceCollection().AddMetrics().AddSingleton<RunQueueMetrics>()
             .BuildServiceProvider();
@@ -36,8 +36,9 @@ public class RunQueueMetricsTests
             new RunQueueSample("auto", 5, 1, 120.5, 2, 1, 30, 3, 2),
             RunQueueSample.Empty("manual")
         ]);
-        List<Recorded> recorded = Collect(metrics);
+        metrics.Publish("other_queue", [new RunQueueSample("auto", 7, 0, 0, 0, 0, 0, 0, 0)]);
 
+        List<Recorded> recorded = Collect(metrics);
         Assert.Equal(Instruments.Order(), recorded.Select(r => r.Instrument).Distinct().Order());
         Assert.Equal(5, Value(recorded, "reelshelf.queue.pending", "legend_detection", "auto"));
         Assert.Equal(1, Value(recorded, "reelshelf.queue.retrying", "legend_detection", "auto"));
@@ -53,17 +54,13 @@ public class RunQueueMetricsTests
         metrics.Publish("legend_detection", [RunQueueSample.Empty("manual")]);
         Assert.Equal(0, Value(Collect(metrics), "reelshelf.queue.pending", "legend_detection", "auto"));
 
-        // A queue whose sample failed stops reporting.
+        // Clearing one queue stops reporting it while leaving other queues intact.
         metrics.Clear("legend_detection");
-        Assert.Empty(Collect(metrics));
-    }
+        List<Recorded> afterClear = Collect(metrics);
+        Assert.DoesNotContain(afterClear, r => (string?)r.Queue == "legend_detection");
+        Assert.Equal(7, Value(afterClear, "reelshelf.queue.pending", "other_queue", "auto"));
 
-    [Fact]
-    public async Task Sampler_PublishesEachQueue_AndDropsOneThatFails()
-    {
-        using ServiceProvider services = new ServiceCollection().AddMetrics().AddSingleton<RunQueueMetrics>()
-            .BuildServiceProvider();
-        RunQueueMetrics metrics = services.GetRequiredService<RunQueueMetrics>();
+        // The sampler publishes healthy queues and clears queues whose sample fails.
         FakeSource healthy = new("clip_summary", [new RunQueueSample("auto", 4, 0, 10, 0, 0, 0, 0, 0)]);
         FakeSource broken = new("clip_transcription", null);
         metrics.Publish("clip_transcription", [new RunQueueSample("auto", 9, 0, 0, 0, 0, 0, 0, 0)]);
@@ -72,23 +69,9 @@ public class RunQueueMetricsTests
 
         await sampler.SampleAsync([healthy, broken], CancellationToken.None);
 
-        List<Recorded> recorded = Collect(metrics);
-        Assert.Equal(4, Value(recorded, "reelshelf.queue.pending", "clip_summary", "auto"));
-        Assert.DoesNotContain(recorded, r => (string?)r.Queue == "clip_transcription");
-    }
-
-    [Fact]
-    public void Registration_AddsOneSourcePerRunTable_ReadingTheAttemptLimitFromOptions()
-    {
-        ServiceCollection collection = new();
-        collection.AddSingleton(NpgsqlDataSource.Create("Host=localhost;Database=unused"));
-        collection.Configure<LegendDetectionOptions>(options => options.MaxAttempts = 5);
-        collection.AddRunTableQueueMetrics<LegendDetectionOptions>(QueueMetricsSetup.LegendDetectionQueue,
-            options => options.MaxAttempts);
-        using ServiceProvider services = collection.BuildServiceProvider();
-
-        IRunQueueMetricsSource source = Assert.Single(services.GetServices<IRunQueueMetricsSource>());
-        Assert.Equal("legend_detection", source.Queue);
+        List<Recorded> sampled = Collect(metrics);
+        Assert.Equal(4, Value(sampled, "reelshelf.queue.pending", "clip_summary", "auto"));
+        Assert.DoesNotContain(sampled, r => (string?)r.Queue == "clip_transcription");
     }
 
     [Fact]
@@ -104,8 +87,20 @@ public class RunQueueMetricsTests
     }
 
     [Fact]
-    public void Setup_AddsTheOtlpExporterOnlyWhenAsked_AndRejectsAnUnknownOne()
+    public void RegistrationAndSetup_WireSources_AttemptLimits_AndOtlpExporter()
     {
+        ServiceCollection collection = new();
+        collection.AddSingleton(NpgsqlDataSource.Create("Host=localhost;Database=unused"));
+        collection.Configure<LegendDetectionOptions>(options => options.MaxAttempts = 5);
+        collection.AddRunTableQueueMetrics<LegendDetectionOptions>(QueueMetricsSetup.LegendDetectionQueue,
+            options => options.MaxAttempts);
+        using (ServiceProvider registered = collection.BuildServiceProvider())
+        {
+            IRunQueueMetricsSource source = Assert.Single(registered.GetServices<IRunQueueMetricsSource>());
+            Assert.Equal("legend_detection", source.Queue);
+            Assert.Equal(5, registered.GetRequiredService<IOptionsMonitor<LegendDetectionOptions>>().CurrentValue.MaxAttempts);
+        }
+
         using (ServiceProvider none = Build(new Dictionary<string, string?>()))
         {
             Assert.Null(none.GetService<MeterProvider>());

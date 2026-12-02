@@ -13,30 +13,14 @@ public class PostHogFeatureFlagEvaluatorTests
     private static readonly FeatureFlagSubject Subject = new(Guid.NewGuid(), UserRole.Admin, AccountTier.Free, null);
 
     [Fact]
-    public async Task EvaluatesOnlyLocallyWithTheSubjectsProperties()
+    public async Task GetEnabledAsync_EvaluatesLocallyWithSubjectProperties_AndFiltersToAskedEnabledFlags()
     {
         AllFeatureFlagsOptions? asked = null;
-        IPostHogClient client = FakePostHog.Answering((_, options) =>
+        string? seenDistinctId = null;
+        IPostHogClient client = FakePostHog.Answering((distinctId, options) =>
         {
+            seenDistinctId = distinctId;
             asked = options;
-            return new Dictionary<string, FeatureFlag>();
-        });
-
-        await new PostHogFeatureFlagEvaluator(client).GetEnabledAsync(Subject, ["beta"], CancellationToken.None);
-
-        Assert.NotNull(asked);
-        Assert.True(asked.OnlyEvaluateLocally);
-        Assert.True(asked.DisableGeoIp);
-        Assert.Equal(["beta"], asked.FlagKeysToEvaluate);
-        Assert.Equal(Subject.PersonProperties(), asked.PersonProperties);
-    }
-
-    [Fact]
-    public async Task AnswersTheAskedFlagsThatAreOn()
-    {
-        IPostHogClient client = FakePostHog.Answering((distinctId, _) =>
-        {
-            Assert.Equal(Subject.DistinctId, distinctId);
             return new Dictionary<string, FeatureFlag>
             {
                 ["beta"] = new() { Key = "beta", IsEnabled = true },
@@ -48,6 +32,12 @@ public class PostHogFeatureFlagEvaluatorTests
         IReadOnlySet<string> enabled = await new PostHogFeatureFlagEvaluator(client)
             .GetEnabledAsync(Subject, ["beta", "off"], CancellationToken.None);
 
+        Assert.Equal(Subject.DistinctId, seenDistinctId);
+        Assert.NotNull(asked);
+        Assert.True(asked.OnlyEvaluateLocally);
+        Assert.True(asked.DisableGeoIp);
+        Assert.Equal(["beta", "off"], asked.FlagKeysToEvaluate);
+        Assert.Equal(Subject.PersonProperties(), asked.PersonProperties);
         Assert.Equal(["beta"], enabled);
     }
 

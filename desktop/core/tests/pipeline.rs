@@ -80,101 +80,75 @@ async fn a_file_is_hashed_prepared_uploaded_in_parts_and_completed() {
 }
 
 #[tokio::test]
-async fn a_duplicate_is_marked_already_on_the_shelf() {
+async fn prepare_refusals_map_to_their_outcomes_without_uploading_parts() {
+    // 409 -> Duplicate
     let test = TestUploader::new();
     let apex = test.add_book("Apex Legends");
-    let entry = test.waiting("Apex Legends/clip.mp4", apex.id, 2500);
+    let dup = test.waiting("Apex Legends/dup.mp4", apex.id, 2500);
     test.server.state().prepare_answers.push_back(problem(
         409,
         None,
         Some("A video with this MD5 hash already exists"),
     ));
+    let (outcome, saved) = run(&test, &dup, None).await;
+    assert_eq!(
+        (outcome, saved.state),
+        (UploadOutcome::Duplicate, LedgerState::Duplicate)
+    );
 
-    let (outcome, saved) = run(&test, &entry, None).await;
-
-    assert_eq!(outcome, UploadOutcome::Duplicate);
-    assert_eq!(saved.state, LedgerState::Duplicate);
-    assert_eq!(test.server.puts(), 0);
-}
-
-#[tokio::test]
-async fn a_full_plan_marks_the_plan_full() {
-    let test = TestUploader::new();
-    let apex = test.add_book("Apex Legends");
-    let entry = test.waiting("Apex Legends/clip.mp4", apex.id, 2500);
+    // 403 Plan Limit Reached -> PlanFull
+    let full = test.waiting("Apex Legends/full.mp4", apex.id, 2500);
     test.server.state().prepare_answers.push_back(problem(
         403,
         Some("Plan Limit Reached"),
         Some("Your plan keeps up to 100 clips and you have 100. Delete some, or upgrade to keep more."),
     ));
+    let (outcome, saved) = run(&test, &full, None).await;
+    assert_eq!((outcome, saved.state), (UploadOutcome::PlanFull, LedgerState::PlanFull));
 
-    let (outcome, saved) = run(&test, &entry, None).await;
-
-    assert_eq!(outcome, UploadOutcome::PlanFull);
-    assert_eq!(saved.state, LedgerState::PlanFull);
-}
-
-#[tokio::test]
-async fn another_refusal_fails_the_file() {
-    let test = TestUploader::new();
-    let apex = test.add_book("Apex Legends");
-    let entry = test.waiting("Apex Legends/clip.mp4", apex.id, 2500);
-    // A Viewer can't add clips: 403 with no plan problem.
+    // 403 without plan-limit title (e.g. Viewer) -> Failed
+    let forbidden = test.waiting("Apex Legends/forbidden.mp4", apex.id, 2500);
     test.server.state().prepare_answers.push_back(problem(403, None, None));
+    let (outcome, saved) = run(&test, &forbidden, None).await;
+    assert_eq!((outcome, saved.state), (UploadOutcome::Failed, LedgerState::Failed));
 
-    let (outcome, saved) = run(&test, &entry, None).await;
-
-    assert_eq!(outcome, UploadOutcome::Failed);
-    assert_eq!(saved.state, LedgerState::Failed);
-}
-
-#[tokio::test]
-async fn a_book_taken_off_the_shelf_leaves_the_file_waiting_for_a_book() {
-    let test = TestUploader::new();
-    let entry = test.waiting("Apex Legends/clip.mp4", Uuid::new_v4(), 2500);
-
-    let (outcome, saved) = run(&test, &entry, None).await;
-
-    assert_eq!(outcome, UploadOutcome::NeedsBook);
-    assert_eq!(saved.state, LedgerState::NeedsBook);
+    // 404 (book removed from shelf) -> NeedsBook with category_id cleared
+    let missing_book = test.waiting("Apex Legends/missing.mp4", Uuid::new_v4(), 2500);
+    let (outcome, saved) = run(&test, &missing_book, None).await;
+    assert_eq!(
+        (outcome, saved.state),
+        (UploadOutcome::NeedsBook, LedgerState::NeedsBook)
+    );
     assert_eq!(saved.category_id, None);
+
+    assert_eq!(test.server.puts(), 0);
 }
 
 #[tokio::test]
-async fn a_clip_longer_than_the_plan_is_too_long_without_being_hashed_or_prepared() {
+async fn local_length_check_blocks_over_limit_clips_allows_one_second_grace_and_defers_unreadable_containers() {
     let test = TestUploader::new();
     let apex = test.add_book("Apex Legends");
-    let mut entry = test.waiting("Apex Legends/long.mp4", apex.id, 2500);
-    std::fs::write(test.full_path(&entry), mp4(61.5)).unwrap();
-    entry.size = std::fs::metadata(test.full_path(&entry)).unwrap().len();
 
-    let (outcome, saved) = run(&test, &entry, None).await;
-
+    // Over limit (+1s grace): rejected locally without hashing or preparing.
+    let mut long = test.waiting("Apex Legends/long.mp4", apex.id, 2500);
+    std::fs::write(test.full_path(&long), mp4(61.5)).unwrap();
+    long.size = std::fs::metadata(test.full_path(&long)).unwrap().len();
+    let (outcome, saved) = run(&test, &long, None).await;
     assert_eq!(outcome, UploadOutcome::TooLong);
     assert_eq!(saved.state, LedgerState::TooLong);
     assert_eq!(saved.length_seconds, Some(61.5));
     assert_eq!(saved.md5, None);
     assert!(test.server.clips().is_empty());
-}
 
-#[tokio::test]
-async fn a_clip_a_second_over_the_plan_still_uploads() {
-    let test = TestUploader::new();
-    let apex = test.add_book("Apex Legends");
-    let mut entry = test.waiting("Apex Legends/edge.mov", apex.id, 2500);
-    std::fs::write(test.full_path(&entry), mp4(60.9)).unwrap();
-    entry.size = std::fs::metadata(test.full_path(&entry)).unwrap().len();
+    // Within 1-second grace: uploads normally.
+    let mut edge = test.waiting("Apex Legends/edge.mov", apex.id, 2500);
+    std::fs::write(test.full_path(&edge), mp4(60.9)).unwrap();
+    edge.size = std::fs::metadata(test.full_path(&edge)).unwrap().len();
+    assert_eq!(run(&test, &edge, None).await.0, UploadOutcome::Shelved);
 
-    assert_eq!(run(&test, &entry, None).await.0, UploadOutcome::Shelved);
-}
-
-#[tokio::test]
-async fn an_unreadable_length_is_left_to_the_servers_probe() {
-    let test = TestUploader::new();
-    let apex = test.add_book("Apex Legends");
-    let entry = test.waiting("Apex Legends/clip.mkv", apex.id, 2500);
-
-    assert_eq!(run(&test, &entry, None).await.0, UploadOutcome::Shelved);
+    // Unreadable container (e.g. MKV): left to the server's probe.
+    let mkv = test.waiting("Apex Legends/clip.mkv", apex.id, 2500);
+    assert_eq!(run(&test, &mkv, None).await.0, UploadOutcome::Shelved);
 }
 
 #[tokio::test]

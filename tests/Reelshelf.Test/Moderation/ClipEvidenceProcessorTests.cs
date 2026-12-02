@@ -33,20 +33,12 @@ public class ClipEvidenceProcessorTests
         Assert.Equal([$"{record.Id}/record.json", $"{record.Id}/video.mp4"], harness.Store.Files[record.Id]);
         Assert.Contains("\"owner\"", harness.Uploaded[$"{record.Id}/record.json"]);
         Assert.Equal("quarantined av1", harness.Uploaded[$"{record.Id}/video.mp4"]);
-    }
 
-    [Fact]
-    public async Task WhileTheEvidenceBucketFails_TheClipIsQuarantinedAndPurged_ButNothingIsDeleted()
-    {
-        Harness harness = new() { FailUploads = int.MaxValue };
-        ClipEvidence record = harness.Store.Add(Record());
-
-        await harness.Processor.ProcessNextAsync(CancellationToken.None);
-
-        Assert.Equal([$"quarantine {record.Id} {ClipId}", $"purge {ClipId} v4"], harness.Log);
-        Assert.Equal((ClipEvidenceStatuses.Pending, CdnPurgeResults.Purged), (record.Status, record.CdnPurge));
-        Assert.Null(record.MediaDeletedAt);
-        Assert.Equal("the evidence bucket is down", record.LastError);
+        // Without a configured CDN purger, preserving still completes and records NotConfigured.
+        Harness unconfiguredCdn = new() { PurgeResult = CdnPurgeResults.NotConfigured };
+        ClipEvidence record2 = unconfiguredCdn.Store.Add(Record());
+        await unconfiguredCdn.Processor.ProcessNextAsync(CancellationToken.None);
+        Assert.Equal((ClipEvidenceStatuses.Preserved, CdnPurgeResults.NotConfigured), (record2.Status, record2.CdnPurge));
     }
 
     [Fact]
@@ -55,8 +47,13 @@ public class ClipEvidenceProcessorTests
         Harness harness = new(maxAttempts: 2) { FailUploads = int.MaxValue };
         ClipEvidence record = harness.Store.Add(Record());
 
+        // First failure quarantines and purges immediately without deleting any copy.
         await harness.Processor.ProcessNextAsync(CancellationToken.None);
-        Assert.Equal(ClipEvidenceStatuses.Pending, record.Status);
+        Assert.Equal([$"quarantine {record.Id} {ClipId}", $"purge {ClipId} v4"], harness.Log);
+        Assert.Equal((ClipEvidenceStatuses.Pending, CdnPurgeResults.Purged), (record.Status, record.CdnPurge));
+        Assert.Null(record.MediaDeletedAt);
+        Assert.Equal("the evidence bucket is down", record.LastError);
+
         await harness.Processor.ProcessNextAsync(CancellationToken.None);
         Assert.Equal(ClipEvidenceStatuses.Failed, record.Status);
         for (int attempt = 3; attempt <= 8; attempt++)
@@ -76,30 +73,36 @@ public class ClipEvidenceProcessorTests
         Assert.Equal([$"delete {ClipId} r2", $"delete quarantine {record.Id}"], harness.Log[^2..]);
         Assert.Equal((ClipEvidenceStatuses.Preserved, (string?)null), (record.Status, record.LastError));
         Assert.False(await harness.Processor.ProcessNextAsync(CancellationToken.None));
+
+        // RetryDelay directly across default options (EvidenceMaxAttempts=5, cap=60m).
+        ModerationOptions defaults = new();
+        foreach ((int attempts, double minutes) in new[] { (1, 5.0), (4, 5.0), (5, 10.0), (6, 20.0), (8, 60.0), (1000, 60.0) })
+        {
+            Assert.Equal(minutes, ClipEvidenceProcessor.RetryDelay(attempts, defaults).TotalMinutes);
+        }
     }
 
     [Fact]
-    public async Task AnR2ClipThatNeverFinishedEncoding_KeepsItsUploadedSource()
+    public async Task CopyVideo_FallsBackToUploadedSource_AndKeepsRecordAloneWhenMissingOrNonR2()
     {
-        Harness harness = new();
-        ClipEvidence record = harness.Store.Add(Record(state: "uploaded"));
+        Harness uploaded = new();
+        ClipEvidence unencoded = uploaded.Store.Add(Record(state: "uploaded"));
+        await uploaded.Processor.ProcessNextAsync(CancellationToken.None);
+        Assert.Equal([$"{unencoded.Id}/record.json", $"{unencoded.Id}/source"], uploaded.Store.Files[unencoded.Id]);
+        Assert.Equal(ClipEvidenceStatuses.Preserved, unencoded.Status);
 
-        await harness.Processor.ProcessNextAsync(CancellationToken.None);
+        Harness missingVideo = new() { HasVideo = false };
+        ClipEvidence missing = missingVideo.Store.Add(Record());
+        await missingVideo.Processor.ProcessNextAsync(CancellationToken.None);
+        Assert.Equal([$"{missing.Id}/record.json"], missingVideo.Store.Files[missing.Id]);
+        Assert.Equal(ClipEvidenceStatuses.Preserved, missing.Status);
 
-        Assert.Equal([$"{record.Id}/record.json", $"{record.Id}/source"], harness.Store.Files[record.Id]);
-        Assert.Equal(ClipEvidenceStatuses.Preserved, record.Status);
-    }
-
-    [Fact]
-    public async Task AClipWithNoVideo_KeepsItsRecordAlone()
-    {
-        Harness harness = new() { HasVideo = false };
-        ClipEvidence record = harness.Store.Add(Record());
-
-        await harness.Processor.ProcessNextAsync(CancellationToken.None);
-
-        Assert.Equal([$"{record.Id}/record.json"], harness.Store.Files[record.Id]);
-        Assert.Equal(ClipEvidenceStatuses.Preserved, record.Status);
+        Harness nonR2 = new();
+        ClipEvidence legacy = nonR2.Store.Add(Record(host: "bunny"));
+        await nonR2.Processor.ProcessNextAsync(CancellationToken.None);
+        Assert.Equal([$"{legacy.Id}/record.json"], nonR2.Store.Files[legacy.Id]);
+        Assert.DoesNotContain(nonR2.Log, entry => entry.StartsWith("open quarantine", StringComparison.Ordinal));
+        Assert.Equal(ClipEvidenceStatuses.Preserved, legacy.Status);
     }
 
     [Fact]
@@ -121,43 +124,28 @@ public class ClipEvidenceProcessorTests
     }
 
     [Fact]
-    public async Task WithoutACloudflareToken_TheMissingPurgeIsRecorded()
+    public async Task Sweep_DeletesPreservedClips_AndQuarantinesUnpreservedClips()
     {
-        Harness harness = new() { PurgeResult = CdnPurgeResults.NotConfigured };
-        ClipEvidence record = harness.Store.Add(Record());
+        Harness preservedHarness = new();
+        ClipEvidence preserved = preservedHarness.Store.Add(Record());
+        preserved.Status = ClipEvidenceStatuses.Preserved;
+        preserved.CdnPurge = CdnPurgeResults.Purged;
+        preservedHarness.Store.SweepDue = true;
 
-        await harness.Processor.ProcessNextAsync(CancellationToken.None);
+        Assert.True(await preservedHarness.Processor.ProcessNextAsync(CancellationToken.None));
+        Assert.Equal([$"sweep {ClipId}", $"purge {ClipId} v4"], preservedHarness.Log);
+        Assert.False(await preservedHarness.Processor.ProcessNextAsync(CancellationToken.None));
 
-        Assert.Equal((ClipEvidenceStatuses.Preserved, CdnPurgeResults.NotConfigured), (record.Status, record.CdnPurge));
-    }
+        Harness unpreservedHarness = new();
+        ClipEvidence unpreserved = unpreservedHarness.Store.Add(Record());
+        unpreserved.Status = ClipEvidenceStatuses.Failed;
+        unpreserved.CdnPurge = CdnPurgeResults.Purged;
+        unpreserved.ClaimedAt = DateTimeOffset.UnixEpoch; // waiting out its back-off, so only the sweep is due
+        unpreservedHarness.Store.SweepDue = true;
+        unpreservedHarness.Store.IgnoreClaimForSweep = true;
 
-    [Fact]
-    public async Task APreservedRecord_IsSweptOnce_ByDeleting()
-    {
-        Harness harness = new();
-        ClipEvidence record = harness.Store.Add(Record());
-        record.Status = ClipEvidenceStatuses.Preserved;
-        record.CdnPurge = CdnPurgeResults.Purged;
-        harness.Store.SweepDue = true;
-
-        Assert.True(await harness.Processor.ProcessNextAsync(CancellationToken.None));
-        Assert.Equal([$"sweep {ClipId}", $"purge {ClipId} v4"], harness.Log);
-        Assert.False(await harness.Processor.ProcessNextAsync(CancellationToken.None));
-    }
-
-    [Fact]
-    public async Task ARecordNotYetPreserved_IsSweptIntoTheQuarantine()
-    {
-        Harness harness = new();
-        ClipEvidence record = harness.Store.Add(Record());
-        record.Status = ClipEvidenceStatuses.Failed;
-        record.CdnPurge = CdnPurgeResults.Purged;
-        record.ClaimedAt = DateTimeOffset.UnixEpoch; // waiting out its back-off, so only the sweep is due
-        harness.Store.SweepDue = true;
-        harness.Store.IgnoreClaimForSweep = true;
-
-        Assert.True(await harness.Processor.ProcessNextAsync(CancellationToken.None));
-        Assert.Equal([$"quarantine {record.Id} {ClipId}", $"purge {ClipId} v4"], harness.Log);
+        Assert.True(await unpreservedHarness.Processor.ProcessNextAsync(CancellationToken.None));
+        Assert.Equal([$"quarantine {unpreserved.Id} {ClipId}", $"purge {ClipId} v4"], unpreservedHarness.Log);
     }
 
     [Fact]
@@ -173,16 +161,39 @@ public class ClipEvidenceProcessorTests
         Assert.Empty(harness.Store.Records);
     }
 
-    [Theory]
-    [InlineData(1, 5)]
-    [InlineData(4, 5)]
-    [InlineData(5, 10)]
-    [InlineData(6, 20)]
-    [InlineData(8, 60)]
-    [InlineData(1000, 60)]
-    public void TheRetryDelay_DoublesPastMaxAttempts_UpToTheCap(int attempts, double minutes)
+    [Fact]
+    public async Task ResumeCancellationAndQuarantineFailure_PreserveIdempotencyAndSafety()
     {
-        Assert.Equal(minutes, ClipEvidenceProcessor.RetryDelay(attempts, new ModerationOptions()).TotalMinutes);
+        // Idempotent resume: when CdnPurge and Files are already recorded, quarantine/purge/upload are skipped.
+        Harness resume = new();
+        ClipEvidence resumed = resume.Store.Add(Record());
+        resumed.CdnPurge = CdnPurgeResults.Purged;
+        resumed.Files = $"[\"{resumed.Id}/record.json\"]";
+
+        Assert.True(await resume.Processor.ProcessNextAsync(CancellationToken.None));
+        Assert.Equal([$"delete {ClipId} r2", $"delete quarantine {resumed.Id}"], resume.Log);
+        Assert.Equal(ClipEvidenceStatuses.Preserved, resumed.Status);
+
+        // OperationCanceledException is rethrown without calling store.Fail.
+        using CancellationTokenSource cts = new();
+        cts.Cancel();
+        Harness canceled = new() { ThrowOnQuarantine = new OperationCanceledException(cts.Token) };
+        ClipEvidence canceledRecord = canceled.Store.Add(Record());
+
+        await Assert.ThrowsAsync<OperationCanceledException>(() => canceled.Processor.ProcessNextAsync(cts.Token));
+        Assert.Null(canceledRecord.LastError);
+        Assert.Empty(canceled.Store.Delays);
+        Assert.NotNull(canceledRecord.ClaimedAt);
+
+        // A quarantine failure records the error and leaves CdnPurge null so nothing is purged or deleted prematurely.
+        Harness quarantineFailed = new() { ThrowOnQuarantine = new HttpRequestException("media bucket down") };
+        ClipEvidence failedRecord = quarantineFailed.Store.Add(Record());
+
+        Assert.True(await quarantineFailed.Processor.ProcessNextAsync(CancellationToken.None));
+        Assert.Empty(quarantineFailed.Log);
+        Assert.Null(failedRecord.CdnPurge);
+        Assert.Null(failedRecord.MediaDeletedAt);
+        Assert.Equal("media bucket down", failedRecord.LastError);
     }
 
     private static ClipEvidence Record(string host = "r2", string state = "ready") => new()
@@ -213,6 +224,7 @@ public class ClipEvidenceProcessorTests
         public Dictionary<string, string> Uploaded { get; } = [];
         public bool HasVideo { get; init; } = true;
         public int FailUploads { get; set; }
+        public Exception? ThrowOnQuarantine { get; init; }
         public Action? OnDelete { get; set; }
         public string PurgeResult { get; init; } = CdnPurgeResults.Purged;
 
@@ -238,6 +250,11 @@ public class ClipEvidenceProcessorTests
 
         public Task QuarantineAsync(Guid evidenceId, Guid clipId, CancellationToken cancellationToken)
         {
+            if (ThrowOnQuarantine is not null)
+            {
+                return Task.FromException(ThrowOnQuarantine);
+            }
+
             Log.Add($"quarantine {evidenceId} {clipId}");
             return Task.CompletedTask;
         }

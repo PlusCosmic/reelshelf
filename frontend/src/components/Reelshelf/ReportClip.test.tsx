@@ -23,38 +23,40 @@ afterEach(() => {
 });
 
 describe("ReportClip", () => {
-  it("sends nothing until a reason is picked, then sends the reason, details and email", () => {
+  it("requires a reason, shows child safety reporting links, and submits reason, details, and email", () => {
     render(<ReportClip token="abc" />);
     fireEvent.click(screen.getByRole("button", { name: "Report this clip" }));
 
     const send = screen.getByRole("button", { name: "Send report" });
     expect(send).toHaveProperty("disabled", true);
 
-    fireEvent.click(screen.getByLabelText("Graphic violence or gore"));
-    fireEvent.change(screen.getByRole("textbox", { name: /anything else/i }), {
-      target: { value: "real footage" },
-    });
-    fireEvent.click(send);
-
-    expect(mocks.report).toHaveBeenCalledWith(
-      { reason: "violence", details: "real footage", email: "" },
-      expect.anything(),
-    );
-  });
-
-  it("points child safety reports at the IWF and NCMEC", () => {
-    render(<ReportClip token="abc" />);
-    fireEvent.click(screen.getByRole("button", { name: "Report this clip" }));
     fireEvent.click(
       screen.getByLabelText("Child sexual abuse or exploitation"),
     );
-
     expect(
       screen.getByRole("link", { name: "Internet Watch Foundation" }),
     ).toBeTruthy();
     expect(
       screen.getByRole("link", { name: "NCMEC's CyberTipline" }),
     ).toBeTruthy();
+
+    fireEvent.click(screen.getByLabelText("Graphic violence or gore"));
+    fireEvent.change(screen.getByRole("textbox", { name: /anything else/i }), {
+      target: { value: "real footage" },
+    });
+    fireEvent.change(screen.getByLabelText(/email/i), {
+      target: { value: "reporter@example.com" },
+    });
+    fireEvent.click(send);
+
+    expect(mocks.report).toHaveBeenCalledWith(
+      {
+        reason: "violence",
+        details: "real footage",
+        email: "reporter@example.com",
+      },
+      expect.anything(),
+    );
   });
 
   it("thanks the reporter once the report is sent", () => {

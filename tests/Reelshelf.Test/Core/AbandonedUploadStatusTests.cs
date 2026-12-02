@@ -6,43 +6,29 @@ namespace Reelshelf.Test.Core;
 
 public class AbandonedUploadStatusTests
 {
-    [Theory]
-    [InlineData(ClipVideoStatus.AwaitingUpload)]
-    [InlineData(ClipVideoStatus.UploadFailed)]
-    [InlineData(ClipVideoStatus.EncodeFailed)]
-    public void Never_uploaded_or_errored_videos_can_be_purged(ClipVideoStatus status)
+    [Fact]
+    public void IsUploaded_MatchesEachVideoStatus()
     {
-        Assert.False(status.IsUploaded());
-    }
-
-    [Theory]
-    [InlineData(ClipVideoStatus.Uploaded)]
-    [InlineData(ClipVideoStatus.Processing)]
-    [InlineData(ClipVideoStatus.Ready)]
-    public void Uploaded_videos_are_kept(ClipVideoStatus status)
-    {
-        Assert.True(status.IsUploaded());
+        foreach (ClipVideoStatus status in Enum.GetValues<ClipVideoStatus>())
+        {
+            bool expected = status is ClipVideoStatus.Uploaded or ClipVideoStatus.Processing or ClipVideoStatus.Ready;
+            Assert.Equal(expected, status.IsUploaded());
+        }
     }
 
     [Fact]
-    public void A_video_the_host_no_longer_has_is_abandoned()
+    public void IsAbandoned_OnlyWhenMissing_OrNonUploadedWithoutBytes()
     {
         Assert.True(ClipStatusRefreshService.IsAbandoned(null));
-    }
 
-    [Fact]
-    public void An_empty_never_uploaded_video_is_abandoned()
-    {
-        Assert.True(ClipStatusRefreshService.IsAbandoned(Video(ClipVideoStatus.AwaitingUpload, storageSize: 0)));
-    }
-
-    // A clip whose update notification was missed is refreshed by the status pass, not deleted.
-    [Theory]
-    [InlineData(ClipVideoStatus.Ready, 0L)]
-    [InlineData(ClipVideoStatus.EncodeFailed, 1024L)]
-    public void A_video_with_bytes_or_an_upload_status_is_kept(ClipVideoStatus status, long storageSize)
-    {
-        Assert.False(ClipStatusRefreshService.IsAbandoned(Video(status, storageSize)));
+        foreach (ClipVideoStatus status in Enum.GetValues<ClipVideoStatus>())
+        {
+            bool expectEmptyAbandoned = !status.IsUploaded();
+            Assert.Equal(expectEmptyAbandoned, ClipStatusRefreshService.IsAbandoned(Video(status, storageSize: 0)));
+            Assert.Equal(expectEmptyAbandoned, ClipStatusRefreshService.IsAbandoned(Video(status, storageSize: -1)));
+            // Any video with bytes is kept so a missed webhook is refreshed rather than purged.
+            Assert.False(ClipStatusRefreshService.IsAbandoned(Video(status, storageSize: 1024)));
+        }
     }
 
     private static HostedVideoInfo Video(ClipVideoStatus status, long storageSize)

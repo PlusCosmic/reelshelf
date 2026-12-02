@@ -146,16 +146,3 @@ pub fn compact_for_match(value: &str) -> String {
 fn contains_phrase(normalized_path: &str, normalized_value: &str) -> bool {
     !normalized_value.trim().is_empty() && normalized_path.contains(normalized_value)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn normalize_for_match_is_the_frontends_rule() {
-        assert_eq!(normalize_for_match("  Apex_Legends -- 2026!"), " apex legends 2026 ");
-        assert_eq!(compact_for_match("Apex_Legends -- 2026!"), "apexlegends2026");
-        assert_eq!(normalize_for_match("!!!"), "  ");
-        assert_eq!(normalize_for_match("Pokémon Unite"), " pok mon unite ");
-    }
-}

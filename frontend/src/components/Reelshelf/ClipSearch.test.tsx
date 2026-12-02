@@ -77,7 +77,6 @@ describe("ClipSearchResults", () => {
     expect(screen.getByText("No clips fit")).toBeTruthy();
     expect(sent(0).filters).toBeNull();
     expect(sent(0).query).toBe(read.query);
-    // The answer was filed under the filters it was read into, so moving onto them asks for nothing.
     expect(mocks.searchClips).toHaveBeenCalledTimes(1);
 
     fireEvent.click(screen.getByRole("button", { name: "Remove funny" }));
@@ -115,20 +114,27 @@ describe("ClipSearchResults", () => {
 });
 
 describe("ClipSearchForm", () => {
-  it("searches the trimmed description, and refuses one too long to read", () => {
+  it("blocks blank submits, searches trimmed descriptions, and refuses queries over 300 characters", () => {
     const onSearch = vi.fn();
     render(<ClipSearchForm initialQuery="" onSearch={onSearch} />);
     const input = screen.getByLabelText("Describe a clip");
+    const submitButton = screen.getByRole("button", {
+      name: "Find clips",
+    }) as HTMLButtonElement;
+
+    // Blank and whitespace-only submissions are ignored.
+    expect(submitButton.disabled).toBe(true);
+    fireEvent.change(input, { target: { value: "   " } });
+    expect(submitButton.disabled).toBe(true);
+    fireEvent.submit(screen.getByRole("search"));
+    expect(onSearch).not.toHaveBeenCalled();
 
     fireEvent.change(input, { target: { value: "  clutch in apex  " } });
-    fireEvent.click(screen.getByRole("button", { name: "Find clips" }));
+    fireEvent.click(submitButton);
     expect(onSearch).toHaveBeenCalledWith("clutch in apex");
 
     fireEvent.change(input, { target: { value: "a".repeat(301) } });
-    expect(
-      (screen.getByRole("button", { name: "Find clips" }) as HTMLButtonElement)
-        .disabled,
-    ).toBe(true);
+    expect(submitButton.disabled).toBe(true);
     expect(
       screen.getByText("Keep it shorter: a sentence is plenty."),
     ).toBeTruthy();

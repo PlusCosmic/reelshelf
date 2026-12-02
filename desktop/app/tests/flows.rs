@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 use reelshelf_app::app_core::{AppCore, CoreParts};
 use reelshelf_app::fixtures::{self, FixtureCommands};
 use reelshelf_app::links::{self, Link};
-use reelshelf_app::model::{Change, Commands, FlyoutPage, SetupDraft, Ui, WindowHost, WindowKind};
+use reelshelf_app::model::{Change, Commands, FlyoutPage, Ui, WindowHost, WindowKind};
 use reelshelf_app::platform::{MemoryCredentials, NeverInAGame, NoStartup, Platform, Shell};
 use reelshelf_app::{shell, tray};
 use reelshelf_core::api::{
@@ -185,26 +185,35 @@ fn recordings(root: &Path) -> String {
 }
 
 #[test]
-fn start_watching_saves_the_folder_and_its_choices() {
+fn setup_picks_folder_assigns_unmatched_book_and_saves_on_start_watching() {
     let world = world();
-    let folder = recordings(&world._dir.path().join("Recordings"));
     let valorant = fixtures::book("Valorant").id;
-    let mut ui = world.ui(WindowKind::Setup);
-    ui.setup = SetupDraft {
-        matches: world.core.folder_matches(&folder),
-        folder: Some(folder.clone()),
-        default_book: Some(valorant),
-        start_with_windows: true,
-    };
-    assert_eq!(ui.setup.matches.len(), 2, "both games' folders are listed");
+    let mut rt = support::runtime(
+        world.ui(WindowKind::Setup),
+        reelshelf_app::ui::size(WindowKind::Setup),
+        false,
+    );
+
+    // Clicking Start watching without a folder opens the folder picker without saving anything yet.
+    press(&mut rt, "start-watching");
+    assert!(rt.file_dialog().is_some(), "the folder picker opened");
+    let folder = recordings(&world._dir.path().join("Recordings"));
+    rt.resolve_file_dialog(Some(folder.clone().into())).unwrap();
+    support::settle(&mut rt);
+    assert_eq!(rt.state.setup.folder.as_deref(), Some(folder.as_str()));
+    assert_eq!(rt.state.setup.matches.len(), 2, "both games' folders are listed");
     assert_eq!(
-        ui.setup.matches[0].1.as_ref().map(|book| book.name.as_str()),
+        rt.state.setup.matches[0].1.as_ref().map(|book| book.name.as_str()),
         Some("Apex Legends")
     );
-    assert!(ui.setup.matches[1].1.is_none(), "Overwatch 2 matches no book");
-    let mut rt = support::runtime(ui, reelshelf_app::ui::size(WindowKind::Setup), false);
+    assert!(rt.state.setup.matches[1].1.is_none(), "Overwatch 2 matches no book");
+    assert!(
+        !world.core.engine().is_set_up(),
+        "nothing is saved until Start watching"
+    );
 
     // Choose… on the unmatched folder offers the books, and picking one saves it for the folder.
+    rt.state.setup.default_book = Some(valorant);
     press(&mut rt, "choose-1");
     assert!(rt.popup_menu().is_some(), "Choose… opens the books");
     let valorant_id = valorant.to_string();
@@ -215,6 +224,7 @@ fn start_watching_saves_the_folder_and_its_choices() {
         Some(valorant)
     );
 
+    // Start watching saves the folder and default book to both engine and settings.json.
     press(&mut rt, "start-watching");
     let settings = world.core.engine().settings();
     assert!(
@@ -234,29 +244,6 @@ fn start_watching_saves_the_folder_and_its_choices() {
     assert_eq!(
         rt.state.model.settings.recordings_folder, settings.recordings_folder,
         "S2 reads it back"
-    );
-}
-
-#[test]
-fn start_watching_without_a_folder_asks_for_one() {
-    let world = world();
-    let mut rt = support::runtime(
-        world.ui(WindowKind::Setup),
-        reelshelf_app::ui::size(WindowKind::Setup),
-        false,
-    );
-    press(&mut rt, "start-watching");
-    assert!(rt.file_dialog().is_some(), "the folder picker opened");
-    let folder = recordings(&world._dir.path().join("Clips"));
-    rt.resolve_file_dialog(Some(folder.clone().into())).unwrap();
-    for _ in 0..3 {
-        rt.frame(1.0 / 60.0);
-    }
-    assert_eq!(rt.state.setup.folder.as_deref(), Some(folder.as_str()));
-    assert_eq!(rt.state.setup.matches.len(), 2);
-    assert!(
-        !world.core.engine().is_set_up(),
-        "nothing is saved until Start watching"
     );
 }
 

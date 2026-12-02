@@ -118,18 +118,106 @@ fn encode(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
+    use wiremock::matchers::{header, method, path, query_param};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
 
     #[test]
-    fn debug_never_shows_the_token() {
+    fn debug_redacts_token_trims_base_and_encodes_uids() {
         let client = Client::new("http://grafana:3020/", "glsa_secret".into());
         let shown = format!("{client:?}");
         assert!(!shown.contains("glsa_secret"), "{shown}");
         assert_eq!(client.base(), "http://grafana:3020");
-    }
-
-    #[test]
-    fn uids_are_encoded() {
         assert_eq!(encode("reelshelf-api"), "reelshelf-api");
         assert_eq!(encode("a/b c"), "a%2Fb%20c");
+    }
+
+    #[tokio::test]
+    async fn search_dashboard_and_query_send_bearer_auth_and_encode_uid() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/api/search"))
+            .and(query_param("type", "dash-db"))
+            .and(query_param("limit", "500"))
+            .and(header("authorization", "Bearer glsa_test"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(include_str!("../../tests/fixtures/search.json")))
+            .expect(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/api/dashboards/uid/a%2Fb%20c"))
+            .and(header("authorization", "Bearer glsa_test"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_string(include_str!("../../tests/fixtures/dashboard-api.json")),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/api/ds/query"))
+            .and(header("authorization", "Bearer glsa_test"))
+            .and(header("content-type", "application/json"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_string(include_str!("../../tests/fixtures/query-latency.json")),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let client = Client::new(&format!("{}/", server.uri()), "glsa_test".into());
+        let hits = client.search().await.unwrap();
+        assert_eq!(hits.len(), 3);
+        let dash = client.dashboard("a/b c").await.unwrap();
+        assert_eq!(dash.uid, "reelshelf-api");
+        let data = client.query(&json!({ "queries": [] })).await.unwrap();
+        assert_eq!(data.series.len(), 2);
+        assert_eq!(data.error, None);
+    }
+
+    #[tokio::test]
+    async fn query_keeps_400_results_body_while_other_errors_map_to_status() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/api/ds/query"))
+            .respond_with(
+                ResponseTemplate::new(400).set_body_string(include_str!("../../tests/fixtures/query-error.json")),
+            )
+            .up_to_n_times(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/api/search"))
+            .respond_with(ResponseTemplate::new(401).set_body_string(r#"{"message":"Invalid API key"}"#))
+            .expect(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/api/dashboards/uid/broken"))
+            .respond_with(ResponseTemplate::new(500))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let client = Client::new(&server.uri(), "glsa_test".into());
+        // 400 with `"results"` passes through so per-query errors show on the panel.
+        let data = client.query(&json!({})).await.unwrap();
+        assert_eq!(data.error.as_deref(), Some("bad_data: parse error"));
+
+        // 400 without `"results"` is an Error::Status.
+        Mock::given(method("POST"))
+            .and(path("/api/ds/query"))
+            .respond_with(ResponseTemplate::new(400).set_body_string(r#"{"message":"bad request"}"#))
+            .up_to_n_times(1)
+            .mount(&server)
+            .await;
+        let err = client.query(&json!({})).await.unwrap_err();
+        assert_eq!(err.to_string(), "Grafana answered 400: bad request");
+
+        // 401 and 500 map to Error::Status with JSON message or canonical reason.
+        let unauth = client.search().await.unwrap_err();
+        assert_eq!(unauth.to_string(), "Grafana answered 401: Invalid API key");
+
+        let server_err = client.dashboard("broken").await.unwrap_err();
+        assert_eq!(server_err.to_string(), "Grafana answered 500: Internal Server Error");
     }
 }

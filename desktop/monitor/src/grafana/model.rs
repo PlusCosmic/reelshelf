@@ -222,7 +222,7 @@ mod tests {
     }
 
     #[test]
-    fn a_dashboard_reads_its_panels_variables_and_time() {
+    fn dashboards_read_panels_variables_datasources_and_other_types() {
         let d = parse_dashboard(API).unwrap();
         assert_eq!(d.uid, "reelshelf-api");
         assert_eq!(d.url, "/d/reelshelf-api/reelshelf-api");
@@ -239,16 +239,18 @@ mod tests {
         assert_eq!(latency.targets.len(), 3);
         assert!(d.panels.iter().any(|p| p.kind == PanelKind::Row));
         assert!(d.grid_height() >= 13);
-    }
 
-    #[test]
-    fn datasource_variables_and_other_panel_types_parse() {
-        let d = parse_dashboard(PIPELINE).unwrap();
-        let gcm = d.variable("gcm").unwrap();
+        let pipeline = parse_dashboard(PIPELINE).unwrap();
+        let gcm = pipeline.variable("gcm").unwrap();
         assert_eq!(gcm.kind, "datasource");
         assert!(gcm.current.is_empty());
-        assert!(d.panels.iter().any(|p| p.kind == PanelKind::Other("table".into())));
-        let vms = d.panels.iter().find(|p| p.title == "Worker VMs").unwrap();
+        assert!(
+            pipeline
+                .panels
+                .iter()
+                .any(|p| p.kind == PanelKind::Other("table".into()))
+        );
+        let vms = pipeline.panels.iter().find(|p| p.title == "Worker VMs").unwrap();
         assert_eq!(vms.datasource.as_ref().unwrap().uid.as_deref(), Some("${gcm}"));
     }
 }

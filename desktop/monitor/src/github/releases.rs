@@ -231,15 +231,12 @@ mod tests {
     const CI: &str = include_str!("../../tests/fixtures/github/runs-ci.json");
 
     #[test]
-    fn environments_come_from_the_file_name() {
+    fn environments_and_ordering_put_prod_before_dev_and_app_first() {
         assert_eq!(Environment::of("services/clips.yml"), Environment::Prod);
         assert_eq!(Environment::of("services/clips-dev.yml"), Environment::Dev);
         assert_eq!(Environment::of("services/reelshelf-worker.yml"), Environment::Prod);
         assert_eq!(Environment::of("services/reelshelf-worker-dev.yml"), Environment::Dev);
-    }
 
-    #[test]
-    fn images_list_prod_first_app_first() {
         let mut all = images("services/reelshelf-worker-dev.yml", WORKER_DEV);
         all.extend(images("services/clips-dev.yml", CLIPS_DEV));
         all.extend(images("services/clips.yml", CLIPS));
@@ -260,7 +257,7 @@ mod tests {
     }
 
     #[test]
-    fn behind_lists_main_newest_first() {
+    fn behind_lists_main_newest_first_and_bump_pull_picks_automation_branch() {
         let b = Behind::from_compare(parse_compare(COMPARE_APP).unwrap());
         assert_eq!(b.ahead_by, 6);
         assert_eq!(b.commits.len(), 6);
@@ -269,10 +266,7 @@ mod tests {
             "Monitor app: sign in, Overview, Storage, Transcoding and AI pipelines (#391)"
         );
         assert_eq!(b.commit.short_sha(), "3f8936c");
-    }
 
-    #[test]
-    fn the_bump_pr_is_the_automation_branch() {
         let bump = bump_pull(parse_pulls(INFRA_PULLS).unwrap()).unwrap();
         assert_eq!(bump.number, 354);
         assert!(bump.title.starts_with("Bump app images to sha-"));

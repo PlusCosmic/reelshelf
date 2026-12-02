@@ -92,15 +92,25 @@ public class OpenAIRequestTests
     }
 
     [Fact]
-    public async Task ImplicitMode_SendsNoBreakpoints()
+    public async Task NonExplicitCacheModes_SendNoBreakpoints()
     {
-        RecordingHandler handler = new(ResponseJson);
-        ChatClientLegendRecognizer recognizer = new(CreateClient(handler, "implicit"), new LegendDetectionResources());
+        LegendDetectionResources resources = new();
+        List<LegendScreenshot> screenshots = Images(new LegendFrame([1], "image/jpeg"));
 
-        await recognizer.RecognizeAsync(Images(new LegendFrame([1], "image/jpeg")), CancellationToken.None);
+        RecordingHandler implicitHandler = new(ResponseJson);
+        await new ChatClientLegendRecognizer(CreateClient(implicitHandler, "implicit"), resources)
+            .RecognizeAsync(screenshots, CancellationToken.None);
+        Assert.Equal("implicit",
+            implicitHandler.RequestBody!.Value.GetProperty("prompt_cache_options").GetProperty("mode").GetString());
+        Assert.DoesNotContain("prompt_cache_breakpoint", implicitHandler.RequestBody!.Value.GetRawText());
 
-        Assert.Equal("implicit", handler.RequestBody!.Value.GetProperty("prompt_cache_options").GetProperty("mode").GetString());
-        Assert.DoesNotContain("prompt_cache_breakpoint", handler.RequestBody!.Value.GetRawText());
+        RecordingHandler emptyHandler = new(ResponseJson);
+        await new ChatClientLegendRecognizer(CreateClient(emptyHandler, ""), resources)
+            .RecognizeAsync(screenshots, CancellationToken.None);
+        Assert.False(emptyHandler.RequestBody!.Value.TryGetProperty("prompt_cache_options", out _));
+        Assert.DoesNotContain("prompt_cache_breakpoint", emptyHandler.RequestBody!.Value.GetRawText());
+        Assert.Equal("reelshelf-legend-detection",
+            emptyHandler.RequestBody!.Value.GetProperty("prompt_cache_key").GetString());
     }
 
     private static List<LegendScreenshot> Images(params LegendFrame[] panels)
@@ -114,19 +124,6 @@ public class OpenAIRequestTests
             .Where(item => item.TryGetProperty("role", out JsonElement role) && role.GetString() == "user")
             .SelectMany(item => item.GetProperty("content").EnumerateArray())
             .ToList();
-    }
-
-    [Fact]
-    public async Task EmptyCacheMode_SendsNoCachingOptions()
-    {
-        RecordingHandler handler = new(ResponseJson);
-        ChatClientLegendRecognizer recognizer = new(CreateClient(handler, ""), new LegendDetectionResources());
-
-        await recognizer.RecognizeAsync(Images(new LegendFrame([1], "image/jpeg")), CancellationToken.None);
-
-        Assert.False(handler.RequestBody!.Value.TryGetProperty("prompt_cache_options", out _));
-        Assert.DoesNotContain("prompt_cache_breakpoint", handler.RequestBody!.Value.GetRawText());
-        Assert.Equal("reelshelf-legend-detection", handler.RequestBody!.Value.GetProperty("prompt_cache_key").GetString());
     }
 
     [Fact]

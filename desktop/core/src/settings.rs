@@ -273,7 +273,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn settings_round_trip_and_match_folders_ignoring_case() {
+    fn settings_round_trip_and_match_dotnet_json_format() {
         let directory = tempfile::tempdir().unwrap();
         let store = SettingsStore::new(directory.path().join("settings.json"));
         let book = Uuid::new_v4();
@@ -287,19 +287,13 @@ mod tests {
         settings.folder_books.insert("Marvel Rivals", book);
         store.save(&settings).unwrap();
 
+        // Atomic write leaves no `.tmp` sibling behind.
+        assert!(!directory.path().join("settings.json.tmp").exists());
         let loaded = store.load();
-
         assert_eq!(loaded, settings);
         assert_eq!(loaded.saved_book_for("marvel rivals"), Some(book));
-        let json = std::fs::read_to_string(store.path()).unwrap();
-        assert!(json.contains("\"fullScreen\": \"UploadSlowly\""), "{json}");
-    }
 
-    /// The file exactly as the .NET build writes it (System.Text.Json, indented, camelCase, its own escapes).
-    #[test]
-    fn a_settings_file_the_dotnet_build_wrote_reads_back() {
-        let directory = tempfile::tempdir().unwrap();
-        let store = SettingsStore::new(directory.path().join("settings.json"));
+        // Exact .NET System.Text.Json format reads back and serializes the exact camelCase keys with nulls.
         std::fs::write(
             store.path(),
             r#"{
@@ -317,27 +311,26 @@ mod tests {
         )
         .unwrap();
 
-        let settings = store.load();
-
+        let dotnet = store.load();
         assert_eq!(
-            settings.recordings_folder.as_deref(),
+            dotnet.recordings_folder.as_deref(),
             Some("C:\\Users\\you\\Videos\\NVIDIA")
         );
         assert_eq!(
-            settings
+            dotnet
                 .saved_book_for("MARVEL RIVALS")
                 .map(|id| id.to_string())
                 .as_deref(),
             Some("0f8fad5b-d9cb-469f-a165-70867728950e")
         );
-        assert!(settings.saved_book_for("Pokémon").is_some());
-        assert_eq!(settings.default_book_id, None);
-        assert_eq!(settings.full_screen, FullScreenMode::UploadSlowly);
-        assert_eq!(settings.speed_limit_mbps, Some(5));
-        assert!(!settings.notify_shelved);
-        assert_eq!(settings.device_name.as_deref(), Some("Gaming PC"));
+        assert!(dotnet.saved_book_for("Pokémon").is_some());
+        assert_eq!(dotnet.default_book_id, None);
+        assert_eq!(dotnet.full_screen, FullScreenMode::UploadSlowly);
+        assert_eq!(dotnet.speed_limit_mbps, Some(5));
+        assert!(!dotnet.notify_shelved);
+        assert_eq!(dotnet.device_name.as_deref(), Some("Gaming PC"));
 
-        let written = serde_json::to_value(&settings).unwrap();
+        let written = serde_json::to_value(&dotnet).unwrap();
         let keys: Vec<&str> = written.as_object().unwrap().keys().map(String::as_str).collect();
         assert_eq!(
             keys,
@@ -360,6 +353,8 @@ mod tests {
         let store = SettingsStore::new(directory.path().join("settings.json"));
         assert_eq!(store.load(), UploaderSettings::default());
         std::fs::write(store.path(), "{ not json").unwrap();
+        assert_eq!(store.load(), UploaderSettings::default());
+        std::fs::write(store.path(), "null").unwrap();
         assert_eq!(store.load(), UploaderSettings::default());
         std::fs::write(store.path(), "{}").unwrap();
         assert!(store.load().notify_shelved);

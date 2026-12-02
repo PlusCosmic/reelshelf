@@ -8,7 +8,7 @@ namespace Reelshelf.Test.Video;
 public class OverflowTickLockTests
 {
     [PostgresFact]
-    public async Task SecondInstance_SkipsTheTick_WhileTheFirstHoldsIt()
+    public async Task TickLock_SkipsWhileHeld_AndReleasesOnReturnOrException()
     {
         await using NpgsqlDataSource dataSource = NpgsqlDataSource.Create(PostgresFactAttribute.ConnectionString!);
         PostgresOverflowTickLock first = new(dataSource);
@@ -34,20 +34,12 @@ public class OverflowTickLockTests
         release.SetResult();
         Assert.True(await firstRun);
 
-        // Released once the first tick is done, so the next tick runs wherever it lands.
+        // Released once the first tick returns, so the next tick runs wherever it lands.
         Assert.True(await second.TryRunAsync(_ => Task.CompletedTask, CancellationToken.None));
-    }
 
-    [PostgresFact]
-    public async Task FailedTick_ReleasesTheLock()
-    {
-        await using NpgsqlDataSource dataSource = NpgsqlDataSource.Create(PostgresFactAttribute.ConnectionString!);
-        PostgresOverflowTickLock tickLock = new(dataSource);
-
+        // Also released when a tick throws.
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            tickLock.TryRunAsync(_ => throw new InvalidOperationException("tick failed"), CancellationToken.None));
-
-        Assert.True(await new PostgresOverflowTickLock(dataSource)
-            .TryRunAsync(_ => Task.CompletedTask, CancellationToken.None));
+            first.TryRunAsync(_ => throw new InvalidOperationException("tick failed"), CancellationToken.None));
+        Assert.True(await second.TryRunAsync(_ => Task.CompletedTask, CancellationToken.None));
     }
 }

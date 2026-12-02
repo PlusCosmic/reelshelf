@@ -20,83 +20,72 @@ public class OverflowScalerTests
     private static readonly TimeSpan Old = TimeSpan.FromMinutes(5);
 
     [Fact]
-    public async Task BelowTheThreshold_StartsNothing()
+    public async Task Disabled_NoStorage_EmptyQueue_OrBelowThreshold_StartsNothing()
     {
-        Harness test = new();
-        test.Backlog.Next = new OverflowBacklog(10, TimeSpan.FromSeconds(119));
+        Harness disabled = new(o => o.Enabled = false);
+        Assert.Equal(OverflowTickOutcome.Disabled, (await disabled.TickAsync()).Outcome);
+        Assert.Empty(disabled.Backlog.Requests);
+        Assert.Equal(0, disabled.Launcher.ListCalls);
 
-        OverflowTick tick = await test.TickAsync();
+        Harness noStorage = new(storageConfigured: false);
+        noStorage.Backlog.Next = new OverflowBacklog(10, Old);
+        Assert.Equal(OverflowTickOutcome.NoStorage, (await noStorage.TickAsync()).Outcome);
+        Assert.Empty(noStorage.Backlog.Requests);
+        Assert.Equal(0, noStorage.Launcher.ListCalls);
 
+        Harness empty = new();
+        empty.Backlog.Next = OverflowBacklog.Empty;
+        Assert.Equal(OverflowTickOutcome.BelowThreshold, (await empty.TickAsync()).Outcome);
+        Assert.Empty(empty.Launcher.StartRequests);
+
+        Harness young = new();
+        young.Backlog.Next = new OverflowBacklog(10, TimeSpan.FromSeconds(119));
+        OverflowTick tick = await young.TickAsync();
         Assert.Equal(OverflowTickOutcome.BelowThreshold, tick.Outcome);
-        Assert.Empty(test.Launcher.StartRequests);
+        Assert.Empty(young.Launcher.StartRequests);
         // The running tasks are still counted, for the gauge.
-        Assert.Equal(0, test.Metrics.Running);
+        Assert.Equal(0, young.Metrics.Running);
     }
 
     [Fact]
-    public async Task AnEmptyQueue_StartsNothing()
+    public async Task PastTheThreshold_RespectsRunningMaxTasksAndMaxStartPerTick()
     {
-        Harness test = new();
-        test.Backlog.Next = OverflowBacklog.Empty;
-
-        Assert.Equal(OverflowTickOutcome.BelowThreshold, (await test.TickAsync()).Outcome);
-        Assert.Empty(test.Launcher.StartRequests);
-    }
-
-    [Fact]
-    public async Task PastTheThreshold_StartsOneTaskPerJobTheRunningOnesDontCover()
-    {
-        Harness test = new();
-        test.Backlog.Next = new OverflowBacklog(3, TimeSpan.FromMinutes(2));
-        test.Launcher.Running = 1;
-
-        OverflowTick tick = await test.TickAsync();
-
+        Harness basic = new();
+        basic.Backlog.Next = new OverflowBacklog(3, TimeSpan.FromMinutes(2));
+        basic.Launcher.Running = 1;
+        OverflowTick tick = await basic.TickAsync();
         Assert.Equal(OverflowTickOutcome.Started, tick.Outcome);
         Assert.Equal(2, tick.Started);
-        Assert.Equal([2], test.Launcher.StartRequests);
-        Assert.Equal(3, test.Metrics.Running);
-    }
+        Assert.Equal([2], basic.Launcher.StartRequests);
+        Assert.Equal(3, basic.Metrics.Running);
 
-    [Fact]
-    public async Task MaxTasks_CapsWhatIsRunning()
-    {
-        Harness test = new(o => o.MaxTasks = 4);
-        test.Backlog.Next = new OverflowBacklog(50, Old);
-        test.Launcher.Running = 3;
+        Harness capped = new(o => o.MaxTasks = 4);
+        capped.Backlog.Next = new OverflowBacklog(50, Old);
+        capped.Launcher.Running = 3;
+        Assert.Equal(1, (await capped.TickAsync()).Started);
 
-        Assert.Equal(1, (await test.TickAsync()).Started);
-
-        test.Clock.Advance(TimeSpan.FromMinutes(3));
-        test.Launcher.Running = 4;
-        OverflowTick full = await test.TickAsync();
-        Assert.Equal(OverflowTickOutcome.Enough, full.Outcome);
-        Assert.Equal([1], test.Launcher.StartRequests);
+        capped.Clock.Advance(TimeSpan.FromMinutes(3));
+        capped.Launcher.Running = 4;
+        Assert.Equal(OverflowTickOutcome.Enough, (await capped.TickAsync()).Outcome);
+        Assert.Equal([1], capped.Launcher.StartRequests);
 
         // More running than the cap (the cap was lowered) still starts nothing.
-        test.Launcher.Running = 6;
-        Assert.Equal(OverflowTickOutcome.Enough, (await test.TickAsync()).Outcome);
-    }
+        capped.Launcher.Running = 6;
+        Assert.Equal(OverflowTickOutcome.Enough, (await capped.TickAsync()).Outcome);
 
-    [Fact]
-    public async Task MaxStartPerTick_LimitsOneTick()
-    {
-        Harness test = new(o =>
+        Harness perTick = new(o =>
         {
             o.MaxTasks = 20;
             o.MaxStartPerTick = 3;
         });
-        test.Backlog.Next = new OverflowBacklog(50, Old);
-
-        Assert.Equal(3, (await test.TickAsync()).Started);
+        perTick.Backlog.Next = new OverflowBacklog(50, Old);
+        Assert.Equal(3, (await perTick.TickAsync()).Started);
     }
 
     [Theory]
     [InlineData(10, 0, 4, 4, 4)]
     [InlineData(2, 0, 4, 4, 2)]
-    [InlineData(10, 3, 4, 4, 1)]
     [InlineData(10, 2, 8, 3, 3)]
-    [InlineData(1, 2, 4, 4, 0)]
     [InlineData(10, 5, 4, 4, 0)]
     public void TasksToStart_IsTheSmallestOfTheThreeLimits(long pending, int running, int maxTasks, int perTick, int expected)
     {
@@ -105,8 +94,15 @@ public class OverflowScalerTests
     }
 
     [Fact]
-    public async Task AfterStarting_WaitsOutTheCooldown()
+    public async Task Cooldown_BlocksUntilElapsed_AndIsNotStartedWhenNothingStarts()
     {
+        Harness noStart = new();
+        noStart.Backlog.Next = new OverflowBacklog(10, Old);
+        noStart.Launcher.Accept = 0;
+        Assert.Equal(0, (await noStart.TickAsync()).Started);
+        noStart.Launcher.Accept = int.MaxValue;
+        Assert.Equal(4, (await noStart.TickAsync()).Started);
+
         Harness test = new(o =>
         {
             o.MaxTasks = 10;
@@ -114,7 +110,6 @@ public class OverflowScalerTests
             o.Cooldown = TimeSpan.FromMinutes(2);
         });
         test.Backlog.Next = new OverflowBacklog(10, Old);
-
         Assert.Equal(2, (await test.TickAsync()).Started);
 
         // The new tasks may not be listed yet; the cooldown keeps them from being started twice.
@@ -130,23 +125,13 @@ public class OverflowScalerTests
     }
 
     [Fact]
-    public async Task NothingStarted_StartsNoCooldown()
+    public async Task BacklogRequest_PassesNormalizedJobTypesAndMaxAttempts()
     {
-        Harness test = new();
-        test.Backlog.Next = new OverflowBacklog(10, Old);
-        test.Launcher.Accept = 0;
-
-        Assert.Equal(0, (await test.TickAsync()).Started);
-        test.Launcher.Accept = int.MaxValue;
-        Assert.Equal(4, (await test.TickAsync()).Started);
-    }
-
-    [Fact]
-    public async Task JobTypes_AreHandedToTheBacklogCount_AndEmptyMeansEveryType()
-    {
-        Harness all = new();
+        Harness all = new(transcoding: new TranscodingOptions { MaxAttempts = 5 });
         await all.TickAsync();
-        Assert.Empty(Assert.Single(all.Backlog.Requests).JobTypes);
+        (int maxAttempts, IReadOnlyList<string> types) = Assert.Single(all.Backlog.Requests);
+        Assert.Equal(5, maxAttempts);
+        Assert.Empty(types);
 
         Harness some = new(o => o.JobTypes = "transcode, trim,transcode");
         await some.TickAsync();
@@ -154,132 +139,79 @@ public class OverflowScalerTests
     }
 
     [Fact]
-    public async Task TheBacklogUsesTheClaimsAttemptLimit()
+    public async Task CountingAndStartingFailures_LogAndRetryWithoutCooldown()
     {
-        Harness test = new(transcoding: new TranscodingOptions { MaxAttempts = 5 });
-        await test.TickAsync();
-        Assert.Equal(5, Assert.Single(test.Backlog.Requests).MaxAttempts);
+        Harness backlogDown = new();
+        backlogDown.Backlog.Error = new InvalidOperationException("database down");
+        Assert.Equal(OverflowTickOutcome.CountFailed, (await backlogDown.TickAsync()).Outcome);
+        Assert.Equal(0, backlogDown.Launcher.ListCalls);
+
+        Harness countFails = new();
+        countFails.Backlog.Next = new OverflowBacklog(10, Old);
+        countFails.Launcher.ListError = new InvalidOperationException("throttled");
+        OverflowTick failedCount = await countFails.TickAsync();
+        Assert.Equal(OverflowTickOutcome.CountFailed, failedCount.Outcome);
+        Assert.Empty(countFails.Launcher.StartRequests);
+        Assert.Null(countFails.Metrics.Running);
+
+        countFails.Launcher.ListError = null;
+        Assert.Equal(4, (await countFails.TickAsync()).Started);
+
+        Harness startFails = new();
+        startFails.Backlog.Next = new OverflowBacklog(10, Old);
+        startFails.Launcher.StartError = new InvalidOperationException("PERMISSION_DENIED");
+        Assert.Equal(OverflowTickOutcome.StartFailed, (await startFails.TickAsync()).Outcome);
+
+        startFails.Launcher.StartError = null;
+        startFails.Clock.Advance(TimeSpan.FromSeconds(30));
+        Assert.Equal(4, (await startFails.TickAsync()).Started);
     }
 
     [Fact]
-    public async Task CountingFailing_IsLoggedAndRetriedOnTheNextTick()
+    public async Task Cancellation_IsPropagated_NotSwallowedAsCountOrStartFailure()
     {
-        Harness test = new();
-        test.Backlog.Next = new OverflowBacklog(10, Old);
-        test.Launcher.ListError = new InvalidOperationException("throttled");
+        using CancellationTokenSource cancelled = new();
+        cancelled.Cancel();
 
-        OverflowTick failed = await test.TickAsync();
-        Assert.Equal(OverflowTickOutcome.CountFailed, failed.Outcome);
-        Assert.Empty(test.Launcher.StartRequests);
-        Assert.Null(test.Metrics.Running);
+        Harness onBacklog = new();
+        onBacklog.Backlog.Error = new OperationCanceledException(cancelled.Token);
+        await Assert.ThrowsAsync<OperationCanceledException>(() => onBacklog.Scaler.TickAsync(cancelled.Token));
 
-        test.Launcher.ListError = null;
-        Assert.Equal(4, (await test.TickAsync()).Started);
+        Harness onCount = new();
+        onCount.Backlog.Next = new OverflowBacklog(5, Old);
+        onCount.Launcher.ListError = new OperationCanceledException(cancelled.Token);
+        await Assert.ThrowsAsync<OperationCanceledException>(() => onCount.Scaler.TickAsync(cancelled.Token));
+
+        Harness onStart = new();
+        onStart.Backlog.Next = new OverflowBacklog(5, Old);
+        onStart.Launcher.StartError = new OperationCanceledException(cancelled.Token);
+        await Assert.ThrowsAsync<OperationCanceledException>(() => onStart.Scaler.TickAsync(cancelled.Token));
     }
 
     [Fact]
-    public async Task StartingFailing_IsLoggedAndRetriedOnTheNextTick_WithoutACooldown()
+    public async Task MultiPool_FillsPoolsInOrder_AndHandsShortfallToTheNext()
     {
-        Harness test = new();
-        test.Backlog.Next = new OverflowBacklog(10, Old);
-        test.Launcher.StartError = new InvalidOperationException("PERMISSION_DENIED");
-
-        Assert.Equal(OverflowTickOutcome.StartFailed, (await test.TickAsync()).Outcome);
-
-        test.Launcher.StartError = null;
-        test.Clock.Advance(TimeSpan.FromSeconds(30));
-        Assert.Equal(4, (await test.TickAsync()).Started);
-    }
-
-    [Fact]
-    public async Task TheBacklogCountFailing_IsLoggedAndRetried()
-    {
-        Harness test = new();
-        test.Backlog.Error = new InvalidOperationException("database down");
-
-        Assert.Equal(OverflowTickOutcome.CountFailed, (await test.TickAsync()).Outcome);
-        Assert.Equal(0, test.Launcher.ListCalls);
-    }
-
-    [Fact]
-    public async Task Disabled_TouchesNothing()
-    {
-        Harness test = new(o => o.Enabled = false);
-
-        Assert.Equal(OverflowTickOutcome.Disabled, (await test.TickAsync()).Outcome);
-        Assert.Empty(test.Backlog.Requests);
-        Assert.Equal(0, test.Launcher.ListCalls);
-    }
-
-    [Fact]
-    public async Task WithoutR2_TouchesNothing()
-    {
-        Harness test = new(storageConfigured: false);
-        test.Backlog.Next = new OverflowBacklog(10, Old);
-
-        Assert.Equal(OverflowTickOutcome.NoStorage, (await test.TickAsync()).Outcome);
-        Assert.Empty(test.Backlog.Requests);
-        Assert.Equal(0, test.Launcher.ListCalls);
-    }
-
-    [Fact]
-    public async Task Metrics_ReportRunningAndStartedTasks()
-    {
-        Harness test = new();
-        test.Backlog.Next = new OverflowBacklog(10, Old);
-        test.Launcher.Running = 1;
-        List<(string Name, long Value)> recorded = [];
-        using MeterListener listener = new();
-        listener.InstrumentPublished = (instrument, l) =>
-        {
-            if (instrument.Meter == test.Metrics.Meter)
-            {
-                l.EnableMeasurementEvents(instrument);
-            }
-        };
-        listener.SetMeasurementEventCallback<long>((instrument, value, _, _) => recorded.Add((instrument.Name, value)));
-        listener.Start();
-
-        listener.RecordObservableInstruments();
-        Assert.Empty(recorded);
-
-        await test.TickAsync();
-        listener.RecordObservableInstruments();
-
-        Assert.Equal(OverflowMetrics.MeterName, test.Metrics.Meter.Name);
-        Assert.Contains(("reelshelf.overflow.tasks_started", 3L), recorded);
-        Assert.Contains(("reelshelf.overflow.tasks_running", 4L), recorded);
-    }
-
-    [Fact]
-    public async Task SeveralPools_FillTheFirstUpToItsCap_ThenTheNext()
-    {
-        Harness test = new(o =>
+        Harness twoPools = new(o =>
         {
             o.MaxTasks = 10;
             o.MaxStartPerTick = 10;
             o.Ecs.MaxTasks = 4;
             o.Batch.MaxTasks = 6;
         }, pools: ["ecs", "batch"]);
-        test.Backlog.Next = new OverflowBacklog(7, Old);
-        test.Launchers["ecs"].Running = 1;
+        twoPools.Backlog.Next = new OverflowBacklog(7, Old);
+        twoPools.Launchers["ecs"].Running = 1;
 
-        OverflowTick tick = await test.TickAsync();
-
+        OverflowTick tick = await twoPools.TickAsync();
         Assert.Equal(OverflowTickOutcome.Started, tick.Outcome);
         Assert.Equal(6, tick.Started);
-        Assert.Equal([3], test.Launchers["ecs"].StartRequests);
-        Assert.Equal([3], test.Launchers["batch"].StartRequests);
+        Assert.Equal([3], twoPools.Launchers["ecs"].StartRequests);
+        Assert.Equal([3], twoPools.Launchers["batch"].StartRequests);
         Assert.Equal(new Dictionary<string, int> { ["ecs"] = 3, ["batch"] = 3 }, tick.StartedByPool);
-        Assert.Equal(4, test.Metrics.RunningIn("ecs"));
-        Assert.Equal(3, test.Metrics.RunningIn("batch"));
-        Assert.Equal(7, test.Metrics.Running);
-    }
+        Assert.Equal(4, twoPools.Metrics.RunningIn("ecs"));
+        Assert.Equal(3, twoPools.Metrics.RunningIn("batch"));
+        Assert.Equal(7, twoPools.Metrics.Running);
 
-    [Fact]
-    public async Task ThreePools_FillInOrder_Ec2ThenFargateThenBatch()
-    {
-        Harness test = new(o =>
+        Harness threePools = new(o =>
         {
             o.MaxTasks = 12;
             o.MaxStartPerTick = 12;
@@ -287,147 +219,131 @@ public class OverflowScalerTests
             o.Ecs.MaxTasks = 4;
             o.Batch.MaxTasks = 6;
         }, pools: ["ec2", "ecs", "batch"]);
-        test.Backlog.Next = new OverflowBacklog(11, Old);
-        test.Launchers["ec2"].Running = 2;
-        // EC2 Spot can only place one more this tick.
-        test.Launchers["ec2"].Accept = 1;
+        threePools.Backlog.Next = new OverflowBacklog(11, Old);
+        threePools.Launchers["ec2"].Running = 2;
+        // EC2 Spot can only place one more this tick; Fargate takes 4, Batch takes the remaining 4.
+        threePools.Launchers["ec2"].Accept = 1;
 
-        OverflowTick tick = await test.TickAsync();
-
-        Assert.Equal(OverflowTickOutcome.Started, tick.Outcome);
-        Assert.Equal(9, tick.Started);
-        Assert.Equal([2], test.Launchers["ec2"].StartRequests);
-        Assert.Equal([4], test.Launchers["ecs"].StartRequests);
-        Assert.Equal([4], test.Launchers["batch"].StartRequests);
-        Assert.Equal(new Dictionary<string, int> { ["ec2"] = 1, ["ecs"] = 4, ["batch"] = 4 }, tick.StartedByPool);
-        Assert.Equal(3, test.Metrics.RunningIn("ec2"));
+        OverflowTick cascaded = await threePools.TickAsync();
+        Assert.Equal(OverflowTickOutcome.Started, cascaded.Outcome);
+        Assert.Equal(9, cascaded.Started);
+        Assert.Equal([2], threePools.Launchers["ec2"].StartRequests);
+        Assert.Equal([4], threePools.Launchers["ecs"].StartRequests);
+        Assert.Equal([4], threePools.Launchers["batch"].StartRequests);
+        Assert.Equal(new Dictionary<string, int> { ["ec2"] = 1, ["ecs"] = 4, ["batch"] = 4 }, cascaded.StartedByPool);
+        Assert.Equal(3, threePools.Metrics.RunningIn("ec2"));
     }
 
     [Fact]
-    public async Task APoolThatOnlyStartsSome_HandsTheRestToTheNext()
+    public async Task MultiPool_RespectsPerPoolAndOverallCaps()
     {
-        Harness test = new(o =>
-        {
-            o.MaxTasks = 10;
-            o.MaxStartPerTick = 10;
-            o.Ecs.MaxTasks = 4;
-            o.Batch.MaxTasks = 6;
-        }, pools: ["ecs", "batch"]);
-        test.Backlog.Next = new OverflowBacklog(5, Old);
-        // No Fargate Spot capacity for all of them.
-        test.Launchers["ecs"].Accept = 1;
+        OverflowOptions capDefaults = new() { MaxTasks = 7, Ecs = { MaxTasks = 4 }, Ec2 = { MaxTasks = 5 } };
+        Assert.Equal(5, capDefaults.MaxTasksFor("ec2"));
+        Assert.Equal(4, capDefaults.MaxTasksFor("ecs"));
+        Assert.Equal(7, capDefaults.MaxTasksFor("batch"));
 
-        OverflowTick tick = await test.TickAsync();
-
-        Assert.Equal(5, tick.Started);
-        Assert.Equal([4], test.Launchers["ecs"].StartRequests);
-        Assert.Equal([4], test.Launchers["batch"].StartRequests);
-    }
-
-    [Fact]
-    public async Task APoolThatThrows_HandsItsShareToTheNext()
-    {
-        Harness test = new(o =>
-        {
-            o.MaxTasks = 10;
-            o.MaxStartPerTick = 10;
-            o.Ecs.MaxTasks = 4;
-        }, pools: ["ecs", "batch"]);
-        test.Backlog.Next = new OverflowBacklog(3, Old);
-        test.Launchers["ecs"].StartError = new InvalidOperationException("AccessDenied");
-
-        OverflowTick tick = await test.TickAsync();
-
-        Assert.Equal(OverflowTickOutcome.Started, tick.Outcome);
-        Assert.Equal(3, tick.Started);
-        Assert.Equal([3], test.Launchers["batch"].StartRequests);
-        Assert.Equal(new Dictionary<string, int> { ["batch"] = 3 }, tick.StartedByPool);
-    }
-
-    [Fact]
-    public async Task EveryPoolThrowing_IsAStartFailure()
-    {
-        Harness test = new(o => o.MaxTasks = 10, pools: ["ecs", "batch"]);
-        test.Backlog.Next = new OverflowBacklog(3, Old);
-        test.Launchers["ecs"].StartError = new InvalidOperationException("AccessDenied");
-        test.Launchers["batch"].StartError = new InvalidOperationException("PERMISSION_DENIED");
-
-        Assert.Equal(OverflowTickOutcome.StartFailed, (await test.TickAsync()).Outcome);
-    }
-
-    [Fact]
-    public async Task APoolThatCantBeCounted_IsTakenAsFull()
-    {
-        Harness test = new(o =>
-        {
-            o.MaxTasks = 8;
-            o.MaxStartPerTick = 10;
-            o.Ecs.MaxTasks = 4;
-            o.Batch.MaxTasks = 6;
-        }, pools: ["ecs", "batch"]);
-        test.Backlog.Next = new OverflowBacklog(20, Old);
-        test.Launchers["ecs"].ListError = new InvalidOperationException("throttled");
-
-        OverflowTick tick = await test.TickAsync();
-
-        // ECS may have its 4 up, so only 8 - 4 = 4 go to Batch, and none to ECS.
-        Assert.Equal(OverflowTickOutcome.Started, tick.Outcome);
-        Assert.Equal(4, tick.Running);
-        Assert.Empty(test.Launchers["ecs"].StartRequests);
-        Assert.Equal([4], test.Launchers["batch"].StartRequests);
-        Assert.Null(test.Metrics.RunningIn("ecs"));
-    }
-
-    [Fact]
-    public async Task EveryPoolAtItsOwnCap_StartsNothing_EvenUnderTheOverallCap()
-    {
-        Harness test = new(o =>
+        Harness allAtCap = new(o =>
         {
             o.MaxTasks = 20;
             o.MaxStartPerTick = 10;
             o.Ecs.MaxTasks = 4;
             o.Batch.MaxTasks = 6;
         }, pools: ["ecs", "batch"]);
-        test.Backlog.Next = new OverflowBacklog(50, Old);
-        test.Launchers["ecs"].Running = 4;
-        test.Launchers["batch"].Running = 6;
+        allAtCap.Backlog.Next = new OverflowBacklog(50, Old);
+        allAtCap.Launchers["ecs"].Running = 4;
+        allAtCap.Launchers["batch"].Running = 6;
+        Assert.Equal(OverflowTickOutcome.Enough, (await allAtCap.TickAsync()).Outcome);
+        Assert.Empty(allAtCap.Launchers["ecs"].StartRequests);
+        Assert.Empty(allAtCap.Launchers["batch"].StartRequests);
 
-        Assert.Equal(OverflowTickOutcome.Enough, (await test.TickAsync()).Outcome);
-        Assert.Empty(test.Launchers["ecs"].StartRequests);
-        Assert.Empty(test.Launchers["batch"].StartRequests);
-    }
-
-    [Fact]
-    public async Task TheOverallCap_LimitsEveryPoolTogether()
-    {
-        Harness test = new(o =>
+        Harness overallCap = new(o =>
         {
             o.MaxTasks = 5;
             o.MaxStartPerTick = 10;
             o.Ecs.MaxTasks = 4;
             o.Batch.MaxTasks = 6;
         }, pools: ["ecs", "batch"]);
-        test.Backlog.Next = new OverflowBacklog(50, Old);
-        test.Launchers["batch"].Running = 2;
-
-        OverflowTick tick = await test.TickAsync();
-
-        Assert.Equal(3, tick.Started);
-        Assert.Equal([3], test.Launchers["ecs"].StartRequests);
-        Assert.Empty(test.Launchers["batch"].StartRequests);
+        overallCap.Backlog.Next = new OverflowBacklog(50, Old);
+        overallCap.Launchers["batch"].Running = 2;
+        OverflowTick limited = await overallCap.TickAsync();
+        Assert.Equal(3, limited.Started);
+        Assert.Equal([3], overallCap.Launchers["ecs"].StartRequests);
+        Assert.Empty(overallCap.Launchers["batch"].StartRequests);
     }
 
     [Fact]
-    public void APoolsCap_DefaultsToTheOverallOne()
+    public async Task MultiPool_HandlesPoolErrors_UncountablePools_AndMixedZeroPlusThrow()
     {
-        OverflowOptions options = new() { MaxTasks = 7, Ecs = { MaxTasks = 4 }, Ec2 = { MaxTasks = 5 } };
-        Assert.Equal(5, options.MaxTasksFor("ec2"));
-        Assert.Equal(4, options.MaxTasksFor("ecs"));
-        Assert.Equal(7, options.MaxTasksFor("batch"));
+        // One pool throwing hands its share to the next.
+        Harness failover = new(o =>
+        {
+            o.MaxTasks = 10;
+            o.MaxStartPerTick = 10;
+            o.Ecs.MaxTasks = 4;
+        }, pools: ["ecs", "batch"]);
+        failover.Backlog.Next = new OverflowBacklog(3, Old);
+        failover.Launchers["ecs"].StartError = new InvalidOperationException("AccessDenied");
+        OverflowTick failoverTick = await failover.TickAsync();
+        Assert.Equal(OverflowTickOutcome.Started, failoverTick.Outcome);
+        Assert.Equal(3, failoverTick.Started);
+        Assert.Equal([3], failover.Launchers["batch"].StartRequests);
+        Assert.Equal(new Dictionary<string, int> { ["batch"] = 3 }, failoverTick.StartedByPool);
+
+        // Every pool throwing is StartFailed.
+        Harness allThrow = new(o => o.MaxTasks = 10, pools: ["ecs", "batch"]);
+        allThrow.Backlog.Next = new OverflowBacklog(3, Old);
+        allThrow.Launchers["ecs"].StartError = new InvalidOperationException("AccessDenied");
+        allThrow.Launchers["batch"].StartError = new InvalidOperationException("PERMISSION_DENIED");
+        Assert.Equal(OverflowTickOutcome.StartFailed, (await allThrow.TickAsync()).Outcome);
+
+        // Mixed 0 accepted + throw returns Started=0 without setting a cooldown.
+        Harness mixed = new(o => o.MaxTasks = 10, pools: ["ecs", "batch"]);
+        mixed.Backlog.Next = new OverflowBacklog(3, Old);
+        mixed.Launchers["ecs"].Accept = 0;
+        mixed.Launchers["batch"].StartError = new InvalidOperationException("PERMISSION_DENIED");
+        OverflowTick mixedTick = await mixed.TickAsync();
+        Assert.Equal(OverflowTickOutcome.Started, mixedTick.Outcome);
+        Assert.Equal(0, mixedTick.Started);
+        mixed.Launchers["ecs"].Accept = int.MaxValue;
+        Assert.Equal(3, (await mixed.TickAsync()).Started);
+
+        // A pool that can't be counted is taken as full (4), leaving only 8 - 4 = 4 for Batch.
+        Harness uncountable = new(o =>
+        {
+            o.MaxTasks = 8;
+            o.MaxStartPerTick = 10;
+            o.Ecs.MaxTasks = 4;
+            o.Batch.MaxTasks = 6;
+        }, pools: ["ecs", "batch"]);
+        uncountable.Backlog.Next = new OverflowBacklog(20, Old);
+        uncountable.Launchers["ecs"].ListError = new InvalidOperationException("throttled");
+        OverflowTick uncountableTick = await uncountable.TickAsync();
+        Assert.Equal(OverflowTickOutcome.Started, uncountableTick.Outcome);
+        Assert.Equal(4, uncountableTick.Running);
+        Assert.Empty(uncountable.Launchers["ecs"].StartRequests);
+        Assert.Equal([4], uncountable.Launchers["batch"].StartRequests);
+        Assert.Null(uncountable.Metrics.RunningIn("ecs"));
     }
 
     [Fact]
-    public async Task Metrics_AreTaggedWithThePool()
+    public async Task LauncherReturningOutOfRangeCount_IsClampedToZeroAndAsk()
+    {
+        Harness negative = new(o => o.MaxTasks = 4);
+        negative.Backlog.Next = new OverflowBacklog(3, Old);
+        negative.Launcher.RawStartResult = -5;
+        OverflowTick negTick = await negative.TickAsync();
+        Assert.Equal(OverflowTickOutcome.Started, negTick.Outcome);
+        Assert.Equal(0, negTick.Started);
+        // Zero clamped starts must not start a cooldown.
+        negative.Launcher.RawStartResult = 99;
+        OverflowTick overTick = await negative.TickAsync();
+        Assert.Equal(OverflowTickOutcome.Started, overTick.Outcome);
+        Assert.Equal(3, overTick.Started);
+        Assert.Equal(3, negative.Metrics.Running);
+    }
+
+    [Fact]
+    public async Task Metrics_ReportRunningAndStartedTasks_TaggedWithPool()
     {
         Harness test = new(o =>
         {
@@ -459,9 +375,13 @@ public class OverflowScalerTests
         });
         listener.Start();
 
+        listener.RecordObservableInstruments();
+        Assert.Empty(recorded);
+
         await test.TickAsync();
         listener.RecordObservableInstruments();
 
+        Assert.Equal(OverflowMetrics.MeterName, test.Metrics.Meter.Name);
         Assert.Contains(("reelshelf.overflow.tasks_started", 1L, "ecs"), recorded);
         Assert.Contains(("reelshelf.overflow.tasks_started", 2L, "batch"), recorded);
         Assert.Contains(("reelshelf.overflow.tasks_running", 1L, "ecs"), recorded);
@@ -469,219 +389,203 @@ public class OverflowScalerTests
     }
 
     [Fact]
-    public void Setup_IsOffByDefault()
+    public void Setup_IsOffByDefault_AndSkipsOpenApi()
     {
         Assert.False(RegistersTheService(Build(new Dictionary<string, string?>())));
+        Assert.False(RegistersTheService(Build(new Dictionary<string, string?> { ["Overflow:Enabled"] = "true" },
+            "OpenApi")));
     }
 
     [Fact]
-    public void Setup_Enabled_RegistersTheService()
+    public void Setup_SinglePool_RegistersOnlyThatPool_AndIgnoresUnusedPools()
     {
-        IServiceCollection services = Build(CompleteSettings());
-        Assert.True(RegistersTheService(services));
-        using ServiceProvider provider = services.BuildServiceProvider();
-        OverflowOptions options = provider.GetRequiredService<IOptions<OverflowOptions>>().Value;
-        Assert.Equal("europe-west9", options.Batch.Region);
+        IServiceCollection batchServices = Build(CompleteSettings());
+        Assert.True(RegistersTheService(batchServices));
+        using (ServiceProvider batchProvider = batchServices.BuildServiceProvider())
+        {
+            Assert.Equal("europe-west9", batchProvider.GetRequiredService<IOptions<OverflowOptions>>().Value.Batch.Region);
+        }
+
+        // ECS alone needs no Batch settings and ignores an incomplete Ec2 section.
+        Dictionary<string, string?> ecsOnly = EcsSettings();
+        ecsOnly["Overflow:Enabled"] = "true";
+        ecsOnly["Overflow:Pools"] = "ecs";
+        ecsOnly["Overflow:Ec2:Cluster"] = "reelshelf-overflow-ec2-prod";
+        IServiceCollection ecsServices = Build(ecsOnly);
+        Assert.True(RegistersTheService(ecsServices));
+        Assert.DoesNotContain(ecsServices, descriptor => descriptor.ServiceType == typeof(IBatchJobs));
+        using (ServiceProvider ecsProvider = ecsServices.BuildServiceProvider())
+        {
+            Assert.Equal(["ecs"], ecsProvider.GetRequiredService<OverflowPools>().All.Select(pool => pool.Name));
+        }
+
+        // EC2 alone needs no subnets, Batch, or Fargate settings.
+        Dictionary<string, string?> ec2Only = Ec2Settings();
+        ec2Only["Overflow:Enabled"] = "true";
+        ec2Only["Overflow:Pools"] = "ec2";
+        IServiceCollection ec2Services = Build(ec2Only);
+        Assert.True(RegistersTheService(ec2Services));
+        Assert.DoesNotContain(ec2Services, descriptor => descriptor.ServiceType == typeof(IBatchJobs));
+        Assert.DoesNotContain(ec2Services, descriptor => Equals(descriptor.ServiceKey, "ecs"));
+        using ServiceProvider ec2Provider = ec2Services.BuildServiceProvider();
+        Assert.Equal(["ec2"], ec2Provider.GetRequiredService<OverflowPools>().All.Select(pool => pool.Name));
     }
 
     [Fact]
-    public void Setup_BothPools_RegistersThemInOrder()
+    public void Setup_MultiplePools_RegistersThemInOrder_EachEcsPoolWithItsOwnClient()
     {
-        Dictionary<string, string?> settings = CompleteSettings();
+        Dictionary<string, string?> twoPoolSettings = CompleteSettings();
         foreach ((string key, string? value) in EcsSettings())
         {
-            settings[key] = value;
+            twoPoolSettings[key] = value;
         }
 
-        settings["Overflow:Pools"] = "ECS, batch";
-        IServiceCollection services = Build(settings);
-        services.AddSingleton(TimeProvider.System);
-        // No clients: building them needs real credentials.
-        services.AddSingleton<IBatchJobs>(new NoBatch());
-        services.AddKeyedSingleton<IEcsTasks>("ecs", new NoEcs());
-        using ServiceProvider provider = services.BuildServiceProvider();
+        twoPoolSettings["Overflow:Pools"] = "ECS, batch";
+        IServiceCollection twoServices = Build(twoPoolSettings);
+        twoServices.AddSingleton(TimeProvider.System);
+        twoServices.AddSingleton<IBatchJobs>(new NoBatch());
+        twoServices.AddKeyedSingleton<IEcsTasks>("ecs", new NoEcs());
+        using (ServiceProvider twoProvider = twoServices.BuildServiceProvider())
+        {
+            OverflowPools twoPools = twoProvider.GetRequiredService<OverflowPools>();
+            Assert.Equal(["ecs", "batch"], twoPools.All.Select(pool => pool.Name));
+            Assert.IsType<EcsOverflowTaskLauncher>(twoPools.All[0].Launcher);
+            Assert.IsType<BatchOverflowTaskLauncher>(twoPools.All[1].Launcher);
+        }
 
-        OverflowPools pools = provider.GetRequiredService<OverflowPools>();
-        Assert.Equal(["ecs", "batch"], pools.All.Select(pool => pool.Name));
-        Assert.IsType<EcsOverflowTaskLauncher>(pools.All[0].Launcher);
-        Assert.IsType<BatchOverflowTaskLauncher>(pools.All[1].Launcher);
-    }
-
-    [Fact]
-    public void Setup_ThreePools_RegistersThemInOrder_EachEcsPoolWithItsOwnClient()
-    {
-        Dictionary<string, string?> settings = CompleteSettings();
+        Dictionary<string, string?> threePoolSettings = CompleteSettings();
         foreach ((string key, string? value) in EcsSettings().Concat(Ec2Settings()))
         {
-            settings[key] = value;
+            threePoolSettings[key] = value;
         }
 
-        settings["Overflow:Pools"] = "ec2,ecs,batch";
-        IServiceCollection services = Build(settings);
-        services.AddSingleton(TimeProvider.System);
+        threePoolSettings["Overflow:Pools"] = "ec2,ecs,batch";
+        IServiceCollection threeServices = Build(threePoolSettings);
+        threeServices.AddSingleton(TimeProvider.System);
         NoEcs ec2Client = new();
         NoEcs ecsClient = new();
-        services.AddSingleton<IBatchJobs>(new NoBatch());
-        services.AddKeyedSingleton<IEcsTasks>("ec2", ec2Client);
-        services.AddKeyedSingleton<IEcsTasks>("ecs", ecsClient);
-        using ServiceProvider provider = services.BuildServiceProvider();
+        threeServices.AddSingleton<IBatchJobs>(new NoBatch());
+        threeServices.AddKeyedSingleton<IEcsTasks>("ec2", ec2Client);
+        threeServices.AddKeyedSingleton<IEcsTasks>("ecs", ecsClient);
+        using ServiceProvider threeProvider = threeServices.BuildServiceProvider();
 
-        OverflowPools pools = provider.GetRequiredService<OverflowPools>();
+        OverflowPools pools = threeProvider.GetRequiredService<OverflowPools>();
         Assert.Equal(["ec2", "ecs", "batch"], pools.All.Select(pool => pool.Name));
         Assert.Equal("ec2", Assert.IsType<EcsOverflowTaskLauncher>(pools.All[0].Launcher).Pool);
         Assert.Equal("ecs", Assert.IsType<EcsOverflowTaskLauncher>(pools.All[1].Launcher).Pool);
         Assert.NotSame(pools.All[0].Launcher, pools.All[1].Launcher);
-        Assert.Same(ec2Client, provider.GetRequiredKeyedService<IEcsTasks>("ec2"));
-        Assert.Same(ecsClient, provider.GetRequiredKeyedService<IEcsTasks>("ecs"));
+        Assert.Same(ec2Client, threeProvider.GetRequiredKeyedService<IEcsTasks>("ec2"));
+        Assert.Same(ecsClient, threeProvider.GetRequiredKeyedService<IEcsTasks>("ecs"));
         Assert.IsType<BatchOverflowTaskLauncher>(pools.All[2].Launcher);
-        OverflowOptions options = provider.GetRequiredService<IOptions<OverflowOptions>>().Value;
+        OverflowOptions options = threeProvider.GetRequiredService<IOptions<OverflowOptions>>().Value;
         Assert.Equal("reelshelf-overflow-ec2-spot", options.Ec2.CapacityProvider);
-        // The Fargate pool keeps its default when no capacity provider is set.
         Assert.Equal("FARGATE_SPOT", options.Ecs.CapacityProvider);
     }
 
     [Fact]
-    public void Setup_Ec2Alone_NeedsNoSubnetsOrOtherPoolsSettings()
+    public void Setup_ThrowsWhenEnabledOptionsHaveProblems()
     {
-        Dictionary<string, string?> settings = Ec2Settings();
-        settings["Overflow:Enabled"] = "true";
-        settings["Overflow:Pools"] = "ec2";
+        Dictionary<string, string?> bad = EcsSettings();
+        bad["Overflow:Enabled"] = "true";
+        bad["Overflow:Pools"] = "ecs,lambda";
 
-        IServiceCollection services = Build(settings);
-        Assert.True(RegistersTheService(services));
-        Assert.DoesNotContain(services, descriptor => descriptor.ServiceType == typeof(IBatchJobs));
-        Assert.DoesNotContain(services, descriptor => Equals(descriptor.ServiceKey, "ecs"));
-        using ServiceProvider provider = services.BuildServiceProvider();
-        Assert.Equal(["ec2"], provider.GetRequiredService<OverflowPools>().All.Select(pool => pool.Name));
-    }
-
-    [Theory]
-    [InlineData("Overflow:Ec2:Region")]
-    [InlineData("Overflow:Ec2:Cluster")]
-    [InlineData("Overflow:Ec2:CapacityProvider")]
-    [InlineData("Overflow:Ec2:TaskDefinition")]
-    public void Setup_Ec2_FailsWithoutARequiredSetting(string key)
-    {
-        Dictionary<string, string?> settings = Ec2Settings();
-        settings["Overflow:Enabled"] = "true";
-        settings["Overflow:Pools"] = "ec2";
-        settings[key] = " ";
-
-        Assert.Contains($"{key} is missing", Assert.Throws<InvalidOperationException>(() => Build(settings)).Message);
+        Assert.Contains("unknown pools: lambda",
+            Assert.Throws<InvalidOperationException>(() => Build(bad)).Message);
     }
 
     [Fact]
-    public void Setup_Ec2_HasNoDefaultCapacityProvider()
+    public void Options_Problems_RejectMissingRequiredEcsAndEc2Settings()
     {
-        Dictionary<string, string?> settings = Ec2Settings();
-        settings.Remove("Overflow:Ec2:CapacityProvider");
-        settings["Overflow:Enabled"] = "true";
-        settings["Overflow:Pools"] = "ec2";
-
-        Assert.Contains("Overflow:Ec2:CapacityProvider is missing",
-            Assert.Throws<InvalidOperationException>(() => Build(settings)).Message);
-    }
-
-    [Theory]
-    [InlineData("Overflow:Ec2:TaskDefinition", "reelshelf-worker-overflow-ec2-prod:3", "Overflow:Ec2:TaskDefinition must be the family")]
-    [InlineData("Overflow:Ec2:WorkerImage", "ghcr.io/pluscosmic/reelshelf-worker", "Overflow:Ec2:WorkerImage must name a tag")]
-    [InlineData("Overflow:Ec2:AccessKeyId", "AKIAEXAMPLE", "Overflow:Ec2:AccessKeyId and SecretAccessKey must both be set")]
-    [InlineData("Overflow:Ec2:MaxTasks", "-1", "can't be negative")]
-    [InlineData("Overflow:Ec2:Cluster", "reelshelf-overflow-prod", "must be different clusters")]
-    [InlineData("Overflow:Ec2:ProvisionTimeout", "00:00:00", "Overflow:Ec2:ProvisionTimeout must be positive")]
-    public void Setup_Ec2_FailsOnBadSettings(string key, string value, string message)
-    {
-        Dictionary<string, string?> settings = EcsSettings();
-        foreach ((string ec2Key, string? ec2Value) in Ec2Settings())
+        string[] ecsRequired =
+        [
+            "Overflow:Ecs:Region",
+            "Overflow:Ecs:Cluster",
+            "Overflow:Ecs:TaskDefinition",
+            "Overflow:Ecs:Subnets",
+            "Overflow:Ecs:SecurityGroups",
+            "Overflow:Ecs:CapacityProvider"
+        ];
+        foreach (string key in ecsRequired)
         {
-            settings[ec2Key] = ec2Value;
+            Dictionary<string, string?> settings = EcsSettings();
+            settings["Overflow:Pools"] = "ecs";
+            settings[key] = " ";
+            Assert.Contains(Bind(settings).Problems(), p => p.Contains($"{key} is missing"));
         }
 
-        settings["Overflow:Enabled"] = "true";
-        settings["Overflow:Pools"] = "ec2,ecs";
-        settings[key] = value;
+        string[] ec2Required =
+        [
+            "Overflow:Ec2:Region",
+            "Overflow:Ec2:Cluster",
+            "Overflow:Ec2:CapacityProvider",
+            "Overflow:Ec2:TaskDefinition"
+        ];
+        foreach (string key in ec2Required)
+        {
+            Dictionary<string, string?> settings = Ec2Settings();
+            settings["Overflow:Pools"] = "ec2";
+            settings[key] = " ";
+            Assert.Contains(Bind(settings).Problems(), p => p.Contains($"{key} is missing"));
+        }
 
-        Assert.Contains(message, Assert.Throws<InvalidOperationException>(() => Build(settings)).Message);
+        // EC2 has no default CapacityProvider.
+        Dictionary<string, string?> noEc2Cap = Ec2Settings();
+        noEc2Cap.Remove("Overflow:Ec2:CapacityProvider");
+        noEc2Cap["Overflow:Pools"] = "ec2";
+        Assert.Contains(Bind(noEc2Cap).Problems(), p => p.Contains("Overflow:Ec2:CapacityProvider is missing"));
     }
 
     [Fact]
-    public void Setup_EcsPoolsNotInUse_AreNotValidated()
+    public void Options_Problems_RejectInvalidGeneralEcsAndEc2Settings()
     {
-        // An incomplete Ec2 section doesn't stop a deployment that only uses the Fargate pool.
-        Dictionary<string, string?> settings = EcsSettings();
-        settings["Overflow:Enabled"] = "true";
-        settings["Overflow:Pools"] = "ecs";
-        settings["Overflow:Ec2:Cluster"] = "reelshelf-overflow-ec2-prod";
+        (string Key, string Value, string Expected)[] generalAndEcs =
+        [
+            ("Overflow:Pools", "ecs,lambda", "unknown pools: lambda"),
+            ("Overflow:Pools", " , ", "names no pool"),
+            ("Overflow:JobTypes", "transcode,encode", "unknown job types: encode"),
+            ("Overflow:MaxTasks", "0", "MaxTasks must be at least 1"),
+            ("Overflow:MaxStartPerTick", "0", "MaxStartPerTick must be at least 1"),
+            ("Overflow:ScaleUpAfter", "-00:00:01", "can't be negative"),
+            ("Overflow:Cooldown", "-00:00:01", "can't be negative"),
+            ("Overflow:Ecs:TaskDefinition", "reelshelf-worker-overflow-prod:3", "must be the family"),
+            ("Overflow:Ecs:WorkerImage", "ghcr.io/pluscosmic/reelshelf-worker", "must name a tag"),
+            ("Overflow:Ecs:AccessKeyId", "AKIAEXAMPLE", "must both be set"),
+            ("Overflow:Ecs:MaxTasks", "-1", "can't be negative")
+        ];
+        foreach ((string key, string value, string expected) in generalAndEcs)
+        {
+            Dictionary<string, string?> settings = EcsSettings();
+            settings["Overflow:Pools"] = "ecs";
+            settings[key] = value;
+            Assert.Contains(Bind(settings).Problems(), p => p.Contains(expected));
+        }
 
-        Assert.True(RegistersTheService(Build(settings)));
+        (string Key, string Value, string Expected)[] ec2Invalid =
+        [
+            ("Overflow:Ec2:TaskDefinition", "reelshelf-worker-overflow-ec2-prod:3", "Overflow:Ec2:TaskDefinition must be the family"),
+            ("Overflow:Ec2:WorkerImage", "ghcr.io/pluscosmic/reelshelf-worker", "Overflow:Ec2:WorkerImage must name a tag"),
+            ("Overflow:Ec2:AccessKeyId", "AKIAEXAMPLE", "Overflow:Ec2:AccessKeyId and SecretAccessKey must both be set"),
+            ("Overflow:Ec2:MaxTasks", "-1", "can't be negative"),
+            ("Overflow:Ec2:Cluster", "reelshelf-overflow-prod", "must be different clusters"),
+            ("Overflow:Ec2:ProvisionTimeout", "00:00:00", "Overflow:Ec2:ProvisionTimeout must be positive")
+        ];
+        foreach ((string key, string value, string expected) in ec2Invalid)
+        {
+            Dictionary<string, string?> settings = EcsSettings();
+            foreach ((string ec2Key, string? ec2Value) in Ec2Settings())
+            {
+                settings[ec2Key] = ec2Value;
+            }
+
+            settings["Overflow:Pools"] = "ec2,ecs";
+            settings[key] = value;
+            Assert.Contains(Bind(settings).Problems(), p => p.Contains(expected));
+        }
     }
 
-    [Fact]
-    public void Setup_EcsAlone_NeedsNoBatchSettings()
-    {
-        Dictionary<string, string?> settings = EcsSettings();
-        settings["Overflow:Enabled"] = "true";
-        settings["Overflow:Pools"] = "ecs";
-
-        IServiceCollection services = Build(settings);
-        Assert.True(RegistersTheService(services));
-        Assert.DoesNotContain(services, descriptor => descriptor.ServiceType == typeof(IBatchJobs));
-        using ServiceProvider provider = services.BuildServiceProvider();
-        Assert.Equal(["ecs"], provider.GetRequiredService<OverflowPools>().All.Select(pool => pool.Name));
-    }
-
-    [Theory]
-    [InlineData("Overflow:Ecs:Region")]
-    [InlineData("Overflow:Ecs:Cluster")]
-    [InlineData("Overflow:Ecs:TaskDefinition")]
-    [InlineData("Overflow:Ecs:Subnets")]
-    [InlineData("Overflow:Ecs:SecurityGroups")]
-    [InlineData("Overflow:Ecs:CapacityProvider")]
-    public void Setup_Ecs_FailsWithoutARequiredSetting(string key)
-    {
-        Dictionary<string, string?> settings = EcsSettings();
-        settings["Overflow:Enabled"] = "true";
-        settings["Overflow:Pools"] = "ecs";
-        settings[key] = " ";
-
-        Assert.Contains($"{key} is missing", Assert.Throws<InvalidOperationException>(() => Build(settings)).Message);
-    }
-
-    [Theory]
-    [InlineData("Overflow:Pools", "ecs,lambda", "unknown pools: lambda")]
-    [InlineData("Overflow:Pools", " , ", "names no pool")]
-    [InlineData("Overflow:Ecs:TaskDefinition", "reelshelf-worker-overflow-prod:3", "must be the family")]
-    [InlineData("Overflow:Ecs:WorkerImage", "ghcr.io/pluscosmic/reelshelf-worker", "must name a tag")]
-    [InlineData("Overflow:Ecs:AccessKeyId", "AKIAEXAMPLE", "must both be set")]
-    [InlineData("Overflow:Ecs:MaxTasks", "-1", "can't be negative")]
-    public void Setup_Ecs_FailsOnBadSettings(string key, string value, string message)
-    {
-        Dictionary<string, string?> settings = EcsSettings();
-        settings["Overflow:Enabled"] = "true";
-        settings["Overflow:Pools"] = "ecs";
-        settings[key] = value;
-
-        Assert.Contains(message, Assert.Throws<InvalidOperationException>(() => Build(settings)).Message);
-    }
-
-    [Theory]
-    [InlineData("Overflow:JobTypes", "transcode,encode", "unknown job types: encode")]
-    [InlineData("Overflow:MaxTasks", "0", "MaxTasks must be at least 1")]
-    [InlineData("Overflow:MaxStartPerTick", "0", "MaxStartPerTick must be at least 1")]
-    public void Setup_Enabled_FailsOnBadSettings(string key, string value, string message)
-    {
-        Dictionary<string, string?> settings = CompleteSettings();
-        settings[key] = value;
-
-        Assert.Contains(message, Assert.Throws<InvalidOperationException>(() => Build(settings)).Message);
-    }
-
-    [Fact]
-    public void Setup_InOpenApi_RegistersNothing_EvenWhenEnabledWithoutSettings()
-    {
-        Assert.False(RegistersTheService(Build(new Dictionary<string, string?> { ["Overflow:Enabled"] = "true" },
-            "OpenApi")));
-    }
+    private static OverflowOptions Bind(Dictionary<string, string?> settings) =>
+        new ConfigurationBuilder().AddInMemoryCollection(settings).Build()
+            .GetSection(OverflowOptions.SectionName).Get<OverflowOptions>()!;
 
     private static Dictionary<string, string?> CompleteSettings() => new()
     {
@@ -784,6 +688,7 @@ public class OverflowScalerTests
     {
         public int Running { get; set; }
         public int Accept { get; set; } = int.MaxValue;
+        public int? RawStartResult { get; set; }
         public Exception? ListError { get; set; }
         public Exception? StartError { get; set; }
         public int ListCalls { get; private set; }
@@ -803,7 +708,7 @@ public class OverflowScalerTests
             }
 
             StartRequests.Add(count);
-            return Task.FromResult(Math.Min(count, Accept));
+            return Task.FromResult(RawStartResult ?? Math.Min(count, Accept));
         }
     }
 

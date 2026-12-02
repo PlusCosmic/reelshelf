@@ -8,27 +8,22 @@ namespace Reelshelf.Test.ApexLegends;
 public class LegendHudCropperTests
 {
     [Fact]
-    public async Task CropOwnerPanel_CutsTheBottomLeftPanel_AndEnlargesIt()
+    public async Task CropOwnerPanelAndOverview_Transform1080p_AndLeaveSmallerFramesAlone()
     {
-        LegendFrame frame = await TestFrames.JpegAsync(1920, 1080);
+        LegendFrame frame1080p = await TestFrames.JpegAsync(1920, 1080);
 
-        LegendFrame panel = await LegendHudCropper.CropOwnerPanelAsync(frame, CancellationToken.None);
-
+        LegendFrame panel = await LegendHudCropper.CropOwnerPanelAsync(frame1080p, CancellationToken.None);
         Assert.Equal("image/jpeg", panel.MediaType);
         Assert.Equal([0xFF, 0xD8], panel.Data[..2]);
-        IMediaAnalysis analysis = await FFProbe.AnalyseAsync(new MemoryStream(panel.Data));
+        IMediaAnalysis panelAnalysis = await FFProbe.AnalyseAsync(new MemoryStream(panel.Data));
         // 23.4% by 17% of 1080p is about 449×184, rounded to even for JPEG, then 3×.
-        Assert.InRange(analysis.PrimaryVideoStream!.Width, 1340, 1350);
-        Assert.InRange(analysis.PrimaryVideoStream.Height, 548, 556);
-    }
+        Assert.InRange(panelAnalysis.PrimaryVideoStream!.Width, 1340, 1350);
+        Assert.InRange(panelAnalysis.PrimaryVideoStream.Height, 548, 556);
 
-    [Fact]
-    public async Task Overview_HalvesA1080pFrame_AndLeavesSmallerFramesAlone()
-    {
-        LegendFrame overview = await LegendHudCropper.OverviewAsync(await TestFrames.JpegAsync(1920, 1080), CancellationToken.None);
-        IMediaAnalysis analysis = await FFProbe.AnalyseAsync(new MemoryStream(overview.Data));
-        Assert.Equal(960, analysis.PrimaryVideoStream!.Width);
-        Assert.Equal(540, analysis.PrimaryVideoStream.Height);
+        LegendFrame overview = await LegendHudCropper.OverviewAsync(frame1080p, CancellationToken.None);
+        IMediaAnalysis overviewAnalysis = await FFProbe.AnalyseAsync(new MemoryStream(overview.Data));
+        Assert.Equal(960, overviewAnalysis.PrimaryVideoStream!.Width);
+        Assert.Equal(540, overviewAnalysis.PrimaryVideoStream.Height);
 
         LegendFrame small = await LegendHudCropper.OverviewAsync(await TestFrames.JpegAsync(640, 360), CancellationToken.None);
         Assert.Equal(640, (await FFProbe.AnalyseAsync(new MemoryStream(small.Data))).PrimaryVideoStream!.Width);

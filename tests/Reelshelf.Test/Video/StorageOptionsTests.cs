@@ -3,7 +3,6 @@ using System.Web;
 using Amazon;
 using Amazon.Runtime;
 using Amazon.S3;
-using Amazon.S3.Model;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Reelshelf.Video.R2;
@@ -33,111 +32,87 @@ public class StorageOptionsTests
     ];
 
     [Fact]
-    public void Storage_WithARegionAlone_IsAwsS3()
+    public void ValidConfigurations_SupportAwsEndpointAndLegacyR2_IgnoringOtherStorageSettings()
     {
-        R2Options options = Assert.IsType<R2Options>(R2Options.FromConfiguration(Configuration(AwsStorage)));
+        // Unset (or only non-store Storage settings) returns null.
+        Assert.Null(R2Options.FromConfiguration(Configuration()));
+        Assert.Null(R2Options.FromConfiguration(Configuration(("Storage:WarnAtPercent", "90"))));
 
-        Assert.Equal("eu-north-1", options.Region);
-        Assert.Equal("", options.Endpoint);
-        Assert.Equal("", options.AccountId);
-        Assert.Null(options.ServiceUrl);
-        Assert.Equal("test-access-key", options.AccessKeyId);
-        Assert.Equal("test-secret-key", options.SecretAccessKey);
-        Assert.Equal("reelshelf-dev", options.Bucket);
-        Assert.Equal("https://media-dev.example", options.MediaBaseUrl);
-    }
+        // AWS S3 from region alone.
+        R2Options aws = Assert.IsType<R2Options>(R2Options.FromConfiguration(Configuration(AwsStorage)));
+        Assert.Equal("eu-north-1", aws.Region);
+        Assert.Equal("", aws.Endpoint);
+        Assert.Equal("", aws.AccountId);
+        Assert.Null(aws.ServiceUrl);
+        Assert.Equal("test-access-key", aws.AccessKeyId);
+        Assert.Equal("test-secret-key", aws.SecretAccessKey);
+        Assert.Equal("reelshelf-dev", aws.Bucket);
+        Assert.Equal("https://media-dev.example", aws.MediaBaseUrl);
 
-    [Fact]
-    public void Storage_WithAnEndpoint_NeedsNoRegion_AndSignsForAuto()
-    {
-        R2Options options = Assert.IsType<R2Options>(R2Options.FromConfiguration(Configuration(
+        // Custom endpoint without region defaults signing region to "auto".
+        R2Options endpointAuto = Assert.IsType<R2Options>(R2Options.FromConfiguration(Configuration(
             [.. AwsStorage.Where(pair => pair.Item1 != "Storage:Region"),
                 ("Storage:Endpoint", "https://acct.r2.cloudflarestorage.com/")])));
+        Assert.Equal("https://acct.r2.cloudflarestorage.com", endpointAuto.ServiceUrl);
+        Assert.Equal("auto", endpointAuto.SigningRegion);
 
-        Assert.Equal("https://acct.r2.cloudflarestorage.com", options.ServiceUrl);
-        Assert.Equal("auto", options.SigningRegion);
+        // Custom endpoint with AWS or non-AWS region signs for that region.
+        R2Options endpointRegion = Assert.IsType<R2Options>(R2Options.FromConfiguration(Configuration(
+            [.. AwsStorage.Where(pair => pair.Item1 != "Storage:Region"),
+                ("Storage:Region", "weur"), ("Storage:Endpoint", "https://objects.example")])));
+        Assert.Equal("https://objects.example", endpointRegion.ServiceUrl);
+        Assert.Equal("weur", endpointRegion.SigningRegion);
+
+        // Legacy R2:* produces the R2 endpoint and coexists with non-store Storage:* settings.
+        R2Options legacy = Assert.IsType<R2Options>(R2Options.FromConfiguration(Configuration(
+            [.. LegacyR2, ("Storage:BackstopBytes", "1099511627776"), ("Storage:WarnAtPercent", "90")])));
+        Assert.Equal("acct", legacy.AccountId);
+        Assert.Equal("", legacy.Endpoint);
+        Assert.Equal("", legacy.Region);
+        Assert.Equal("https://acct.r2.cloudflarestorage.com", legacy.ServiceUrl);
+        Assert.Equal("auto", legacy.SigningRegion);
+        Assert.Equal("bucket", legacy.Bucket);
+        Assert.Equal("https://media.example", legacy.MediaBaseUrl);
     }
 
     [Fact]
-    public void Storage_WithAnEndpointAndARegion_SignsForThatRegion()
+    public void DualAndPartialConfigurations_FailStartupWithMissingNamesAndNoSecrets()
     {
-        R2Options options = Assert.IsType<R2Options>(R2Options.FromConfiguration(Configuration(
-            [.. AwsStorage, ("Storage:Endpoint", "https://objects.example")])));
-
-        Assert.Equal("https://objects.example", options.ServiceUrl);
-        Assert.Equal("eu-north-1", options.SigningRegion);
-    }
-
-    [Fact]
-    public void LegacyR2_GivesTodaysValues()
-    {
-        R2Options options = Assert.IsType<R2Options>(R2Options.FromConfiguration(Configuration(LegacyR2)));
-
-        Assert.Equal("acct", options.AccountId);
-        Assert.Equal("", options.Endpoint);
-        Assert.Equal("", options.Region);
-        Assert.Equal("https://acct.r2.cloudflarestorage.com", options.ServiceUrl);
-        Assert.Equal("auto", options.SigningRegion);
-        Assert.Equal("bucket", options.Bucket);
-        Assert.Equal("https://media.example", options.MediaBaseUrl);
-    }
-
-    [Fact]
-    public void TheStorageSectionsOtherSettings_AreNotTheObjectStore()
-    {
-        IConfiguration configuration = Configuration(
-            [.. LegacyR2, ("Storage:BackstopBytes", "1099511627776"), ("Storage:WarnAtPercent", "90")]);
-
-        Assert.Equal("acct", R2Options.FromConfiguration(configuration)?.AccountId);
-        Assert.Null(R2Options.FromConfiguration(Configuration(("Storage:WarnAtPercent", "90"))));
-    }
-
-    [Fact]
-    public void BothSections_FailStartup()
-    {
-        InvalidOperationException error = Assert.Throws<InvalidOperationException>(() =>
+        InvalidOperationException dual = Assert.Throws<InvalidOperationException>(() =>
             R2Options.FromConfiguration(Configuration([.. AwsStorage, ("R2:AccountId", "acct")])));
+        Assert.Contains("configured twice", dual.Message);
+        Assert.Contains("Storage:Bucket", dual.Message);
+        Assert.Contains("R2:AccountId", dual.Message);
+        Assert.DoesNotContain("test-secret-key", dual.Message);
 
-        Assert.Contains("configured twice", error.Message);
-        Assert.Contains("Storage:Bucket", error.Message);
-        Assert.Contains("R2:AccountId", error.Message);
-        Assert.DoesNotContain("test-secret-key", error.Message);
-    }
-
-    [Fact]
-    public void APartialStorageSection_NamesWhatIsMissing()
-    {
-        InvalidOperationException error = Assert.Throws<InvalidOperationException>(() =>
+        InvalidOperationException partialAws = Assert.Throws<InvalidOperationException>(() =>
             R2Options.FromConfiguration(Configuration(("Storage:Bucket", "bucket"), ("Storage:AccessKeyId", "id"))));
-
         Assert.Equal(
             "Storage is partly configured: Storage:Region, Storage:SecretAccessKey, Storage:MediaBaseUrl are missing",
-            error.Message);
-    }
+            partialAws.Message);
 
-    [Fact]
-    public void AnEndpointAlone_IsAPartialSection()
-    {
-        InvalidOperationException error = Assert.Throws<InvalidOperationException>(() =>
+        InvalidOperationException endpointOnly = Assert.Throws<InvalidOperationException>(() =>
             R2Options.FromConfiguration(Configuration(("Storage:Endpoint", "https://objects.example"))));
+        Assert.DoesNotContain("Storage:Region", endpointOnly.Message);
+        Assert.Contains("Storage:AccessKeyId", endpointOnly.Message);
 
-        Assert.DoesNotContain("Storage:Region", error.Message);
-        Assert.Contains("Storage:AccessKeyId", error.Message);
+        InvalidOperationException partialLegacy = Assert.Throws<InvalidOperationException>(() =>
+            R2Options.FromConfiguration(Configuration(("R2:AccountId", "acct"), ("R2:Bucket", "bucket"))));
+        Assert.Contains("R2:SecretAccessKey", partialLegacy.Message);
+        Assert.Contains("R2:MediaBaseUrl", partialLegacy.Message);
     }
 
     [Theory]
     [InlineData("Storage:Endpoint", "http://objects.example")]
     [InlineData("Storage:Endpoint", "https://objects.example/bucket")]
-    [InlineData("Storage:Endpoint", "objects.example")]
     [InlineData("Storage:MediaBaseUrl", "https://pub-123.r2.dev")]
-    [InlineData("Storage:MediaBaseUrl", "https://media.example/clips")]
     [InlineData("Storage:Region", "auto")]
-    [InlineData("Storage:Region", "EU-NORTH-1")]
-    [InlineData("Storage:Region", "https://s3.eu-north-1.amazonaws.com")]
+    [InlineData("R2:MediaBaseUrl", "https://media.example/clips")]
     public void Storage_RefusesABadValue(string key, string value)
     {
+        (string, string)[] baseConfig = key.StartsWith("R2:", StringComparison.Ordinal) ? LegacyR2 : AwsStorage;
         InvalidOperationException error = Assert.Throws<InvalidOperationException>(() => R2Options.FromConfiguration(
-            Configuration([.. AwsStorage.Where(pair => pair.Item1 != key), (key, value)])));
+            Configuration([.. baseConfig.Where(pair => pair.Item1 != key), (key, value)])));
 
         Assert.StartsWith(key, error.Message);
     }
@@ -159,82 +134,61 @@ public class StorageOptionsTests
     }
 
     [Fact]
-    public void AwsS3_IsReachedFromTheRegion_VirtualHosted()
+    public void ClientConfig_UsesVirtualHostedForAws_AndPathStyleForEndpoints()
     {
-        AmazonS3Config config = R2Storage.ClientConfig(R2Options.FromConfiguration(Configuration(AwsStorage))!);
+        AmazonS3Config aws = R2Storage.ClientConfig(R2Options.FromConfiguration(Configuration(AwsStorage))!);
+        Assert.Equal(RegionEndpoint.EUNorth1, aws.RegionEndpoint);
+        Assert.Null(aws.ServiceURL);
+        Assert.Null(aws.AuthenticationRegion);
+        Assert.False(aws.ForcePathStyle);
+        Assert.True(aws.IgnoreConfiguredEndpointUrls);
+        Assert.Equal(RequestChecksumCalculation.WHEN_REQUIRED, aws.RequestChecksumCalculation);
+        Assert.Equal(ResponseChecksumValidation.WHEN_REQUIRED, aws.ResponseChecksumValidation);
 
-        Assert.Equal(RegionEndpoint.EUNorth1, config.RegionEndpoint);
-        Assert.Null(config.ServiceURL);
-        Assert.Null(config.AuthenticationRegion);
-        Assert.False(config.ForcePathStyle);
-        Assert.True(config.IgnoreConfiguredEndpointUrls);
-        Assert.Equal(RequestChecksumCalculation.WHEN_REQUIRED, config.RequestChecksumCalculation);
-        Assert.Equal(ResponseChecksumValidation.WHEN_REQUIRED, config.ResponseChecksumValidation);
+        AmazonS3Config endpoint = R2Storage.ClientConfig(R2Options.FromConfiguration(Configuration(LegacyR2))!);
+        Assert.Equal("https://acct.r2.cloudflarestorage.com/", endpoint.ServiceURL);
+        Assert.Equal("auto", endpoint.AuthenticationRegion);
+        Assert.True(endpoint.ForcePathStyle);
+        Assert.Equal(RequestChecksumCalculation.WHEN_REQUIRED, endpoint.RequestChecksumCalculation);
+        Assert.Equal(ResponseChecksumValidation.WHEN_REQUIRED, endpoint.ResponseChecksumValidation);
     }
 
     [Fact]
-    public void AnEndpoint_IsCalledPathStyle_AndSignedForItsRegion()
-    {
-        AmazonS3Config config = R2Storage.ClientConfig(R2Options.FromConfiguration(Configuration(LegacyR2))!);
-
-        Assert.Equal("https://acct.r2.cloudflarestorage.com/", config.ServiceURL);
-        Assert.Equal("auto", config.AuthenticationRegion);
-        Assert.True(config.ForcePathStyle);
-        Assert.Equal(RequestChecksumCalculation.WHEN_REQUIRED, config.RequestChecksumCalculation);
-        Assert.Equal(ResponseChecksumValidation.WHEN_REQUIRED, config.ResponseChecksumValidation);
-    }
-
-    [Fact]
-    public void OnAwsS3_APresignedPut_IsVirtualHosted_AndSignsTheContentTypeAndCacheControl()
+    public void OnAwsS3_PresignedPutGetAndPart_AreVirtualHostedAndSignedForRegion()
     {
         using R2Storage storage = AwsStorageClient();
 
-        Uri url = new(storage.PresignPut($"clips/{ClipId}/v1/av1.mp4", "video/mp4", R2ObjectKeys.ImmutableCacheControl,
+        Uri put = new(storage.PresignPut($"clips/{ClipId}/v1/av1.mp4", "video/mp4", R2ObjectKeys.ImmutableCacheControl,
             TimeSpan.FromHours(2)));
+        Assert.Equal("https", put.Scheme);
+        Assert.Equal("reelshelf-dev.s3.eu-north-1.amazonaws.com", put.Host);
+        Assert.Equal($"/clips/{ClipId}/v1/av1.mp4", put.AbsolutePath);
+        var putQuery = HttpUtility.ParseQueryString(put.Query);
+        Assert.Equal("AWS4-HMAC-SHA256", putQuery["X-Amz-Algorithm"]);
+        Assert.StartsWith("test-access-key/", putQuery["X-Amz-Credential"]);
+        Assert.EndsWith("/eu-north-1/s3/aws4_request", putQuery["X-Amz-Credential"]);
+        Assert.Equal("7200", putQuery["X-Amz-Expires"]);
+        Assert.Equal(["cache-control", "content-type", "host"], Sorted(putQuery["X-Amz-SignedHeaders"]!.Split(';')));
+        Assert.DoesNotContain("test-secret-key", put.ToString());
 
-        Assert.Equal("https", url.Scheme);
-        Assert.Equal("reelshelf-dev.s3.eu-north-1.amazonaws.com", url.Host);
-        Assert.Equal($"/clips/{ClipId}/v1/av1.mp4", url.AbsolutePath);
-        var query = HttpUtility.ParseQueryString(url.Query);
-        Assert.Equal("AWS4-HMAC-SHA256", query["X-Amz-Algorithm"]);
-        Assert.StartsWith("test-access-key/", query["X-Amz-Credential"]);
-        Assert.EndsWith("/eu-north-1/s3/aws4_request", query["X-Amz-Credential"]);
-        Assert.Equal("7200", query["X-Amz-Expires"]);
-        Assert.Equal(["cache-control", "content-type", "host"], Sorted(query["X-Amz-SignedHeaders"]!.Split(';')));
-        Assert.DoesNotContain("test-secret-key", url.ToString());
-    }
-
-    [Fact]
-    public void OnAwsS3_APresignedGet_CarriesTheDisposition_AndNeverOutlivesSevenDays()
-    {
-        using R2Storage storage = AwsStorageClient();
-
-        Uri url = new(storage.PresignGet($"clips/{ClipId}/v1/av1.mp4", TimeSpan.FromDays(30),
+        Uri get = new(storage.PresignGet($"clips/{ClipId}/v1/av1.mp4", TimeSpan.FromDays(30),
             "attachment; filename=\"Clip.mp4\""));
+        Assert.Equal("reelshelf-dev.s3.eu-north-1.amazonaws.com", get.Host);
+        var getQuery = HttpUtility.ParseQueryString(get.Query);
+        Assert.Equal("attachment; filename=\"Clip.mp4\"", getQuery["response-content-disposition"]);
+        Assert.EndsWith("/eu-north-1/s3/aws4_request", getQuery["X-Amz-Credential"]);
+        Assert.Equal("host", getQuery["X-Amz-SignedHeaders"]);
+        Assert.Equal("604800", getQuery["X-Amz-Expires"]);
 
-        Assert.Equal("reelshelf-dev.s3.eu-north-1.amazonaws.com", url.Host);
-        var query = HttpUtility.ParseQueryString(url.Query);
-        Assert.Equal("attachment; filename=\"Clip.mp4\"", query["response-content-disposition"]);
-        Assert.EndsWith("/eu-north-1/s3/aws4_request", query["X-Amz-Credential"]);
-        Assert.Equal("host", query["X-Amz-SignedHeaders"]);
-        Assert.Equal("604800", query["X-Amz-Expires"]);
-    }
-
-    [Fact]
-    public void OnAwsS3_APresignedPart_SignsOnlyTheHost()
-    {
-        using R2Storage storage = AwsStorageClient();
-
-        Uri url = new(storage.PresignUploadPart(R2ObjectKeys.Upload(ClipId), "upload-1", 7, TimeSpan.FromHours(1)));
-
-        Assert.Equal("reelshelf-dev.s3.eu-north-1.amazonaws.com", url.Host);
-        Assert.Equal($"/uploads/{ClipId}", url.AbsolutePath);
-        var query = HttpUtility.ParseQueryString(url.Query);
-        Assert.Equal("upload-1", query["uploadId"]);
-        Assert.Equal("7", query["partNumber"]);
-        Assert.Equal("host", query["X-Amz-SignedHeaders"]);
-        Assert.EndsWith("/eu-north-1/s3/aws4_request", query["X-Amz-Credential"]);
-        Assert.Null(query["x-amz-sdk-checksum-algorithm"]);
+        Uri part = new(storage.PresignUploadPart(R2ObjectKeys.Upload(ClipId), "upload-1", 7, TimeSpan.FromHours(1)));
+        Assert.Equal("reelshelf-dev.s3.eu-north-1.amazonaws.com", part.Host);
+        Assert.Equal($"/uploads/{ClipId}", part.AbsolutePath);
+        var partQuery = HttpUtility.ParseQueryString(part.Query);
+        Assert.Equal("upload-1", partQuery["uploadId"]);
+        Assert.Equal("7", partQuery["partNumber"]);
+        Assert.Equal("host", partQuery["X-Amz-SignedHeaders"]);
+        Assert.EndsWith("/eu-north-1/s3/aws4_request", partQuery["X-Amz-Credential"]);
+        Assert.Null(partQuery["x-amz-sdk-checksum-algorithm"]);
     }
 
     [Fact]

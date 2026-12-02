@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using System.Text.Encodings.Web;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.DataProtection;
@@ -16,39 +17,46 @@ namespace Reelshelf.Test.DiscordActivity;
 public class RoomTokenAuthenticationTests
 {
     private static readonly RoomParticipant Alice = new("111", "i-1", "Alice", null);
-    private readonly RoomTokens _tokens = new(new EphemeralDataProtectionProvider(), TimeProvider.System);
+    private readonly Clock _clock = new();
+    private readonly RoomTokens _tokens;
 
-    [Fact]
-    public async Task BearerHeader_Authenticates()
+    public RoomTokenAuthenticationTests()
     {
-        string token = _tokens.Issue(Alice).Token;
-
-        AuthenticateResult result = await Authenticate("/api/activity/clips", header: token);
-
-        Assert.True(result.Succeeded);
-        Assert.Equal(Alice, RoomTokenAuthentication.ReadParticipant(result.Principal!));
+        _tokens = new RoomTokens(new EphemeralDataProtectionProvider(), _clock);
     }
 
     [Fact]
-    public async Task QueryToken_AuthenticatesOnlyOnTheHub()
+    public async Task ValidToken_AuthenticatesViaHeaderAnywhereAndQueryOnlyOnHub_WithoutNameIdentifier()
     {
         string token = _tokens.Issue(Alice).Token;
 
-        AuthenticateResult hub = await Authenticate("/api/activity/hub", query: token);
-        AuthenticateResult elsewhere = await Authenticate("/api/activity/clips", query: token);
+        AuthenticateResult header = await Authenticate("/api/activity/clips", header: token);
+        Assert.True(header.Succeeded);
+        Assert.Equal(Alice, RoomTokenAuthentication.ReadParticipant(header.Principal!));
+        // The rest of the API reads NameIdentifier as an account id; an Activity principal must not carry one.
+        Assert.Null(header.Principal!.FindFirst(ClaimTypes.NameIdentifier));
 
+        AuthenticateResult hub = await Authenticate("/api/activity/hub", query: token);
         Assert.True(hub.Succeeded);
         Assert.Equal(Alice, RoomTokenAuthentication.ReadParticipant(hub.Principal!));
+        Assert.Null(hub.Principal!.FindFirst(ClaimTypes.NameIdentifier));
+
+        AuthenticateResult elsewhere = await Authenticate("/api/activity/clips", query: token);
         Assert.True(elsewhere.None);
     }
 
     [Fact]
-    public async Task ABadToken_Fails()
+    public async Task BadOrExpiredToken_Fails()
     {
-        AuthenticateResult result = await Authenticate("/api/activity/hub", query: "junk");
+        AuthenticateResult bad = await Authenticate("/api/activity/hub", query: "junk");
+        Assert.False(bad.Succeeded);
+        Assert.False(bad.None);
 
-        Assert.False(result.Succeeded);
-        Assert.False(result.None);
+        string token = _tokens.Issue(Alice).Token;
+        _clock.Advance(RoomTokens.Lifetime);
+        AuthenticateResult expired = await Authenticate("/api/activity/clips", header: token);
+        Assert.False(expired.Succeeded);
+        Assert.False(expired.None);
     }
 
     private async Task<AuthenticateResult> Authenticate(string path, string? header = null, string? query = null)
@@ -74,6 +82,13 @@ public class RoomTokenAuthenticationTests
             new AuthenticationScheme(RoomTokenAuthentication.Scheme, null, typeof(RoomTokenAuthentication)),
             context);
         return await handler.AuthenticateAsync();
+    }
+
+    private sealed class Clock : TimeProvider
+    {
+        private DateTimeOffset _now = DateTimeOffset.UtcNow;
+        public override DateTimeOffset GetUtcNow() => _now;
+        public void Advance(TimeSpan by) => _now += by;
     }
 
     private sealed class StaticOptionsMonitor : IOptionsMonitor<AuthenticationSchemeOptions>

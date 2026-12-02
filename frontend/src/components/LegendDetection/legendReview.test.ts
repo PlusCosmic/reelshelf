@@ -78,14 +78,26 @@ function clip(
 }
 
 describe("needsReview", () => {
-  it("passes a confident run even when a name is uncertain", () => {
+  it("passes confident full or player-only runs and ignores empty teammate slots", () => {
     expect(needsReview(run())).toBe(false);
-  });
-
-  it("passes a confident player-only run", () => {
     expect(
       needsReview(
         run({ playerName: null, playerNameConfidence: null, teammates: null }),
+      ),
+    ).toBe(false);
+    expect(
+      needsReview(
+        run({
+          teammates: [
+            {
+              slot: 2,
+              name: null,
+              legend: null,
+              nameConfidence: 0,
+              legendConfidence: 0,
+            },
+          ],
+        }),
       ),
     ).toBe(false);
   });
@@ -110,24 +122,6 @@ describe("needsReview", () => {
       ),
     ).toBe(true);
   });
-
-  it("ignores teammates with no legend, such as an empty slot", () => {
-    expect(
-      needsReview(
-        run({
-          teammates: [
-            {
-              slot: 2,
-              name: null,
-              legend: null,
-              nameConfidence: 0,
-              legendConfidence: 0,
-            },
-          ],
-        }),
-      ),
-    ).toBe(false);
-  });
 });
 
 describe("filters", () => {
@@ -139,7 +133,7 @@ describe("filters", () => {
     clip(null),
   ];
 
-  it("places every clip under exactly one status filter", () => {
+  it("places every clip under its status filter and excludes active runs from needs-review", () => {
     expect(countByFilter(clips)).toEqual({
       all: 5,
       "needs-review": 1,
@@ -150,6 +144,7 @@ describe("filters", () => {
       unlabelled: 2,
       wrong: 0,
     });
+    expect(matchesFilter(clips[3], "needs-review")).toBe(false);
   });
 
   it("finds labelled clips the latest run got wrong", () => {
@@ -161,10 +156,6 @@ describe("filters", () => {
     expect(matchesFilter(labelled, "wrong")).toBe(true);
     expect(matchesFilter(labelled, "unlabelled")).toBe(false);
   });
-
-  it("does not treat an in-progress run as needing review", () => {
-    expect(matchesFilter(clips[3], "needs-review")).toBe(false);
-  });
 });
 
 describe("labelVerdict", () => {
@@ -174,7 +165,7 @@ describe("labelVerdict", () => {
     labelledAt: new Date(),
   });
 
-  it("matches the owner's legend exactly and teammates in any order", () => {
+  it("matches owner exactly, teammates in any order, and empty results for unidentifiable clips", () => {
     const squad = run({
       teammates: [
         {
@@ -200,23 +191,18 @@ describe("labelVerdict", () => {
       "wrong",
     );
     expect(labelVerdict(squad, label("Horizon", ["Wraith"]))).toBe("wrong");
-  });
-
-  it("treats an unidentifiable owner and no teammates as a match for an empty result", () => {
     expect(
       labelVerdict(run({ playerLegend: null, teammates: [] }), label(null, [])),
     ).toBe("correct");
   });
 
-  it("judges only the owner's legend when the prompt did not ask for teammates", () => {
+  it("judges player-only runs without teammates and returns null without a label or succeeded run", () => {
     const playerOnly = run({ teammates: null });
     expect(labelVerdict(playerOnly, label("Horizon", ["Wraith"]))).toBe(
       "correct",
     );
     expect(labelVerdict(playerOnly, label("Ash", ["Wraith"]))).toBe("wrong");
-  });
 
-  it("has no verdict without a label or a succeeded run", () => {
     expect(labelVerdict(run(), null)).toBeNull();
     expect(
       labelVerdict(run({ status: "failed" }), label("Horizon", [])),
@@ -225,8 +211,8 @@ describe("labelVerdict", () => {
   });
 });
 
-describe("reviewTone", () => {
-  it("is green only when nothing needs review", () => {
+describe("reviewTone and formatting", () => {
+  it("picks accent only when nothing needs review, else neutral or danger", () => {
     expect(reviewTone(run())).toBe("accent");
     expect(
       reviewTone(
@@ -246,23 +232,17 @@ describe("reviewTone", () => {
     expect(reviewTone(run({ playerLegend: null }))).toBe("danger");
     expect(reviewTone(run({ playerLegendConfidence: 0.3 }))).toBe("danger");
   });
-});
 
-describe("formatting", () => {
-  it("formats confidence and picks a tone", () => {
+  it("formats confidence, tone, accuracy, and cached input token share", () => {
     expect(formatConfidence(0.987)).toBe("99%");
     expect(formatConfidence(null)).toBe("–");
     expect(confidenceTone(0.95)).toBe("accent");
     expect(confidenceTone(0.7)).toBe("neutral");
     expect(confidenceTone(0.3)).toBe("danger");
-  });
 
-  it("formats accuracy only once something is labelled", () => {
     expect(formatAccuracy(46, 50)).toBe("92%");
     expect(formatAccuracy(0, 0)).toBe("–");
-  });
 
-  it("reports the cached share of input tokens", () => {
     expect(
       cachedShare({ inputTokens: 20_000, cachedInputTokens: 15_000 }),
     ).toBe(0.75);

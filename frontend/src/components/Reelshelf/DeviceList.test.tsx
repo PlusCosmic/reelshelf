@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { deviceCopy } from "@/copy/device";
 import { DeviceList } from "./DeviceList";
 
 type Device = {
@@ -34,7 +35,7 @@ afterEach(() => {
 const now = new Date("2026-11-06T21:47:00Z");
 
 describe("DeviceList", () => {
-  it("lists each device with when it was added and last used", () => {
+  it("lists uploader and monitor devices with their client labels, dates, and store link", () => {
     mocks.devices.data = [
       {
         id: "a",
@@ -45,7 +46,7 @@ describe("DeviceList", () => {
       },
       {
         id: "b",
-        name: "Laptop",
+        name: "Studio Mac",
         createdAt: new Date("2026-10-02T12:00:00Z"),
         lastUsedAt: new Date("2026-10-12T12:00:00Z"),
         client: "monitor",
@@ -57,7 +58,7 @@ describe("DeviceList", () => {
     expect(
       screen.getByText("Uploader · added 6 Nov 2026 · last used 4 minutes ago"),
     ).toBeTruthy();
-    expect(screen.getByText("Laptop")).toBeTruthy();
+    expect(screen.getByText("Studio Mac")).toBeTruthy();
     expect(
       screen.getByText("Monitor · added 2 Oct 2026 · last used 12 Oct 2026"),
     ).toBeTruthy();
@@ -69,21 +70,27 @@ describe("DeviceList", () => {
     ).toBeTruthy();
   });
 
-  it("says when there are no devices, and still offers the uploader", () => {
-    render(<DeviceList now={now} />);
-
-    expect(screen.getByText("No devices yet.")).toBeTruthy();
-    expect(
-      screen.getByText(/Upload clips automatically while you play/),
-    ).toBeTruthy();
+  it("shows empty and error states while still offering the uploader link", () => {
+    const emptyView = render(<DeviceList now={now} />);
+    expect(screen.getByText(deviceCopy.devices.empty)).toBeTruthy();
     expect(
       screen.getByRole("link", {
-        name: "Get the Windows app from the Microsoft Store",
+        name: deviceCopy.devices.storeLink,
+      }),
+    ).toBeTruthy();
+    emptyView.unmount();
+
+    mocks.devices = { isLoading: false, isError: true, data: undefined };
+    render(<DeviceList now={now} />);
+    expect(screen.getByText(deviceCopy.devices.loadFailed)).toBeTruthy();
+    expect(
+      screen.getByRole("link", {
+        name: deviceCopy.devices.storeLink,
       }),
     ).toBeTruthy();
   });
 
-  it("asks before removing a device, and removes it once confirmed", () => {
+  it("confirms before removing a device and surfaces an error if removal fails", () => {
     mocks.devices.data = [
       {
         id: "a",
@@ -104,8 +111,14 @@ describe("DeviceList", () => {
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.queryByText(/It stops uploading at once/)).toBeNull();
 
+    mocks.remove.mockImplementationOnce(
+      (_id: string, options: { onError?: () => void }) => options.onError?.(),
+    );
     fireEvent.click(screen.getByRole("button", { name: "Remove" }));
     fireEvent.click(screen.getByRole("button", { name: "Remove" }));
     expect(mocks.remove).toHaveBeenCalledWith("a", expect.anything());
+    expect(
+      screen.getByText(deviceCopy.devices.removeFailed("Gaming PC")),
+    ).toBeTruthy();
   });
 });

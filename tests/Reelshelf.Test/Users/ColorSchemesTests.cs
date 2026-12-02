@@ -5,35 +5,33 @@ namespace Reelshelf.Test.Users;
 
 public class ColorSchemesTests
 {
-    [Theory]
-    [InlineData("stacks", "stacks")]
-    [InlineData("Oxblood", "oxblood")]
-    [InlineData(" ink ", "ink")]
-    [InlineData("WALNUT", "walnut")]
-    [InlineData("graphite", "graphite")]
-    public void Normalizes_KnownSchemes(string input, string expected)
+    [Fact]
+    public void TryNormalizeAndFromStored_HandleAllSchemesAndFallbackToDefault()
     {
-        Assert.True(ColorSchemes.TryNormalize(input, out string scheme));
-        Assert.Equal(expected, scheme);
-    }
+        foreach (string scheme in ColorSchemes.All)
+        {
+            Assert.True(ColorSchemes.TryNormalize(scheme, out string normalized));
+            Assert.Equal(scheme, normalized);
+            Assert.Equal(scheme, ColorSchemes.FromStored(scheme));
+        }
 
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("green")]
-    [InlineData("stacks; drop table")]
-    public void Refuses_UnknownSchemes(string? input)
-    {
-        Assert.False(ColorSchemes.TryNormalize(input, out _));
-    }
+        foreach ((string input, string expected) in new[]
+                 {
+                     ("Oxblood", "oxblood"),
+                     (" ink ", "ink"),
+                     ("WALNUT", "walnut"),
+                     ("graphite", "graphite")
+                 })
+        {
+            Assert.True(ColorSchemes.TryNormalize(input, out string normalized));
+            Assert.Equal(expected, normalized);
+        }
 
-    [Theory]
-    [InlineData(null, "stacks")]
-    [InlineData("ink", "ink")]
-    [InlineData("retired", "stacks")]
-    public void Reads_StoredValues(string? stored, string expected)
-    {
-        Assert.Equal(expected, ColorSchemes.FromStored(stored));
+        foreach (string? invalid in new string?[] { null, "", "green", "stacks; drop table", "retired" })
+        {
+            Assert.False(ColorSchemes.TryNormalize(invalid, out _));
+            Assert.Equal(ColorSchemes.Default, ColorSchemes.FromStored(invalid));
+        }
     }
 
     [Fact]

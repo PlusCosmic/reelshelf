@@ -88,7 +88,7 @@ async fn signing_in_polls_at_the_interval_slows_down_when_asked_and_stores_the_t
 }
 
 #[tokio::test]
-async fn a_denied_or_expired_code_stops_polling() {
+async fn denied_expired_or_timed_out_code_stops_polling_without_storing_a_token() {
     for (error, outcome) in [
         ("access_denied", SignInOutcome::Denied),
         ("expired_token", SignInOutcome::Expired),
@@ -103,21 +103,19 @@ async fn a_denied_or_expired_code_stops_polling() {
         );
         assert_eq!(test.credentials.token(), None);
     }
-}
 
-#[tokio::test]
-async fn a_code_that_outlives_its_time_expires_without_an_answer() {
+    // A code that outlives its expiry stops polling without an answer.
     let test = create();
     test.server
         .state()
         .token_answers
         .extend((0..200).map(|_| Err(oauth_error("authorization_pending"))));
-
     assert_eq!(
         test.sign_in.wait_for_approval(&pending(&test.clock)).await,
         SignInOutcome::Expired
     );
     assert_eq!(test.server.state().polled_codes.len(), 119);
+    assert_eq!(test.credentials.token(), None);
 }
 
 #[tokio::test]

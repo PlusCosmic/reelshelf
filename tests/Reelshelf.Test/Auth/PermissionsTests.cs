@@ -5,59 +5,71 @@ namespace Reelshelf.Test.Auth;
 
 public class PermissionsTests
 {
-    private static AuthenticatedUser UserWith(UserRole role)
-    {
-        return new AuthenticatedUser(Guid.NewGuid(), "user", null, null, null, true, role, null, []);
-    }
+    private static AuthenticatedUser UserWith(UserRole role) =>
+        new(Guid.NewGuid(), "user", null, null, null, true, role, null, []);
 
     [Fact]
-    public void ViewerHasNoWritePermissions()
+    public void RolePermissions_MatchEveryPermissionConstantForViewerEditorAndAdmin()
     {
+        string[] editorPermissions =
+        [
+            Permissions.ClipsCreate,
+            Permissions.ClipsEdit,
+            Permissions.ClipsDelete,
+            Permissions.PlaylistsManage
+        ];
+        string[] adminOnlyPermissions =
+        [
+            Permissions.AdminUsers,
+            Permissions.AdminReports,
+            Permissions.AdminOps
+        ];
+        string[] allPermissions = [.. editorPermissions, .. adminOnlyPermissions];
+
         AuthenticatedUser viewer = UserWith(UserRole.Viewer);
+        foreach (string permission in allPermissions)
+        {
+            Assert.False(viewer.HasPermission(permission), $"Viewer should not have {permission}");
+        }
 
-        Assert.False(viewer.HasPermission(Permissions.ClipsCreate));
-        Assert.False(viewer.HasPermission(Permissions.PlaylistsManage));
-        Assert.False(viewer.HasPermission(Permissions.AdminUsers));
-    }
-
-    [Fact]
-    public void EditorCanWriteButIsNotAdmin()
-    {
         AuthenticatedUser editor = UserWith(UserRole.Editor);
+        foreach (string permission in editorPermissions)
+        {
+            Assert.True(editor.HasPermission(permission), $"Editor should have {permission}");
+        }
 
-        Assert.True(editor.HasPermission(Permissions.ClipsCreate));
-        Assert.True(editor.HasPermission(Permissions.ClipsEdit));
-        Assert.True(editor.HasPermission(Permissions.ClipsDelete));
-        Assert.True(editor.HasPermission(Permissions.PlaylistsManage));
-        Assert.False(editor.HasPermission(Permissions.AdminUsers));
+        foreach (string permission in adminOnlyPermissions)
+        {
+            Assert.False(editor.HasPermission(permission), $"Editor should not have {permission}");
+        }
+
+        AuthenticatedUser admin = UserWith(UserRole.Admin);
+        foreach (string permission in allPermissions)
+        {
+            Assert.True(admin.HasPermission(permission), $"Admin should have {permission}");
+        }
+
+        Assert.True(admin.HasPermission("future.permission"));
     }
 
     [Fact]
-    public void AdminGrantsEverything()
+    public void UserRoles_ParseAndTryParse_MatchByNameCaseInsensitivelyAndFallbackToViewer()
     {
-        AuthenticatedUser admin = UserWith(UserRole.Admin);
+        foreach ((string stored, UserRole expected) in new[]
+                 {
+                     ("Admin", UserRole.Admin),
+                     ("editor", UserRole.Editor),
+                     ("VIEWER", UserRole.Viewer)
+                 })
+        {
+            Assert.Equal(expected, UserRoles.Parse(stored));
+            Assert.Equal(expected, UserRoles.TryParse(stored));
+        }
 
-        Assert.True(admin.HasPermission(Permissions.AdminUsers));
-        Assert.True(admin.HasPermission(Permissions.ClipsCreate));
-    }
-
-    [Theory]
-    [InlineData("Admin", UserRole.Admin)]
-    [InlineData("editor", UserRole.Editor)]
-    [InlineData("VIEWER", UserRole.Viewer)]
-    public void StoredRoles_ParseByName(string stored, UserRole expected)
-    {
-        Assert.Equal(expected, UserRoles.Parse(stored));
-    }
-
-    [Theory]
-    [InlineData("2")]
-    [InlineData("Owner")]
-    [InlineData("")]
-    [InlineData(null)]
-    public void UnknownStoredRoles_AreViewer(string? stored)
-    {
-        Assert.Equal(UserRole.Viewer, UserRoles.Parse(stored));
-        Assert.Null(UserRoles.TryParse(stored));
+        foreach (string? unknown in new string?[] { "2", "Owner", "", null })
+        {
+            Assert.Equal(UserRole.Viewer, UserRoles.Parse(unknown));
+            Assert.Null(UserRoles.TryParse(unknown));
+        }
     }
 }

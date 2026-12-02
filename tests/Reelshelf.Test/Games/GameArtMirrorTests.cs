@@ -17,8 +17,42 @@ public class GameArtMirrorTests
     private const string CoverB = "https://images.igdb.com/igdb/image/upload/t_cover_big/cobbb.jpg";
     private const string Logo = "https://images.igdb.com/igdb/image/upload/t_1080p/arlogo.png";
 
+    [Fact]
+    public async Task CopyAsync_RejectsHttpErrors_NonImageResponses_EmptyBodies_AndOversizedImages()
+    {
+        FakeStore store = new();
+        GameCategory category = new()
+        {
+            Id = Guid.NewGuid(),
+            Name = "Apex Legends",
+            Slug = "apex-legends",
+            CoverUrl = CoverA
+        };
+
+        HttpResponseMessage[] badResponses =
+        [
+            new(HttpStatusCode.NotFound),
+            new(HttpStatusCode.OK) { Content = new StringContent("<html>nope</html>", System.Text.Encoding.UTF8, "text/html") },
+            new(HttpStatusCode.OK) { Content = ByteContent([], "image/jpeg") },
+            new(HttpStatusCode.OK) { Content = OversizedHeaderContent("image/jpeg") },
+            new(HttpStatusCode.OK) { Content = StreamingOversizedContent("image/jpeg") }
+        ];
+
+        foreach (HttpResponseMessage response in badResponses)
+        {
+            using (response)
+            {
+                GameArtMirror mirror = new(store, null!, new SingleResponseFactory(response), NullLogger<GameArtMirror>.Instance);
+                Assert.False(await mirror.CopyAsync(category, CancellationToken.None));
+            }
+        }
+
+        Assert.Equal(0, store.Puts);
+        Assert.Empty(store.Objects);
+    }
+
     [PostgresFact]
-    public async Task DueCategories_AreRefreshedAndCopied_AndAChangedImageReplacesItsCopy()
+    public async Task DueCategories_AreRefreshedAndCopied_ChangedImagesReplaceCopies_AndStaleCopiesDeleteOrphans()
     {
         DefaultTypeMap.MatchNamesWithUnderscores = true;
         string schema = $"game_art_test_{Guid.NewGuid():N}";
@@ -69,7 +103,7 @@ public class GameArtMirrorTests
         Guid owner = Guid.NewGuid();
         Guid shelved = await AddCategory(connection, "Apex Legends", 1, CoverA);
         Guid withClip = await AddCategory(connection, "Celeste", 2, CoverA);
-        Guid unused = await AddCategory(connection, "Doom", 3, CoverA);
+        _ = await AddCategory(connection, "Doom", 3, CoverA);
         Guid custom = await AddCategory(connection, "My game", null, "https://example.com/c.png");
         await statements.AddUserCategoryAsync(owner, shelved);
         await statements.AddUserCategoryAsync(owner, custom);
@@ -112,12 +146,47 @@ public class GameArtMirrorTests
         Assert.Equal(Logo, apex.GameLogoUrl);
         Assert.True(await mirror.CopyAsync(apex, CancellationToken.None));
         apex = (await statements.GetByIdAsync(shelved))!;
-        Assert.Equal(GameArtKeys.For(shelved, GameArtKind.Cover, CoverB), apex.CoverKey);
+        string coverBKey = GameArtKeys.For(shelved, GameArtKind.Cover, CoverB)!;
+        Assert.Equal(coverBKey, apex.CoverKey);
         Assert.DoesNotContain(coverKey, store.Objects.Keys);
 
-        // A copy made of an image that changed meanwhile isn't recorded.
-        (bool recorded, _) = await statements.SetArtKeyAsync(shelved, GameArtKind.Cover, CoverA, coverKey);
-        Assert.False(recorded);
+        // Copying from a stale snapshot whose source URL already moved on uploads the copy,
+        // sees SetArtKeyAsync return recorded == false, and deletes the orphaned object from storage.
+        GameCategory stale = new()
+        {
+            Id = shelved,
+            Name = apex.Name,
+            Slug = apex.Slug,
+            CoverUrl = CoverA,
+            CoverKey = null
+        };
+        int putsBeforeStale = store.Puts;
+        Assert.True(await mirror.CopyAsync(stale, CancellationToken.None));
+        Assert.Equal(putsBeforeStale + 1, store.Puts);
+        Assert.DoesNotContain(coverKey, store.Objects.Keys);
+        Assert.Contains(coverBKey, store.Objects.Keys);
+    }
+
+    private static ByteArrayContent ByteContent(byte[] bytes, string mediaType)
+    {
+        ByteArrayContent content = new(bytes);
+        content.Headers.ContentType = new MediaTypeHeaderValue(mediaType);
+        return content;
+    }
+
+    private static HttpContent OversizedHeaderContent(string mediaType)
+    {
+        ByteArrayContent content = new([1, 2, 3]);
+        content.Headers.ContentType = new MediaTypeHeaderValue(mediaType);
+        content.Headers.ContentLength = 20L * 1024 * 1024 + 1;
+        return content;
+    }
+
+    private static HttpContent StreamingOversizedContent(string mediaType)
+    {
+        StreamContent content = new(new RepeatingZeroStream(20 * 1024 * 1024 + 1024));
+        content.Headers.ContentType = new MediaTypeHeaderValue(mediaType);
+        return content;
     }
 
     private static async Task<List<Guid>> Due(GameCategoryStatements statements, bool includeUncopied) =>
@@ -167,5 +236,37 @@ public class GameArtMirrorTests
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = content });
             }
         }
+    }
+
+    private sealed class SingleResponseFactory(HttpResponseMessage response) : IHttpClientFactory
+    {
+        public HttpClient CreateClient(string name) => new(new SingleResponseHandler(response));
+
+        private sealed class SingleResponseHandler(HttpResponseMessage response) : HttpMessageHandler
+        {
+            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,
+                CancellationToken cancellationToken) => Task.FromResult(response);
+        }
+    }
+
+    private sealed class RepeatingZeroStream(int totalBytes) : Stream
+    {
+        private int _remaining = totalBytes;
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            int n = Math.Min(_remaining, count);
+            if (n > 0) Array.Clear(buffer, offset, n);
+            _remaining -= n;
+            return n;
+        }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 }

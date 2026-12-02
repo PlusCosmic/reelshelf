@@ -206,17 +206,14 @@ mod tests {
     }
 
     #[test]
-    fn variables_are_written_in_and_macros_left_for_grafana() {
+    fn variables_interpolate_with_formats_and_leave_grafana_macros_intact() {
         let vars = [var("env", &["Production"], Some(".*"))];
         let text = r#"rate(x{env=~"$env"}[$__rate_interval]) and ${env} and ${missing} $5"#;
         assert_eq!(
             interpolate(text, &vars, (1, 2)),
             r#"rate(x{env=~"Production"}[$__rate_interval]) and Production and ${missing} $5"#
         );
-    }
 
-    #[test]
-    fn all_and_several_values_and_formats() {
         let all = [var("env", &["$__all"], Some(".*"))];
         assert_eq!(interpolate("$env", &all, (0, 0)), ".*");
         let many = [var("b", &["a.b", "c"], None)];
@@ -227,11 +224,11 @@ mod tests {
     }
 
     #[test]
-    fn a_panel_becomes_one_query_body() {
-        let d = parse_dashboard(include_str!("../../tests/fixtures/dashboard-api.json")).unwrap();
-        let latency = d.panels.iter().find(|p| p.title == "Latency").unwrap();
+    fn only_prometheus_panels_are_drawn_and_build_query_bodies() {
+        let api = parse_dashboard(include_str!("../../tests/fixtures/dashboard-api.json")).unwrap();
+        let latency = api.panels.iter().find(|p| p.title == "Latency").unwrap();
         assert!(is_drawn(latency));
-        let body = query_body(latency, &d, (1_000_000, 1_000_000 + 21_600_000));
+        let body = query_body(latency, &api, (1_000_000, 1_000_000 + 21_600_000));
         assert_eq!(body["from"], "1000000");
         assert_eq!(body["to"], "22600000");
         let queries = body["queries"].as_array().unwrap();
@@ -242,12 +239,9 @@ mod tests {
         let expr = queries[0]["expr"].as_str().unwrap();
         assert!(expr.contains(r#"deployment_environment_name=~"Production""#), "{expr}");
         assert!(expr.contains("$__rate_interval"), "{expr}");
-    }
 
-    #[test]
-    fn only_prometheus_panels_are_drawn() {
-        let d = parse_dashboard(include_str!("../../tests/fixtures/dashboard-pipeline.json")).unwrap();
-        let by = |title: &str| d.panels.iter().find(|p| p.title == title).unwrap();
+        let pipeline = parse_dashboard(include_str!("../../tests/fixtures/dashboard-pipeline.json")).unwrap();
+        let by = |title: &str| pipeline.panels.iter().find(|p| p.title == title).unwrap();
         assert!(is_drawn(by("Waiting to be claimed")));
         assert!(is_drawn(by("Queue by job type")));
         assert!(!is_drawn(by("Worker VMs")), "Cloud Monitoring gets the card");
@@ -257,8 +251,15 @@ mod tests {
 
     #[test]
     fn the_picker_follows_the_saved_range() {
-        assert_eq!(TimeRange::from_grafana("now-7d"), TimeRange::Last7Days);
+        for range in TimeRange::ALL {
+            assert_eq!(TimeRange::from_grafana(range.grafana()), range, "{range:?}");
+            let now = 1_000_000_000;
+            let (from, to) = range.span(now);
+            assert_eq!((to - from, to), (range.millis(), now), "{range:?}");
+        }
+        assert_eq!(TimeRange::from_grafana("now-60m"), TimeRange::LastHour);
+        assert_eq!(TimeRange::from_grafana("now-1d"), TimeRange::Last24Hours);
+        assert_eq!(TimeRange::from_grafana("now-1w"), TimeRange::Last7Days);
         assert_eq!(TimeRange::from_grafana("now-30d"), TimeRange::Last6Hours);
-        assert_eq!(TimeRange::LastHour.span(10_000_000), (6_400_000, 10_000_000));
     }
 }

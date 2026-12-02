@@ -35,19 +35,10 @@ fn plan_body() -> serde_json::Value {
     })
 }
 
-async fn plan_answering(status: u16, body: serde_json::Value) -> ApiError {
-    let server = MockServer::start().await;
-    Mock::given(method("GET"))
-        .and(path("/api/me/plan"))
-        .respond_with(ResponseTemplate::new(status).set_body_json(body))
-        .mount(&server)
-        .await;
-    signed_in(&server).plan().await.unwrap_err()
-}
-
 #[tokio::test]
-async fn each_call_carries_the_token_the_store_holds_now() {
+async fn credential_store_token_lifecycle_and_plan_and_books_mapping() {
     let server = MockServer::start().await;
+    let book_id = Uuid::new_v4();
     Mock::given(method("GET"))
         .and(path("/api/me/plan"))
         .and(header("authorization", format!("Bearer {TOKEN}").as_str()))
@@ -55,12 +46,24 @@ async fn each_call_carries_the_token_the_store_holds_now() {
         .expect(1)
         .mount(&server)
         .await;
+    Mock::given(method("GET"))
+        .and(path("/api/games/categories"))
+        .and(header("authorization", format!("Bearer {TOKEN}").as_str()))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([{
+            "id": book_id, "name": "Apex Legends", "slug": "apex-legends", "cover_url": null, "key_art_url": null,
+            "game_logo_url": null, "is_custom": false, "cloth_color": "#a34d4d"
+        }])))
+        .expect(1)
+        .mount(&server)
+        .await;
+
     let credentials = Arc::new(MemoryCredentials::default());
     let api = api(&server, credentials.clone());
 
-    // Signed out: no token goes, and this server answers that with a 404.
+    // 1. Signed out: no Authorization header goes, so the authed mock misses (404).
     assert!(api.plan().await.is_err());
-    // Sign-in writes the token to the store; the next call carries it.
+
+    // 2. Sign-in writes the token; subsequent calls carry it and map plan + books cleanly.
     credentials.write_token(TOKEN);
     let plan = api.plan().await.unwrap();
     assert_eq!(
@@ -73,10 +76,23 @@ async fn each_call_carries_the_token_the_store_holds_now() {
         ),
         (3, Some(100), 7, Some(200), Some(60))
     );
-    // Sign-out deletes it; the next call goes without.
+    let books = api.books().await.unwrap();
+    assert_eq!(books.len(), 1);
+    assert_eq!(books[0].id, book_id);
+    assert_eq!(books[0].name, "Apex Legends");
+    assert_eq!(books[0].slug.as_deref(), Some("apex-legends"));
+    assert_eq!(books[0].cloth_color.as_deref(), Some("#a34d4d"));
+
+    // 3. Sign-out deletes the token; the next call actually goes without Authorization.
     credentials.delete_token();
+    assert!(api.plan().await.is_err());
+
     let requests = server.received_requests().await.unwrap();
+    assert_eq!(requests.len(), 4);
     assert!(!requests[0].headers.contains_key("authorization"));
+    assert!(requests[1].headers.contains_key("authorization"));
+    assert!(requests[2].headers.contains_key("authorization"));
+    assert!(!requests[3].headers.contains_key("authorization"));
 }
 
 #[tokio::test]
@@ -89,8 +105,10 @@ async fn sign_in_maps_the_code_and_the_polls_answers() {
             "device_code": "dc", "user_code": "MFNDVRWZ", "verification_uri": "https://reelshelf.app/device",
             "verification_uri_complete": "https://reelshelf.app/device?code=MFND-VRWZ", "interval": 5, "expires_in": 600
         })))
+        .expect(1)
         .mount(&server)
         .await;
+
     let api = api(&server, Arc::new(MemoryCredentials::default()));
     let started = api.authorize("Gaming PC").await.unwrap();
     assert_eq!(started.device_code, "dc");
@@ -109,13 +127,13 @@ async fn sign_in_maps_the_code_and_the_polls_answers() {
         ("expired_token", "expired_token"),
         ("something_new", "something_new"),
     ] {
-        let server = MockServer::start().await;
         Mock::given(method("POST"))
             .and(path("/api/devices/token"))
             .respond_with(ResponseTemplate::new(400).set_body_json(json!({ "error": code })))
+            .up_to_n_times(1)
             .mount(&server)
             .await;
-        let error = api_for(&server).poll_token("dc").await.unwrap_err();
+        let error = api.poll_token("dc").await.unwrap_err();
         assert_eq!(
             error,
             ApiError::Status(Problem {
@@ -126,43 +144,25 @@ async fn sign_in_maps_the_code_and_the_polls_answers() {
         );
     }
 
-    let server = MockServer::start().await;
     Mock::given(method("POST"))
         .and(path("/api/devices/token"))
         .respond_with(
             ResponseTemplate::new(200).set_body_json(json!({ "access_token": TOKEN, "token_type": "Bearer" })),
         )
+        .up_to_n_times(1)
         .mount(&server)
         .await;
-    assert_eq!(api_for(&server).poll_token("dc").await.unwrap(), TOKEN);
+    assert_eq!(api.poll_token("dc").await.unwrap(), TOKEN);
 }
 
-fn api_for(server: &MockServer) -> ReelshelfApi {
-    api(server, Arc::new(MemoryCredentials::default()))
+fn body(bytes: &'static [u8]) -> PartBody {
+    Box::pin(futures_util::stream::iter([Ok::<_, std::io::Error>(
+        Bytes::from_static(bytes),
+    )]))
 }
 
 #[tokio::test]
-async fn books_keep_their_slug_and_cloth() {
-    let server = MockServer::start().await;
-    let id = Uuid::new_v4();
-    Mock::given(method("GET"))
-        .and(path("/api/games/categories"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!([{
-            "id": id, "name": "Apex Legends", "slug": "apex-legends", "cover_url": null, "key_art_url": null,
-            "game_logo_url": null, "is_custom": false, "cloth_color": "#a34d4d"
-        }])))
-        .mount(&server)
-        .await;
-    let books = signed_in(&server).books().await.unwrap();
-    assert_eq!(books.len(), 1);
-    assert_eq!(books[0].id, id);
-    assert_eq!(books[0].name, "Apex Legends");
-    assert_eq!(books[0].slug.as_deref(), Some("apex-legends"));
-    assert_eq!(books[0].cloth_color.as_deref(), Some("#a34d4d"));
-}
-
-#[tokio::test]
-async fn preparing_and_uploading_a_clip_map_both_ways() {
+async fn preparing_uploading_and_part_puts_map_both_ways_without_leaking_token() {
     let server = MockServer::start().await;
     let book = Uuid::new_v4();
     let clip = Uuid::new_v4();
@@ -217,8 +217,29 @@ async fn preparing_and_uploading_a_clip_map_both_ways() {
         .expect(1)
         .mount(&server)
         .await;
-    let api = signed_in(&server);
+    Mock::given(method("PUT"))
+        .and(path("/part/1"))
+        .respond_with(ResponseTemplate::new(200).insert_header("ETag", "\"e1\""))
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/part/2"))
+        .respond_with(ResponseTemplate::new(200))
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/part/3"))
+        .respond_with(ResponseTemplate::new(500))
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(header_exists("authorization"))
+        .respond_with(ResponseTemplate::new(418))
+        .with_priority(1)
+        .mount(&server)
+        .await;
 
+    let api = signed_in(&server);
     let prepared = api
         .prepare(&PrepareClip {
             category_id: book,
@@ -251,44 +272,7 @@ async fn preparing_and_uploading_a_clip_map_both_ways() {
         (1, "\"e1\"", 8_388_608)
     );
 
-    let parts = BTreeMap::from([(2, "\"e2\"".to_owned()), (1, "\"e1\"".to_owned())]);
-    api.complete(clip, "up-1", &parts).await.unwrap();
-    api.delete_clip(clip).await.unwrap();
-}
-
-fn body(bytes: &'static [u8]) -> PartBody {
-    Box::pin(futures_util::stream::iter([Ok::<_, std::io::Error>(
-        Bytes::from_static(bytes),
-    )]))
-}
-
-#[tokio::test]
-async fn parts_go_to_storage_without_the_token_and_answer_their_etag() {
-    let server = MockServer::start().await;
-    Mock::given(method("PUT"))
-        .and(path("/part/1"))
-        .respond_with(ResponseTemplate::new(200).insert_header("ETag", "\"e1\""))
-        .mount(&server)
-        .await;
-    Mock::given(method("PUT"))
-        .and(path("/part/2"))
-        .respond_with(ResponseTemplate::new(200))
-        .mount(&server)
-        .await;
-    Mock::given(method("PUT"))
-        .and(path("/part/3"))
-        .respond_with(ResponseTemplate::new(500))
-        .mount(&server)
-        .await;
-    Mock::given(method("PUT"))
-        .and(header_exists("authorization"))
-        .respond_with(ResponseTemplate::new(418))
-        .with_priority(1)
-        .mount(&server)
-        .await;
-    let api = signed_in(&server);
     let url = |n: u32| format!("{}/part/{n}", server.uri());
-
     assert_eq!(
         api.put_part(&url(1), 5, body(b"hello")).await.unwrap().as_deref(),
         Some("\"e1\"")
@@ -297,19 +281,44 @@ async fn parts_go_to_storage_without_the_token_and_answer_their_etag() {
     let error = api.put_part(&url(3), 5, body(b"hello")).await.unwrap_err();
     assert_eq!(error, ApiError::Status(Problem::new(500)));
     assert!(error.is_transient());
+
+    let parts = BTreeMap::from([(2, "\"e2\"".to_owned()), (1, "\"e1\"".to_owned())]);
+    api.complete(clip, "up-1", &parts).await.unwrap();
+    api.delete_clip(clip).await.unwrap();
+
     let sent: Vec<Request> = server.received_requests().await.unwrap();
-    assert_eq!(sent[0].body, b"hello");
+    let put_one = sent.iter().find(|r| r.url.path() == "/part/1").unwrap();
+    assert_eq!(put_one.body, b"hello");
+    assert!(!put_one.headers.contains_key("authorization"));
+}
+
+async fn plan_answering(server: &MockServer, status: u16, body: serde_json::Value) -> ApiError {
+    Mock::given(method("GET"))
+        .and(path("/api/me/plan"))
+        .respond_with(ResponseTemplate::new(status).set_body_json(body))
+        .up_to_n_times(1)
+        .mount(server)
+        .await;
+    signed_in(server).plan().await.unwrap_err()
 }
 
 #[tokio::test]
-async fn refusals_map_onto_the_cores_errors() {
-    assert_eq!(plan_answering(401, json!({})).await, ApiError::SignedOut);
+async fn refusals_decode_and_network_errors_map_onto_core_errors() {
+    let server = MockServer::start().await;
+
+    assert_eq!(plan_answering(&server, 401, json!({})).await, ApiError::SignedOut);
     assert_eq!(
-        plan_answering(426, json!({ "error": "client_too_old", "minimum_version": "1.3" })).await,
+        plan_answering(
+            &server,
+            426,
+            json!({ "error": "client_too_old", "minimum_version": "1.3" })
+        )
+        .await,
         ApiError::UpdateRequired
     );
     for status in [403, 404, 409, 422, 503, 500, 429] {
         let error = plan_answering(
+            &server,
             status,
             json!({ "type": null, "title": "Plan Limit Reached", "status": status, "detail": "Full" }),
         )
@@ -326,21 +335,20 @@ async fn refusals_map_onto_the_cores_errors() {
         );
         assert_eq!(error.is_transient(), status >= 500 || status == 429, "{status}");
     }
-    // A success this version can't read is tried again later, as if no answer came.
-    let error = plan_answering(200, json!({ "tier": 3 })).await;
-    assert!(matches!(error, ApiError::Network(_)), "{error:?}");
-}
 
-#[tokio::test]
-async fn no_server_is_a_network_error() {
+    // A success this version can't read is tried again later, as if no answer came.
+    let error = plan_answering(&server, 200, json!({ "tier": 3 })).await;
+    assert!(matches!(error, ApiError::Network(_)), "{error:?}");
+
+    // Unreachable server and MissingEtag map to transient Network errors.
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let uri = format!("http://{}", listener.local_addr().unwrap());
     drop(listener);
-    let api = ReelshelfApi::new(
+    let offline = ReelshelfApi::new(
         ApiClient::new(&uri, "1.2.3").unwrap(),
         Arc::new(MemoryCredentials::default()),
     );
-    let error = api.books().await.unwrap_err();
+    let error = offline.books().await.unwrap_err();
     assert!(matches!(error, ApiError::Network(_)), "{error:?}");
     assert!(error.is_transient());
     assert!(matches!(

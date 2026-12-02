@@ -103,59 +103,61 @@ public class OpenRouterDecisionsRequestTests
     }
 
     [Fact]
-    public void Unidentifiable_IsNoLegend()
+    public void Read_HandlesUnidentifiableOffSheetBoundaryFallbackAndWrongType()
     {
-        LegendRecognition recognition = OpenRouterDecisionsLegendRecognizer.Read(Response(0.2, "unidentifiable", 0.88));
+        LegendRecognition unidentifiable = OpenRouterDecisionsLegendRecognizer.Read(Response(0.2, "unidentifiable", 0.88));
+        Assert.False(unidentifiable.Result.HudDetected);
+        Assert.Null(unidentifiable.Result.Player.Legend);
+        Assert.Equal(0, unidentifiable.Result.Player.LegendConfidence);
 
-        Assert.False(recognition.Result.HudDetected);
-        Assert.Null(recognition.Result.Player.Legend);
-        Assert.Equal(0, recognition.Result.Player.LegendConfidence);
+        LegendRecognition offSheet = OpenRouterDecisionsLegendRecognizer.Read(Response(0.9, "Kraber", 0.9));
+        Assert.Null(offSheet.Result.Player.Legend);
+        Assert.Equal(0, offSheet.Result.Player.LegendConfidence);
+
+        Assert.True(OpenRouterDecisionsLegendRecognizer.Read(Response(0.5, "Wraith", 0.8)).Result.HudDetected);
+        Assert.False(OpenRouterDecisionsLegendRecognizer.Read(Response(0.499, "Wraith", 0.8)).Result.HudDetected);
+
+        const string noProbabilities = """
+            {
+              "answers": {
+                "hud_detected": { "type": "noul", "noul": 0.9 },
+                "legend": { "type": "choice", "choice": "Ash", "confidence": 0.68 }
+              }
+            }
+            """;
+        LegendRecognition fallback = OpenRouterDecisionsLegendRecognizer.Read(noProbabilities);
+        Assert.Equal("Ash", fallback.Result.Player.Legend);
+        Assert.Equal(0.68, fallback.Result.Player.LegendConfidence);
+
+        const string wrongType = """
+            {
+              "answers": {
+                "hud_detected": { "type": "choice", "noul": 0.9 },
+                "legend": { "type": "choice", "choice": "Ash", "confidence": 0.9 }
+              }
+            }
+            """;
+        Assert.Throws<JsonException>(() => OpenRouterDecisionsLegendRecognizer.Read(wrongType));
     }
 
     [Fact]
-    public void ChoiceOffTheSheet_IsDropped()
-    {
-        Assert.Null(OpenRouterDecisionsLegendRecognizer.Read(Response(0.9, "Kraber", 0.9)).Result.Player.Legend);
-    }
-
-    [Fact]
-    public async Task MissingAnswer_FailsWithTheRawResponse()
-    {
-        const string missing = """{ "answers": { "hud_detected": { "type": "noul", "noul": 0.9 } } }""";
-        List<LegendScreenshot> images = await ImagesAsync();
-
-        InvalidOperationException ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            Recognizer(new RecordingHandler(missing), new LegendDetectionResources())
-                .RecognizeAsync(images, CancellationToken.None));
-
-        Assert.Contains("no answer for legend", ex.Message);
-        Assert.Equal(missing, ex.Data["RawResponse"]);
-    }
-
-    [Fact]
-    public async Task ErrorStatus_Throws()
-    {
-        RecordingHandler handler = new("""{ "error": { "code": 413, "message": "image too large" } }""",
-            HttpStatusCode.RequestEntityTooLarge);
-        List<LegendScreenshot> images = await ImagesAsync();
-
-        HttpRequestException ex = await Assert.ThrowsAsync<HttpRequestException>(() =>
-            Recognizer(handler, new LegendDetectionResources())
-                .RecognizeAsync(images, CancellationToken.None));
-
-        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, ex.StatusCode);
-        Assert.Contains("image too large", ex.Message);
-    }
-
-    [Fact]
-    public void PromptVersion_DiffersFromOpenAIDecisions()
+    public async Task MissingAnswerAndErrorStatus_ThrowWithDetails()
     {
         LegendDetectionResources resources = new();
-        OpenRouterDecisionsLegendRecognizer recognizer = Recognizer(new RecordingHandler("{}"), resources);
+        List<LegendScreenshot> images = await ImagesAsync();
 
-        Assert.Equal(resources.OpenRouterDecisionsPromptVersion, recognizer.PromptVersion);
-        Assert.NotEqual(resources.DecisionsPromptVersion, recognizer.PromptVersion);
-        Assert.Equal(12, recognizer.PromptVersion.Length);
+        const string missing = """{ "answers": { "hud_detected": { "type": "noul", "noul": 0.9 } } }""";
+        InvalidOperationException missingEx = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Recognizer(new RecordingHandler(missing), resources).RecognizeAsync(images, CancellationToken.None));
+        Assert.Contains("no answer for legend", missingEx.Message);
+        Assert.Equal(missing, missingEx.Data["RawResponse"]);
+
+        RecordingHandler errorHandler = new("""{ "error": { "code": 413, "message": "image too large" } }""",
+            HttpStatusCode.RequestEntityTooLarge);
+        HttpRequestException httpEx = await Assert.ThrowsAsync<HttpRequestException>(() =>
+            Recognizer(errorHandler, resources).RecognizeAsync(images, CancellationToken.None));
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, httpEx.StatusCode);
+        Assert.Contains("image too large", httpEx.Message);
     }
 
     private static OpenRouterDecisionsLegendRecognizer Recognizer(

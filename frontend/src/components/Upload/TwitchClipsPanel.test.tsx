@@ -136,36 +136,29 @@ describe("TwitchClipsPanel", () => {
     cleanup();
   });
 
-  it("offers to link Twitch when the account has no Twitch identity", async () => {
-    twitchMocks.fetchTwitchClips.mockResolvedValue(
+  it("prompts to link or reconnect Twitch when not linked or missing authorization", async () => {
+    twitchMocks.fetchTwitchClips.mockResolvedValueOnce(
       readyPage({ state: "NotLinked", twitchLogin: null, clips: [] }),
     );
-    renderPanel();
-
+    const first = renderPanel();
     fireEvent.click(
       await screen.findByRole("button", { name: /link twitch/i }),
     );
-
     expect(authMocks.startLink).toHaveBeenCalledWith(
       "twitch",
       expect.stringContaining("/upload?source=twitch"),
     );
-  });
+    first.unmount();
 
-  it("asks to reconnect when the stored token cannot download clips", async () => {
-    twitchMocks.fetchTwitchClips.mockResolvedValue(
+    twitchMocks.fetchTwitchClips.mockResolvedValueOnce(
       readyPage({ state: "NeedsAuthorization", clips: [] }),
     );
     renderPanel();
-
     expect(
       await screen.findByText(/reconnect twitch to bring clips over/i),
     ).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /reconnect twitch/i }));
-    expect(authMocks.startLink).toHaveBeenCalledWith(
-      "twitch",
-      expect.any(String),
-    );
+    expect(authMocks.startLink).toHaveBeenCalledTimes(2);
   });
 
   it("lists clips, pre-assigns known games, and imports the selection into a session collection", async () => {

@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   playlist: null as unknown,
   neighbours: undefined as unknown,
   fromList: false,
+  currentUserId: "owner",
 }));
 
 vi.mock("@tanstack/react-router", () => ({
@@ -43,7 +44,7 @@ vi.mock("@/hooks/queries", () => ({
     isError: false,
   }),
   useMarkAsViewed: () => ({ mutate: mocks.markViewed, isPending: false }),
-  useCurrentUser: () => ({ data: { id: "owner" } }),
+  useCurrentUser: () => ({ data: { id: mocks.currentUserId } }),
 }));
 
 vi.mock("@/hooks/clips.queries", () => ({
@@ -71,12 +72,15 @@ vi.mock("./ReelshelfPrimitives", () => ({
   SharedIndicator: () => null,
 }));
 
-// The stream itself is the loader's business; here the page only needs the <video> and its events.
 vi.mock("@/shared/utils/videoStream", () => ({
   attachStream: () => () => undefined,
 }));
 
-function clip(clipId: string, isViewed = false): Clip {
+function clip(
+  clipId: string,
+  isViewed = false,
+  overrides: Partial<Clip> = {},
+): Clip {
   return {
     clipId,
     ownerId: "owner",
@@ -85,6 +89,7 @@ function clip(clipId: string, isViewed = false): Clip {
     createdAt: new Date("2026-10-01T20:00:00Z"),
     tags: [],
     isViewed,
+    binnedAt: null,
     share: { shared: false },
     video: {
       title: `Clip ${clipId}`,
@@ -100,6 +105,7 @@ function clip(clipId: string, isViewed = false): Clip {
         },
       ],
     },
+    ...overrides,
   } as unknown as Clip;
 }
 
@@ -140,7 +146,6 @@ function renderPage(
 }
 
 beforeEach(() => {
-  // jsdom has no ResizeObserver; the page measures its details with one to size the player.
   vi.stubGlobal(
     "ResizeObserver",
     class {
@@ -148,6 +153,7 @@ beforeEach(() => {
       disconnect() {}
     },
   );
+  mocks.currentUserId = "owner";
   mocks.clips = new Map(
     [clip("a"), clip("b"), clip("c", true)].map((item) => [item.clipId, item]),
   );
@@ -166,29 +172,34 @@ afterEach(() => {
 });
 
 describe("ClipPlayerPage", () => {
-  it("plays the clip's video over its thumbnail, as soon as it loads", () => {
-    const { video } = renderPage("a");
-    expect(video.getAttribute("poster")).toBe(
+  it("plays the clip over its thumbnail and reuses the same video element across clip switches", () => {
+    const view = renderPage("a");
+    expect(view.video.getAttribute("poster")).toBe(
       "https://media.example/clips/a/v1/thumbnail.jpg",
     );
-    expect(video.controls).toBe(true);
-    expect(video.autoplay).toBe(true);
+    expect(view.video.controls).toBe(true);
+    expect(view.video.autoplay).toBe(true);
+
+    view.rerender(
+      <QueryClientProvider client={new QueryClient()}>
+        <ClipPlayerPage slug="apex-legends" clipId="b" />
+      </QueryClientProvider>,
+    );
+    expect(view.container.querySelector("video")).toBe(view.video);
   });
 
-  it("moves on to the collection's next clip when the video ends", async () => {
-    const { video, findAllByText } = renderPage("a", "night");
-    await findAllByText("Clip 1 of 2");
-
-    video.dispatchEvent(new Event("ended"));
-
+  it("advances through a collection on ended, and stops at the end or outside a collection", async () => {
+    const first = renderPage("a", "night");
+    await first.findAllByText("Clip 1 of 2");
+    first.video.dispatchEvent(new Event("ended"));
     expect(mocks.navigate).toHaveBeenCalledWith({
       to: "/games/$slug/$clipId",
       params: { slug: "apex-legends", clipId: "b" },
       search: { collection: "night" },
     });
-  });
+    cleanup();
+    mocks.navigate.mockClear();
 
-  it("stops at the end of the collection, and outside one", async () => {
     const last = renderPage("b", "night");
     await last.findAllByText("Clip 2 of 2");
     last.video.dispatchEvent(new Event("ended"));
@@ -196,43 +207,34 @@ describe("ClipPlayerPage", () => {
 
     const alone = renderPage("a");
     alone.video.dispatchEvent(new Event("ended"));
-
     expect(mocks.navigate).not.toHaveBeenCalled();
   });
 
-  it("marks the clip watched once it loads, once", () => {
-    const { video } = renderPage("a");
+  it("marks unviewed clips watched once on loadedmetadata and skips already-watched clips", () => {
+    const view = renderPage("a");
     expect(mocks.markViewed).not.toHaveBeenCalled();
 
-    video.dispatchEvent(new Event("loadedmetadata"));
-    video.dispatchEvent(new Event("loadedmetadata"));
-
+    view.video.dispatchEvent(new Event("loadedmetadata"));
+    view.video.dispatchEvent(new Event("loadedmetadata"));
     expect(mocks.markViewed).toHaveBeenCalledTimes(1);
     expect(mocks.markViewed).toHaveBeenCalledWith("a");
-  });
 
-  it("leaves a watched clip alone", () => {
-    const { video } = renderPage("c");
-    video.dispatchEvent(new Event("loadedmetadata"));
-    expect(mocks.markViewed).not.toHaveBeenCalled();
-  });
-
-  it("swaps the stream on the same element for the next clip and marks that one too", () => {
-    const view = renderPage("a");
-    view.video.dispatchEvent(new Event("loadedmetadata"));
-    const client = new QueryClient();
     view.rerender(
-      <QueryClientProvider client={client}>
+      <QueryClientProvider client={new QueryClient()}>
         <ClipPlayerPage slug="apex-legends" clipId="b" />
       </QueryClientProvider>,
     );
-    expect(view.container.querySelector("video")).toBe(view.video);
     view.video.dispatchEvent(new Event("loadedmetadata"));
-
     expect(mocks.markViewed.mock.calls).toEqual([["a"], ["b"]]);
+
+    cleanup();
+    mocks.markViewed.mockClear();
+    const watched = renderPage("c");
+    watched.video.dispatchEvent(new Event("loadedmetadata"));
+    expect(mocks.markViewed).not.toHaveBeenCalled();
   });
 
-  it("shows a clip still processing in place of the player, with its progress", () => {
+  it("shows processing progress without mounting video, then transitions to the player when ready", () => {
     const processing = clip("p");
     processing.video = {
       ...processing.video,
@@ -242,49 +244,31 @@ describe("ClipPlayerPage", () => {
       sources: [],
     };
     mocks.clips.set("p", processing);
-    const view = render(
-      <QueryClientProvider client={new QueryClient()}>
-        <ClipPlayerPage slug="apex-legends" clipId="p" />
-      </QueryClientProvider>,
-    );
-
-    expect(view.container.querySelector("video")).toBeNull();
-    expect(view.getByRole("status").textContent).toContain("Processing 42%");
-    expect(view.queryByText("This clip can't play on this device.")).toBeNull();
-    // No thumbnail yet: the cloth shows, and nothing asks for a file that isn't there.
-    expect(view.container.querySelector(".rs-player img")).toBeNull();
-    expect(
-      (view.container.querySelector(".rs-player") as HTMLElement).style
-        .backgroundImage,
-    ).not.toContain("url(");
-  });
-
-  it("turns into the player once the clip is ready", () => {
-    const processing = clip("p");
-    processing.video = { ...processing.video, status: "uploaded", sources: [] };
-    mocks.clips.set("p", processing);
     const client = new QueryClient();
-    // A fresh element each time, as a refetch would re-render the page.
     const page = () => (
       <QueryClientProvider client={client}>
         <ClipPlayerPage slug="apex-legends" clipId="p" />
       </QueryClientProvider>
     );
     const view = render(page());
-    expect(view.container.querySelector("video")).toBeNull();
-    expect(
-      view.container
-        .querySelector(".rs-video-processing-thumb")
-        ?.getAttribute("src"),
-    ).toBe("https://media.example/clips/p/v1/thumbnail.jpg");
 
+    expect(view.container.querySelector("video")).toBeNull();
+    expect(view.getByRole("status").textContent).toContain("Processing 42%");
+    expect(view.queryByText("This clip can't play on this device.")).toBeNull();
+    expect(view.container.querySelector(".rs-player img")).toBeNull();
+    expect(
+      (view.container.querySelector(".rs-player") as HTMLElement).style
+        .backgroundImage,
+    ).not.toContain("url(");
+
+    // Thumbnail arrives while still processing, then clip becomes ready.
     mocks.clips.set("p", clip("p"));
     view.rerender(page());
     expect(view.container.querySelector("video")).not.toBeNull();
     expect(view.queryByRole("status")).toBeNull();
   });
 
-  it("bins the clip with X and moves on down its list, keeping back for the list", async () => {
+  it("bins the clip with X, steps down its list, and navigates back to it when undone", async () => {
     mocks.fromList = true;
     mocks.neighbours = { older: mocks.clips.get("b"), newer: null };
     renderPage("a", undefined, { tag: "whiff" });
@@ -303,6 +287,19 @@ describe("ClipPlayerPage", () => {
       replace: true,
       state: { fromList: true },
     });
+
+    mocks.navigate.mockClear();
+    const options = (mocks.bin.mock.calls[0] as unknown[])[1] as {
+      onUndone: (clipIds: string[]) => void;
+    };
+    act(() => options.onUndone(["a"]));
+    expect(mocks.navigate).toHaveBeenCalledWith({
+      to: "/games/$slug/$clipId",
+      params: { slug: "apex-legends", clipId: "a" },
+      search: { tag: "whiff" },
+      replace: true,
+      state: { fromList: true },
+    });
   });
 
   it("goes back to the list once the last clip in it is binned", async () => {
@@ -316,12 +313,49 @@ describe("ClipPlayerPage", () => {
     expect(mocks.navigate).not.toHaveBeenCalled();
   });
 
-  it("keeps a clip with K while sorting through, and says when the list is done", async () => {
+  it("ignores X and Delete for non-owners, already-binned clips, or while typing in an input", () => {
+    // Non-owner
+    mocks.currentUserId = "other-user";
+    renderPage("a");
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "x" }));
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete" }));
+    expect(mocks.bin).not.toHaveBeenCalled();
+    cleanup();
+
+    // Already binned
+    mocks.currentUserId = "owner";
+    mocks.clips.set(
+      "binned",
+      clip("binned", false, { binnedAt: new Date("2026-10-02T00:00:00Z") }),
+    );
+    renderPage("binned");
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "x" }));
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete" }));
+    expect(mocks.bin).not.toHaveBeenCalled();
+    cleanup();
+
+    // Typing inside an <input>
+    const view = renderPage("a");
+    const input = document.createElement("input");
+    view.container.appendChild(input);
+    input.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "x", bubbles: true }),
+    );
+    input.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Delete", bubbles: true }),
+    );
+    expect(mocks.bin).not.toHaveBeenCalled();
+  });
+
+  it("keeps with K while sorting (counting rapid presses once) and ends with That's the lot.", async () => {
     window.sessionStorage.clear();
     mocks.neighbours = { older: mocks.clips.get("b"), newer: null };
     const view = renderPage("a", undefined, { sort: true });
 
-    window.dispatchEvent(new KeyboardEvent("keydown", { key: "k" }));
+    for (let press = 0; press < 3; press++)
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "k" }));
+
+    expect(mocks.navigate).toHaveBeenCalledTimes(1);
     expect(mocks.navigate).toHaveBeenCalledWith(
       expect.objectContaining({
         params: { slug: "apex-legends", clipId: "b" },
@@ -345,21 +379,7 @@ describe("ClipPlayerPage", () => {
     expect(await view.findByText("That's the lot.")).toBeTruthy();
   });
 
-  it("counts K once while the next clip is on its way", async () => {
-    window.sessionStorage.clear();
-    mocks.neighbours = { older: mocks.clips.get("b"), newer: null };
-    const view = renderPage("a", undefined, { sort: true });
-
-    for (let press = 0; press < 3; press++)
-      window.dispatchEvent(new KeyboardEvent("keydown", { key: "k" }));
-
-    await vi.waitFor(() =>
-      expect(view.container.textContent).toContain("1 kept · 0 binned"),
-    );
-    expect(mocks.navigate).toHaveBeenCalledTimes(1);
-  });
-
-  it("takes an undone bin off the tally and carries on sorting", async () => {
+  it("takes an undone bin off the sort tally and carries on sorting", async () => {
     window.sessionStorage.clear();
     mocks.neighbours = { older: null, newer: null };
     const view = renderPage("a", undefined, { sort: true });

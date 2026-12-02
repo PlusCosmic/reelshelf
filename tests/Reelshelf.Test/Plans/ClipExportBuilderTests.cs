@@ -79,7 +79,7 @@ public class ClipExportBuilderTests
         Task build = new ClipExportBuilder(videos, storage, NullLogger<ClipExportBuilder>.Instance)
             .BuildAsync(Export, [clip], maxPartBytes: long.MaxValue, () => Task.CompletedTask, CancellationToken.None);
 
-        Task finished = await Task.WhenAny(build, Task.Delay(TimeSpan.FromSeconds(30)));
+        Task finished = await Task.WhenAny(build, Task.Delay(TimeSpan.FromSeconds(5)));
         Assert.Same(build, finished);
         Exception error = await Assert.ThrowsAnyAsync<Exception>(() => build);
         Assert.Contains("storage is down", error.ToString());

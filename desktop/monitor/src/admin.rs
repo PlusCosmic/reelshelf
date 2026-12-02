@@ -327,7 +327,7 @@ mod tests {
     }
 
     #[test]
-    fn the_filters_keep_status_and_reason() {
+    fn report_filters_and_report_changed_move_resolved_reports_to_top() {
         let mut a = Admin {
             open: Fetched::ready(vec![report(1, "terrorism", "open"), report(2, "copyright", "open")]),
             resolved: Fetched::ready(vec![report(3, "copyright", "dismissed")]),
@@ -341,38 +341,45 @@ mod tests {
         assert_eq!(a.reports()[0].id, Uuid::from_u128(3));
         a.status = StatusFilter::Removed;
         assert!(a.reports().is_empty());
-    }
 
-    #[test]
-    fn a_report_dealt_with_moves_to_the_top_of_those_dealt_with() {
-        let mut a = Admin {
-            open: Fetched::ready(vec![report(1, "terrorism", "open"), report(2, "other", "open")]),
-            resolved: Fetched::ready(vec![report(3, "other", "dismissed")]),
-            ..Admin::default()
-        };
+        a.reason = None;
         a.report_changed(report(1, "terrorism", "removed"));
         assert_eq!(a.open.value.as_ref().unwrap().len(), 1);
         assert_eq!(a.resolved.value.as_ref().unwrap()[0].status, "removed");
+        assert_eq!(a.reports()[0].id, Uuid::from_u128(1));
         a.report = Some(Uuid::from_u128(1));
         assert_eq!(a.selected_report().unwrap().status, "removed");
     }
 
     #[test]
     fn only_a_dismissal_goes_without_a_note() {
-        let mut c = Confirm::new(Change::Remove {
+        let mut remove = Confirm::new(Change::Remove {
             report: Uuid::nil(),
             clip: "Clip".to_owned(),
             owner: None,
         });
-        assert!(!c.can_send());
-        c.note.replace_text("  Confirmed  ");
-        assert_eq!(c.note().as_deref(), Some("Confirmed"));
-        assert!(c.can_send());
-        let d = Confirm::new(Change::Dismiss {
+        assert!(!remove.can_send());
+        remove.note.replace_text("   \t\n  ");
+        assert_eq!(remove.note(), None);
+        assert!(!remove.can_send());
+        remove.note.replace_text("  Confirmed  ");
+        assert_eq!(remove.note().as_deref(), Some("Confirmed"));
+        assert!(remove.can_send());
+
+        let mut take_down = Confirm::new(Change::TakeDown {
             report: Uuid::nil(),
             clip: "Clip".to_owned(),
         });
-        assert!(d.can_send());
-        assert!(is_urgent("child_safety") && !is_urgent("copyright"));
+        assert!(take_down.change.note_required());
+        assert!(!take_down.can_send());
+        take_down.note.replace_text("DMCA notice");
+        assert!(take_down.can_send());
+
+        let dismiss = Confirm::new(Change::Dismiss {
+            report: Uuid::nil(),
+            clip: "Clip".to_owned(),
+        });
+        assert!(dismiss.can_send());
+        assert!(is_urgent("child_safety") && is_urgent("terrorism") && !is_urgent("copyright"));
     }
 }

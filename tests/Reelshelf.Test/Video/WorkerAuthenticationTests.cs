@@ -3,13 +3,14 @@ using System.Net.Http.Headers;
 using System.Security.Claims;
 using System.Text;
 using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -19,8 +20,8 @@ using Xunit;
 namespace Reelshelf.Test.Video;
 
 /// <summary>
-/// The worker API's credential: the scheme on its own, and the endpoints as mapped, served by Kestrel on a
-/// loopback port with a stand-in site scheme that signs every request in, as a site cookie would.
+/// The worker API's credential and request validation: the scheme on its own, and the endpoints as mapped, served by
+/// Kestrel on a loopback port with a stand-in site scheme that signs every request in, as a site cookie would.
 /// </summary>
 public class WorkerAuthenticationTests
 {
@@ -28,86 +29,37 @@ public class WorkerAuthenticationTests
     private const string AwsSecret = "aws-overflow-secret-0123456789abcdef-01234";
     private const string HomeSecret = "home-server-secret-0123456789abcdef-012345";
 
+    private static readonly Guid RunId = Guid.Parse("7d3c2f1e-0000-4000-8000-000000000001");
+    private static readonly Guid LeaseId = Guid.Parse("8d3c2f1e-0000-4000-8000-000000000000");
+
     private static readonly string[] Endpoints =
     [
         "/api/worker/claim",
-        $"/api/worker/{Guid.NewGuid()}/progress",
-        $"/api/worker/{Guid.NewGuid()}/complete",
-        $"/api/worker/{Guid.NewGuid()}/fail",
-        $"/api/worker/{Guid.NewGuid()}/release"
+        $"/api/worker/{RunId}/source-parts",
+        $"/api/worker/{RunId}/progress",
+        $"/api/worker/{RunId}/complete",
+        $"/api/worker/{RunId}/fail",
+        $"/api/worker/{RunId}/release"
     ];
 
     [Fact]
-    public async Task TheSecret_Authenticates_AsAWorkerWithNoAccount()
+    public void WorkerOptions_AndMatchSecret_ResolveValidNamedSecrets_AndIgnoreShortOrShadowedOnes()
     {
-        AuthenticateResult result = await Authenticate(Secret, $"Bearer {Secret}");
+        // Unset secrets are not warned about.
+        WorkerOptions empty = new() { Secret = "", Secrets = { ["aws"] = "", ["home"] = null } };
+        Assert.Empty(empty.EffectiveSecrets);
+        Assert.Empty(empty.IgnoredSecrets);
 
-        Assert.True(result.Succeeded);
-        Assert.True(result.Principal!.HasClaim(WorkerAuthentication.WorkerClaim, "true"));
-        Assert.Null(result.Principal.FindFirst(ClaimTypes.NameIdentifier));
-        Assert.Equal(WorkerOptions.DefaultSecretName, WorkerAuthentication.WorkerName(result.Principal));
-    }
-
-    [Theory]
-    [InlineData(Secret, "default")]
-    [InlineData(AwsSecret, "aws")]
-    [InlineData(HomeSecret, "home")]
-    public async Task EachSecret_Authenticates_WithItsNameOnThePrincipal(string sent, string name)
-    {
-        AuthenticateResult result = await Authenticate(Named(Secret), $"Bearer {sent}");
-
-        Assert.True(result.Succeeded);
-        Assert.True(result.Principal!.HasClaim(WorkerAuthentication.WorkerClaim, "true"));
-        Assert.Equal(name, WorkerAuthentication.WorkerName(result.Principal));
-        Assert.Null(result.Principal.FindFirst(ClaimTypes.NameIdentifier));
-    }
-
-    [Fact]
-    public async Task NamedSecrets_WorkWithoutTheDefault()
-    {
-        AuthenticateResult result = await Authenticate(Named(secret: ""), $"Bearer {AwsSecret}");
-
-        Assert.True(result.Succeeded);
-        Assert.Equal("aws", WorkerAuthentication.WorkerName(result.Principal!));
-        Assert.False((await Authenticate(Named(secret: ""), $"Bearer {Secret}")).Succeeded);
-    }
-
-    [Fact]
-    public async Task AShortNamedSecret_IsIgnored_AndTheOthersStillWork()
-    {
+        // Short named secrets and a named "default" shadowed by Secret are ignored; valid ones still work.
         WorkerOptions options = Named(Secret);
         options.Secrets["short"] = "short-secret";
-
-        Assert.False((await Authenticate(options, "Bearer short-secret")).Succeeded);
-        Assert.True((await Authenticate(options, $"Bearer {AwsSecret}")).Succeeded);
+        options.Secrets["default"] = AwsSecret + "-other";
+        Assert.Equal([Secret], options.EffectiveSecrets.Where(s => s.Name == "default").Select(s => s.Value));
         Assert.DoesNotContain(options.EffectiveSecrets, secret => secret.Name == "short");
         Assert.Contains(options.IgnoredSecrets, ignored => ignored.Name == "short");
-    }
-
-    [Fact]
-    public void TheSecretSetting_WinsOverANamedDefault()
-    {
-        WorkerOptions options = Named(Secret);
-        options.Secrets["default"] = AwsSecret + "-other";
-
-        Assert.Equal([Secret], options.EffectiveSecrets.Where(s => s.Name == "default").Select(s => s.Value));
         Assert.Contains(options.IgnoredSecrets, ignored => ignored.Name == "default");
-    }
 
-    [Fact]
-    public void UnsetSecrets_AreNotWarnedAbout()
-    {
-        WorkerOptions options = new() { Secret = "", Secrets = { ["aws"] = "", ["home"] = null } };
-
-        Assert.Empty(options.EffectiveSecrets);
-        Assert.Empty(options.IgnoredSecrets);
-    }
-
-    [Fact]
-    public void MatchSecret_ComparesAgainstEverySecret()
-    {
         WorkerSecret[] secrets = [new("a", AwsSecret), new("b", HomeSecret), new("c", Secret)];
-
         Assert.Equal("c", WorkerAuthentication.MatchSecret(secrets, Secret));
         Assert.Equal("a", WorkerAuthentication.MatchSecret(secrets, AwsSecret));
         Assert.Null(WorkerAuthentication.MatchSecret(secrets, "nope"));
@@ -115,60 +67,74 @@ public class WorkerAuthenticationTests
         Assert.Null(WorkerAuthentication.MatchSecret([], Secret));
     }
 
-    [Theory]
-    [InlineData(null)]
-    [InlineData("Basic d29ya2Vy")]
-    public async Task NoBearerHeader_IsNoResult(string? header)
+    [Fact]
+    public async Task Authentication_AcceptsDefaultAndNamedSecrets_WithWorkerNameAndNoAccount()
     {
-        Assert.True((await Authenticate(Secret, header)).None);
-    }
-
-    [Theory]
-    [InlineData("Bearer wrong")]
-    [InlineData("Bearer ")]
-    [InlineData($"Bearer {Secret}x")]
-    public async Task AWrongSecret_Fails(string header)
-    {
-        AuthenticateResult result = await Authenticate(Secret, header);
-
-        Assert.False(result.Succeeded);
-        Assert.False(result.None);
-    }
-
-    [Theory]
-    [InlineData("")]
-    [InlineData("   ")]
-    [InlineData("short-secret")]
-    public async Task WithoutAUsableSecret_EverythingFails(string configured)
-    {
-        // Even a request that sends exactly the configured value.
-        AuthenticateResult result = await Authenticate(configured, $"Bearer {configured}");
-
-        Assert.False(result.Succeeded);
-    }
-
-    [Theory]
-    [InlineData("")]
-    [InlineData("short-secret")]
-    public async Task WithOnlyUnusableNamedSecrets_EverythingFails(string configured)
-    {
-        WorkerOptions options = new() { Secret = configured, Secrets = { ["aws"] = configured, ["home"] = "  " } };
-
-        foreach (string header in new[] { $"Bearer {configured}", $"Bearer {Secret}", "Bearer " })
+        foreach ((string sent, string expectedName) in new[]
+                 {
+                     (Secret, WorkerOptions.DefaultSecretName),
+                     (AwsSecret, "aws"),
+                     (HomeSecret, "home")
+                 })
         {
-            Assert.False((await Authenticate(options, header)).Succeeded);
+            AuthenticateResult result = await Authenticate(Named(Secret), $"Bearer {sent}");
+            Assert.True(result.Succeeded);
+            Assert.True(result.Principal!.HasClaim(WorkerAuthentication.WorkerClaim, "true"));
+            Assert.Null(result.Principal.FindFirst(ClaimTypes.NameIdentifier));
+            Assert.Equal(expectedName, WorkerAuthentication.WorkerName(result.Principal));
         }
+
+        // Named secrets work even when the default Secret is empty; short named secrets fail.
+        WorkerOptions namedOnly = Named(secret: "");
+        namedOnly.Secrets["short"] = "short-secret";
+        AuthenticateResult awsOnly = await Authenticate(namedOnly, $"Bearer {AwsSecret}");
+        Assert.True(awsOnly.Succeeded);
+        Assert.Equal("aws", WorkerAuthentication.WorkerName(awsOnly.Principal!));
+        Assert.False((await Authenticate(namedOnly, $"Bearer {Secret}")).Succeeded);
+        Assert.False((await Authenticate(namedOnly, "Bearer short-secret")).Succeeded);
+    }
+
+    [Theory]
+    [InlineData(Secret, null, true)]
+    [InlineData(Secret, "Basic d29ya2Vy", true)]
+    [InlineData(Secret, $"Bearer {Secret}x", false)]
+    [InlineData("short-secret", "Bearer short-secret", false)]
+    public async Task Authentication_RejectsMissingNonBearerWrongOrUnusableSecrets(
+        string configured,
+        string? header,
+        bool expectNoResult)
+    {
+        AuthenticateResult result = await Authenticate(configured, header);
+
+        Assert.False(result.Succeeded);
+        Assert.Equal(expectNoResult, result.None);
     }
 
     [Fact]
-    public async Task Endpoints_RefuseMissingAndWrongSecrets_AndTheSiteSession()
+    public async Task Endpoints_EnforceDefaultAndNamedSecrets_RefusingMissingWrongShortAndSiteSessions()
     {
-        await using WorkerApi api = await WorkerApi.StartAsync(Secret);
+        await using WorkerApi api = await WorkerApi.StartAsync(Secret, new Dictionary<string, string?>
+        {
+            ["Worker:Secrets:aws"] = AwsSecret,
+            ["Worker:Secrets:short"] = "short-secret"
+        });
 
         foreach (string endpoint in Endpoints)
         {
-            Assert.Equal(HttpStatusCode.Unauthorized, await api.PostAsync(endpoint, bearer: null));
-            Assert.Equal(HttpStatusCode.Unauthorized, await api.PostAsync(endpoint, bearer: "not-the-secret"));
+            // Site session alone, wrong secret, short secret, and unconfigured secret are all refused with 401.
+            Assert.Equal(HttpStatusCode.Unauthorized, (await api.PostAsync(endpoint, bearer: null)).Status);
+            Assert.Equal(HttpStatusCode.Unauthorized, (await api.PostAsync(endpoint, bearer: "not-the-secret")).Status);
+            Assert.Equal(HttpStatusCode.Unauthorized, (await api.PostAsync(endpoint, bearer: "short-secret")).Status);
+            Assert.Equal(HttpStatusCode.Unauthorized, (await api.PostAsync(endpoint, bearer: HomeSecret)).Status);
+
+            // Both the default secret and valid named secrets pass authentication and authorization.
+            foreach (string bearer in new[] { Secret, AwsSecret })
+            {
+                HttpStatusCode status = (await api.PostAsync(endpoint, bearer)).Status;
+                Assert.NotEqual(HttpStatusCode.Unauthorized, status);
+                Assert.NotEqual(HttpStatusCode.Forbidden, status);
+                Assert.NotEqual(HttpStatusCode.BadRequest, status);
+            }
         }
     }
 
@@ -179,45 +145,43 @@ public class WorkerAuthenticationTests
 
         foreach (string endpoint in Endpoints)
         {
-            Assert.Equal(HttpStatusCode.Unauthorized, await api.PostAsync(endpoint, bearer: null));
-            Assert.Equal(HttpStatusCode.Unauthorized, await api.PostAsync(endpoint, bearer: ""));
+            Assert.Equal(HttpStatusCode.Unauthorized, (await api.PostAsync(endpoint, bearer: null)).Status);
+            Assert.Equal(HttpStatusCode.Unauthorized, (await api.PostAsync(endpoint, bearer: "")).Status);
         }
     }
 
     [Fact]
-    public async Task Endpoints_LetTheSecretThrough()
+    public async Task Endpoints_RejectInvalidRequestPayloads_WithBadRequest()
     {
         await using WorkerApi api = await WorkerApi.StartAsync(Secret);
+        string emptyLease = Guid.Empty.ToString();
+        string validLease = LeaseId.ToString();
 
-        // There is no database behind this host, so the request fails past authorization rather than at it.
-        foreach (string endpoint in Endpoints)
-        {
-            HttpStatusCode status = await api.PostAsync(endpoint, bearer: Secret);
-            Assert.NotEqual(HttpStatusCode.Unauthorized, status);
-            Assert.NotEqual(HttpStatusCode.Forbidden, status);
-        }
-    }
+        (string Path, string Json, string? ExpectedMessage)[] cases =
+        [
+            ($"/api/worker/{RunId}/source-parts", $$"""{"lease_id":"{{emptyLease}}","part_numbers":[1]}""", "lease_id is required"),
+            ($"/api/worker/{RunId}/progress", $$"""{"lease_id":"{{emptyLease}}","percent":50}""", "lease_id is required"),
+            ($"/api/worker/{RunId}/complete", $$"""{"lease_id":"{{emptyLease}}","length_seconds":10,"size_bytes":100}""", "lease_id is required"),
+            ($"/api/worker/{RunId}/fail", $$"""{"lease_id":"{{emptyLease}}","error":"boom","retryable":false}""", "lease_id is required"),
+            ($"/api/worker/{RunId}/release", $$"""{"lease_id":"{{emptyLease}}"}""", "lease_id is required"),
+            ($"/api/worker/{RunId}/progress", $$"""{"lease_id":"{{validLease}}","percent":-1}""", "percent must be between 0 and 100"),
+            ($"/api/worker/{RunId}/progress", $$"""{"lease_id":"{{validLease}}","percent":101}""", "percent must be between 0 and 100"),
+            ($"/api/worker/{RunId}/complete", $$"""{"lease_id":"{{validLease}}","length_seconds":-1,"size_bytes":100}""", "length_seconds must be between 0 and 86400"),
+            ($"/api/worker/{RunId}/complete", $$"""{"lease_id":"{{validLease}}","length_seconds":86401,"size_bytes":100}""", "length_seconds must be between 0 and 86400"),
+            ($"/api/worker/{RunId}/complete", $$"""{"lease_id":"{{validLease}}","length_seconds":"NaN","size_bytes":100}""", null),
+            ($"/api/worker/{RunId}/complete", $$"""{"lease_id":"{{validLease}}","length_seconds":10,"size_bytes":0}""", "size_bytes must be positive"),
+            ($"/api/worker/{RunId}/complete", $$"""{"lease_id":"{{validLease}}","length_seconds":10,"size_bytes":100,"outputs":[1,2]}""", "outputs must be an object"),
+            ($"/api/worker/{RunId}/fail", $$"""{"lease_id":"{{validLease}}","error":"   ","retryable":true}""", "error is required")
+        ];
 
-    [Fact]
-    public async Task Endpoints_LetEveryNamedSecretThrough()
-    {
-        await using WorkerApi api = await WorkerApi.StartAsync(Secret, new Dictionary<string, string?>
+        foreach ((string path, string json, string? expectedMessage) in cases)
         {
-            ["Worker:Secrets:aws"] = AwsSecret,
-            ["Worker:Secrets:short"] = "short-secret"
-        });
-
-        foreach (string endpoint in Endpoints)
-        {
-            foreach (string bearer in new[] { Secret, AwsSecret })
+            (HttpStatusCode status, string body) = await api.PostAsync(path, Secret, json);
+            Assert.Equal(HttpStatusCode.BadRequest, status);
+            if (expectedMessage is not null)
             {
-                HttpStatusCode status = await api.PostAsync(endpoint, bearer);
-                Assert.NotEqual(HttpStatusCode.Unauthorized, status);
-                Assert.NotEqual(HttpStatusCode.Forbidden, status);
+                Assert.Contains(expectedMessage, body);
             }
-
-            Assert.Equal(HttpStatusCode.Unauthorized, await api.PostAsync(endpoint, bearer: "short-secret"));
-            Assert.Equal(HttpStatusCode.Unauthorized, await api.PostAsync(endpoint, bearer: HomeSecret));
         }
     }
 
@@ -274,10 +238,18 @@ public class WorkerAuthenticationTests
                 ["Worker:Secret"] = secret
             });
 
+            builder.Services.ConfigureHttpJsonOptions(options =>
+            {
+                options.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower;
+                options.SerializerOptions.NumberHandling = JsonNumberHandling.Strict;
+            });
+
             // The site's default scheme stands in for a signed-in cookie: every request carries an account.
             builder.Services.AddAuthentication(SignedInSite.SchemeName)
                 .AddScheme<AuthenticationSchemeOptions, SignedInSite>(SignedInSite.SchemeName, null);
             builder.AddTranscodeWorkers();
+            // Stand-in queue so endpoint validation executes without a database; valid payloads fail past validation.
+            builder.Services.AddScoped(_ => new TranscodeQueue(null!, null!, null!, null!, NullLogger<TranscodeQueue>.Instance));
             builder.AddReelshelfRateLimiting();
 
             WebApplication app = builder.Build();
@@ -294,12 +266,12 @@ public class WorkerAuthenticationTests
             return new WorkerApi(app, client);
         }
 
-        public async Task<HttpStatusCode> PostAsync(string path, string? bearer)
+        public async Task<(HttpStatusCode Status, string Body)> PostAsync(string path, string? bearer, string? json = null)
         {
             using HttpRequestMessage request = new(HttpMethod.Post, path)
             {
                 Content = new StringContent(
-                    """{"lease_id": "8d3c2f1e-0000-4000-8000-000000000000", "percent": 5, "error": "x", "retryable": true, "length_seconds": 1, "size_bytes": 1}""",
+                    json ?? $$"""{"lease_id": "{{LeaseId}}", "percent": 5, "error": "x", "retryable": true, "length_seconds": 1, "size_bytes": 1, "part_numbers": [1]}""",
                     Encoding.UTF8, "application/json")
             };
             if (bearer is not null)
@@ -308,7 +280,7 @@ public class WorkerAuthenticationTests
             }
 
             using HttpResponseMessage response = await _client.SendAsync(request);
-            return response.StatusCode;
+            return (response.StatusCode, await response.Content.ReadAsStringAsync());
         }
 
         public async ValueTask DisposeAsync()

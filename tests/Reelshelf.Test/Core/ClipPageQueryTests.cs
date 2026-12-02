@@ -59,6 +59,7 @@ public class ClipPageQueryTests
         Guid tagged = await test.AddClipAsync("Ranked", hoursAgo: 2);
         await test.TagAsync(tagged, "clutch", "ace");
         Guid titled = await test.AddClipAsync("Clutch moment", hoursAgo: 1);
+        Guid literal = await test.AddClipAsync("100%_clip", hoursAgo: 4);
         await test.AddClipAsync("Nothing here", hoursAgo: 3);
         await test.AddClipAsync("Clutch, someone else's", hoursAgo: 1, ownerId: Guid.NewGuid());
 
@@ -67,6 +68,12 @@ public class ClipPageQueryTests
         Assert.Equal(2, searched.TotalCount);
         Assert.Equal([titled, tagged], searched.Rows.Select(row => row.Id));
         Assert.Equal("ace,clutch", searched.Rows[1].TagNames);
+
+        // LIKE metacharacters are matched literally rather than acting as wildcards.
+        Assert.Equal([literal],
+            (await test.Clips.GetClipsWithTags(test.OwnerId, null, search: "%_")).Rows.Select(row => row.Id));
+        Assert.Equal([literal],
+            (await test.Clips.GetClipsWithTags(test.OwnerId, null, search: "_")).Rows.Select(row => row.Id));
 
         ClipsStatements.PagedClipWithTagsRows filtered =
             await test.Clips.GetClipsWithTags(test.OwnerId, null, tags: ["ace"]);

@@ -7,26 +7,16 @@ using Xunit;
 namespace Reelshelf.Test.QueueMetrics;
 
 /// <summary>
-/// Runs each run table's sampling queries against a real Postgres, with a row in every state the metrics tell
-/// apart. Tables with the columns the queries touch are made in a schema of the test's own, which is dropped
-/// afterwards.
+/// Runs all three run tables' sampling queries against a real Postgres, with a row in every state the metrics tell
+/// apart (and archived runs on <c>legend_detection_run</c>). Tables with the columns the queries touch are made in one
+/// schema of the test's own, which is dropped afterwards.
 /// </summary>
 public class RunQueueSamplingTests
 {
     private const int MaxAttempts = 3;
 
     [PostgresFact]
-    public async Task LegendDetection_IsSampledByTrigger_LeavingOutArchivedRuns() =>
-        await SampleAsync(QueueMetricsSetup.LegendDetectionQueue);
-
-    [PostgresFact]
-    public async Task ClipTranscription_IsSampledByTrigger() =>
-        await SampleAsync(QueueMetricsSetup.ClipTranscriptionQueue);
-
-    [PostgresFact]
-    public async Task ClipSummary_IsSampledByTrigger() => await SampleAsync(QueueMetricsSetup.ClipSummaryQueue);
-
-    private static async Task SampleAsync(RunTableQueue queue)
+    public async Task AllRunTableQueues_AreSampledByTrigger_AndRespectCustomWindows()
     {
         DefaultTypeMap.MatchNamesWithUnderscores = true;
         string schema = $"queue_metrics_test_{Guid.NewGuid():N}";
@@ -41,32 +31,52 @@ public class RunQueueSamplingTests
         await using NpgsqlConnection connection = await dataSource.OpenConnectionAsync();
         try
         {
-            await SeedAsync(connection, queue);
-            RunTableMetricsSource source = new(queue, dataSource, () => MaxAttempts);
-            Dictionary<string, RunQueueSample> samples =
-                (await source.SampleAsync(CancellationToken.None)).ToDictionary(sample => sample.Trigger);
+            RunTableQueue[] queues =
+            [
+                QueueMetricsSetup.LegendDetectionQueue,
+                QueueMetricsSetup.ClipTranscriptionQueue,
+                QueueMetricsSetup.ClipSummaryQueue
+            ];
 
-            // Every known trigger is reported, quiet ones as zeros.
-            Assert.Equal(queue.Triggers.Order(), samples.Keys.Order());
-
-            RunQueueSample auto = samples["auto"];
-            Assert.Equal(2, auto.Pending);
-            Assert.Equal(1, auto.Retrying);
-            Assert.InRange(auto.OldestPendingAgeSeconds, 40 * 60 - 60, 40 * 60 + 60);
-            Assert.Equal(2, auto.Running);
-            Assert.Equal(1, auto.StaleRunning);
-            Assert.Equal(1, auto.SucceededLastHour);
-            Assert.Equal(2, auto.FailedLastHour);
-            Assert.Equal(1, auto.ExhaustedLastHour);
-
-            RunQueueSample manual = samples["manual"];
-            Assert.Equal(1, manual.Pending);
-            Assert.InRange(manual.OldestPendingAgeSeconds, 4 * 60, 6 * 60);
-            Assert.Equal(0, manual.Running);
-
-            foreach (RunQueueSample quiet in samples.Values.Where(s => s.Trigger is not ("auto" or "manual")))
+            foreach (RunTableQueue queue in queues)
             {
-                Assert.Equal(RunQueueSample.Empty(quiet.Trigger), quiet);
+                await SeedAsync(connection, queue);
+                RunTableMetricsSource source = new(queue, dataSource, () => MaxAttempts);
+
+                // Default 1h window
+                Dictionary<string, RunQueueSample> oneHour =
+                    (await source.SampleAsync(CancellationToken.None)).ToDictionary(sample => sample.Trigger);
+
+                Assert.Equal(queue.Triggers.Order(), oneHour.Keys.Order());
+
+                RunQueueSample auto = oneHour["auto"];
+                Assert.Equal(2, auto.Pending);
+                Assert.Equal(1, auto.Retrying);
+                Assert.InRange(auto.OldestPendingAgeSeconds, 40 * 60 - 60, 40 * 60 + 60);
+                Assert.Equal(2, auto.Running);
+                Assert.Equal(1, auto.StaleRunning);
+                Assert.Equal(1, auto.SucceededLastHour);
+                Assert.Equal(2, auto.FailedLastHour);
+                Assert.Equal(1, auto.ExhaustedLastHour);
+
+                RunQueueSample manual = oneHour["manual"];
+                Assert.Equal(1, manual.Pending);
+                Assert.InRange(manual.OldestPendingAgeSeconds, 4 * 60, 6 * 60);
+                Assert.Equal(0, manual.Running);
+
+                foreach (RunQueueSample quiet in oneHour.Values.Where(s => s.Trigger is not ("auto" or "manual")))
+                {
+                    Assert.Equal(RunQueueSample.Empty(quiet.Trigger), quiet);
+                }
+
+                // Custom 6h window brings in the 3-hour-old finished runs while keeping archived runs excluded.
+                Dictionary<string, RunQueueSample> sixHours =
+                    (await source.SampleAsync(TimeSpan.FromHours(6), CancellationToken.None))
+                    .ToDictionary(sample => sample.Trigger);
+                RunQueueSample autoSixHours = sixHours["auto"];
+                Assert.Equal(2, autoSixHours.SucceededLastHour);
+                Assert.Equal(3, autoSixHours.FailedLastHour);
+                Assert.Equal(2, autoSixHours.ExhaustedLastHour);
             }
         }
         finally
@@ -100,10 +110,10 @@ public class RunQueueSamplingTests
             ("auto", "running", 1, 30, 1, null), // running
             ("auto", "running", 1, 60, 30, null), // stale: past every queue's stale-after
             ("auto", "succeeded", 1, 30, 20, 19), // succeeded in the last hour
-            ("auto", "succeeded", 1, 200, 190, 189), // succeeded too long ago
+            ("auto", "succeeded", 1, 200, 190, 189), // succeeded 3h ago (outside 1h, inside 6h)
             ("auto", "failed", MaxAttempts, 30, 20, 19), // used up its attempts
             ("auto", "failed", 1, 30, 20, 19), // failed for good on its first attempt
-            ("auto", "failed", MaxAttempts, 300, 200, 180), // failed too long ago
+            ("auto", "failed", MaxAttempts, 300, 200, 180), // failed 3h ago (outside 1h, inside 6h)
             ("manual", "pending", 0, 5, null, null)
         ];
         foreach ((string trigger, string status, int attempts, int created, int? started, int? completed) in rows)

@@ -12,29 +12,22 @@ namespace Reelshelf.Test.Video;
 public class ClipVideoHostsTests
 {
     [Fact]
-    public void For_RoutesByTheClipsVideoHost()
+    public void For_RoutesRegisteredHost_AndThrowsOnUnregistered()
     {
         FakeHost r2 = new();
         ServiceCollection services = new();
         services.AddKeyedSingleton<IClipVideoHost>(VideoHostNames.R2, r2);
-        ClipVideoHosts hosts = new(services.BuildServiceProvider());
+        using ServiceProvider provider = services.BuildServiceProvider();
+        ClipVideoHosts hosts = new(provider);
 
         Assert.Same(r2, hosts.For(VideoHostNames.R2));
-    }
-
-    [Fact]
-    public void For_AnUnregisteredHost_Throws()
-    {
-        ServiceCollection services = new();
-        services.AddKeyedSingleton<IClipVideoHost>(VideoHostNames.R2, new FakeHost());
-        ClipVideoHosts hosts = new(services.BuildServiceProvider());
 
         InvalidOperationException error = Assert.Throws<InvalidOperationException>(() => hosts.For("bunny"));
         Assert.Contains("'bunny'", error.Message);
     }
 
     [Fact]
-    public void AddClipVideoHost_RegistersTheHostAndItsMediaUrlsUnderItsName()
+    public void AddClipVideoHost_RegistersKnownHost_AndRefusesUnknownNames()
     {
         ServiceCollection services = new();
         services.AddClipVideoHost<FakeHost, FakeMediaUrls>(VideoHostNames.R2);
@@ -45,35 +38,23 @@ public class ClipVideoHostsTests
 
         Assert.IsType<FakeHost>(scope.ServiceProvider.GetRequiredService<ClipVideoHosts>().For(VideoHostNames.R2));
         Assert.Equal("fake", provider.GetRequiredService<ClipMediaUrls>().Thumbnail(new ClipVideoRef(VideoHostNames.R2, Guid.Empty)));
+
+        ServiceCollection invalid = new();
+        Assert.Throws<ArgumentException>(() => invalid.AddClipVideoHost<FakeHost, FakeMediaUrls>("s3"));
+        Assert.Throws<ArgumentException>(() => invalid.AddClipVideoHost<FakeHost, FakeMediaUrls>("bunny"));
     }
 
     [Fact]
-    public void AddClipVideoHost_RefusesANameTheColumnDoesNotAllow()
+    public void Routing_RequiresR2OnlyWhenAsked()
     {
-        ServiceCollection services = new();
-
-        Assert.Throws<ArgumentException>(() => services.AddClipVideoHost<FakeHost, FakeMediaUrls>("s3"));
-        Assert.Throws<ArgumentException>(() => services.AddClipVideoHost<FakeHost, FakeMediaUrls>("bunny"));
-    }
-
-    [Fact]
-    public void Routing_FailsAtStartupWithoutR2()
-    {
-        ServiceCollection services = new();
-
+        ServiceCollection required = new();
         InvalidOperationException error = Assert.Throws<InvalidOperationException>(() =>
-            services.AddClipVideoHostRouting(requireR2: true));
+            required.AddClipVideoHostRouting(requireR2: true));
         Assert.Contains("R2:", error.Message);
-    }
 
-    [Fact]
-    public void Routing_WithoutR2_IsAllowedWhenNotRequired()
-    {
-        ServiceCollection services = new();
-
-        services.AddClipVideoHostRouting(requireR2: false);
-
-        using ServiceProvider provider = services.BuildServiceProvider();
+        ServiceCollection optional = new();
+        optional.AddClipVideoHostRouting(requireR2: false);
+        using ServiceProvider provider = optional.BuildServiceProvider();
         using IServiceScope scope = provider.CreateScope();
         Assert.NotNull(scope.ServiceProvider.GetRequiredService<ClipVideoHosts>());
     }

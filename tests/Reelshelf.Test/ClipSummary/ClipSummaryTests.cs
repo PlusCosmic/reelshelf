@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Microsoft.Extensions.AI;
+using Microsoft.Extensions.Options;
 using Reelshelf.ClipSummary;
 using Xunit;
 
@@ -10,116 +11,78 @@ public class ClipSummaryTests
     private const string Transcript = "No way. NO WAY, did you see that?! Jonno, get the banner... I'm out of ammo";
 
     [Fact]
-    public void Parse_KeepsOnlyMoodTagsFromTheList()
+    public void Parse_NormalizesMoodTagsQuotesAndPeople()
     {
         ClipSummaryResult result = ClipSummaryResult.Parse(
-            Response(moodTags: ["Hype", "spicy", "funny", "hype"]), Transcript);
-
-        Assert.Equal(["funny", "hype"], result.MoodTags);
-    }
-
-    [Fact]
-    public void Parse_DropsQuotesThatAreNotInTheTranscript()
-    {
-        ClipSummaryResult result = ClipSummaryResult.Parse(
-            Response(quotes: ["no way, did you see that", "Jonno get the banner", "I'm out of bullets", "  "]),
+            Response(
+                moodTags: ["Hype", "spicy", "funny", "hype"],
+                quotes: ["no way, did you see that", "NO WAY, did you see that", "Jonno get the banner", "I'm out of bullets", "  "],
+                people: [" Jonno ", "jonno", ""]),
             Transcript);
 
+        Assert.Equal(["funny", "hype"], result.MoodTags);
         Assert.Equal(["no way, did you see that", "Jonno get the banner"], result.Quotes);
-    }
-
-    [Fact]
-    public void Parse_DropsEveryQuote_WhenTheTranscriptIsEmpty()
-    {
-        ClipSummaryResult result = ClipSummaryResult.Parse(Response(quotes: ["gg"]), "");
-
-        Assert.Empty(result.Quotes);
-    }
-
-    [Fact]
-    public void Parse_TrimsAndDeduplicatesPeople()
-    {
-        ClipSummaryResult result = ClipSummaryResult.Parse(Response(people: [" Jonno ", "jonno", ""]), Transcript);
-
         Assert.Equal(["Jonno"], result.People);
+
+        // An empty transcript drops every quote.
+        ClipSummaryResult emptyTranscript = ClipSummaryResult.Parse(Response(quotes: ["gg"]), "");
+        Assert.Empty(emptyTranscript.Quotes);
     }
 
     [Fact]
-    public void Parse_RejectsAResponseWithoutADescription()
+    public void Parse_RejectsMalformedOrEmptyDescriptionResponses()
     {
         Assert.ThrowsAny<JsonException>(() => ClipSummaryResult.Parse(Response(description: " "), Transcript));
         Assert.ThrowsAny<JsonException>(() => ClipSummaryResult.Parse("not json", Transcript));
+        Assert.ThrowsAny<JsonException>(() => ClipSummaryResult.Parse("null", Transcript));
     }
 
     [Fact]
-    public void EmbeddingText_IsTheDescriptionThenTheMoodTags()
+    public void EmbeddingTextAndQuotes_FormatAndRoundTrip()
     {
-        ClipSummaryResult tagged = new("A late win.", ["clutch", "hype"], [], []);
+        ClipSummaryResult tagged = new("A late win.", ["clutch", "hype"], ["\"quoted\" line", "two"], []);
         ClipSummaryResult untagged = tagged with { MoodTags = [] };
 
         Assert.Equal("A late win.\nMood: clutch, hype", tagged.EmbeddingText());
         Assert.Equal("A late win.", untagged.EmbeddingText());
+        Assert.Equal(tagged.Quotes, ClipSummaryResult.ParseQuotes(tagged.QuotesJson()));
     }
 
     [Fact]
-    public void Quotes_RoundTripThroughJson()
+    public void Message_FormatsMetadataLegendAndSpeechStates()
     {
-        ClipSummaryResult result = new("d", [], ["\"quoted\" line", "two"], []);
+        string full = Input(Transcript, playerLegend: "Wraith").ToMessage();
+        Assert.Contains("Game: Apex Legends", full);
+        Assert.Contains("Title: Final ring", full);
+        Assert.Contains("Date: 14 March 2026", full);
+        Assert.Contains("Legend the owner was playing (detected from the HUD): Wraith", full);
+        Assert.Contains($"Transcript:\n\"\"\"\n{Transcript}\n\"\"\"", full.ReplaceLineEndings("\n"));
 
-        Assert.Equal(result.Quotes, ClipSummaryResult.ParseQuotes(result.QuotesJson()));
-    }
+        string noLegend = new ClipSummaryInput("  ", null, new DateTimeOffset(2026, 3, 14, 20, 0, 0, TimeSpan.Zero),
+            null, true, "  ").ToMessage();
+        Assert.Contains("Game: unknown", noLegend);
+        Assert.Contains("Title: untitled", noLegend);
+        Assert.DoesNotContain("Legend the owner", noLegend);
+        Assert.Contains("Transcript: empty.", noLegend);
 
-    [Fact]
-    public void Message_NamesTheClipAndQuotesTheTranscript()
-    {
-        string message = Input(Transcript, playerLegend: "Wraith").ToMessage();
-
-        Assert.Contains("Game: Apex Legends", message);
-        Assert.Contains("Title: Final ring", message);
-        Assert.Contains("Date: 14 March 2026", message);
-        Assert.Contains("Legend the owner was playing (detected from the HUD): Wraith", message);
-        Assert.Contains($"Transcript:\n\"\"\"\n{Transcript}\n\"\"\"", message.ReplaceLineEndings("\n"));
-    }
-
-    [Fact]
-    public void Message_LeavesOutTheLegend_WhenNoneWasDetected()
-    {
-        Assert.DoesNotContain("Legend the owner", Input(Transcript, playerLegend: null).ToMessage());
-    }
-
-    [Fact]
-    public void Message_SaysWhenThereIsNoSpeech()
-    {
-        Assert.Contains("Transcript: empty.", Input("  ").ToMessage());
         Assert.Contains("Transcript: none. The clip has no audio track", Input("", hasAudio: false).ToMessage());
+        Assert.Contains("Transcript (only 1 word, so there is little speech to go on):", Input("nice").ToMessage());
         Assert.Contains("Transcript (only 2 words, so there is little speech to go on):", Input("oh no").ToMessage());
     }
 
     [Fact]
-    public void Resources_AreEmbedded_AndVersionedByContent()
+    public void ResourcesSchemaAndPrompt_AreEmbeddedVersionedAndMatchMoodTags()
     {
         ClipSummaryResources resources = new();
 
         Assert.Contains("mood_tags", resources.Prompt);
         Assert.Matches("^[0-9a-f]{12}$", resources.PromptVersion);
         Assert.Equal(resources.PromptVersion, new ClipSummaryResources().PromptVersion);
-    }
 
-    [Fact]
-    public void Schema_AllowsExactlyTheMoodTagList()
-    {
-        JsonElement tags = new ClipSummaryResources().ResponseSchema
+        JsonElement tags = resources.ResponseSchema
             .GetProperty("properties").GetProperty("mood_tags").GetProperty("items").GetProperty("enum");
-
         Assert.Equal(ClipMoodTags.All, tags.EnumerateArray().Select(tag => tag.GetString()!).ToList());
-    }
-
-    [Fact]
-    public void Prompt_DescribesEveryMoodTag()
-    {
-        string prompt = new ClipSummaryResources().Prompt;
-
-        Assert.All(ClipMoodTags.All, tag => Assert.Contains($"`{tag}`", prompt));
+        Assert.All(ClipMoodTags.All, tag => Assert.Contains($"`{tag}`", resources.Prompt));
     }
 
     [Fact]
@@ -154,15 +117,64 @@ public class ClipSummaryTests
         Assert.Equal("oops", ex.Data["RawResponse"]);
     }
 
-    [Theory]
-    [InlineData("auto", true, "auto")]
-    [InlineData("auto", false, "auto")]
-    [InlineData("retry", true, "retry")]
-    [InlineData("retry", false, null)]
-    [InlineData("manual", true, null)]
-    public void TranscriptionTrigger_DecidesTheSummaryTrigger(string transcription, bool heardSpeech, string? expected)
+    [Fact]
+    public void TranscriptionTrigger_DecidesTheSummaryTrigger()
     {
-        Assert.Equal(expected, ClipSummaryService.TriggerForTranscription(transcription, heardSpeech));
+        (string Transcription, bool HeardSpeech, string? Expected)[] cases =
+        [
+            ("auto", true, "auto"),
+            ("auto", false, "auto"),
+            ("retry", true, "retry"),
+            ("retry", false, null),
+            ("manual", true, null)
+        ];
+
+        foreach ((string transcription, bool heardSpeech, string? expected) in cases)
+        {
+            Assert.Equal(expected, ClipSummaryService.TriggerForTranscription(transcription, heardSpeech));
+        }
+    }
+
+    [Fact]
+    public async Task EmbedderAndFactory_EnforceDimensionsAndConfiguration()
+    {
+        RecordingEmbeddingGenerator validGen = new(new float[ClipSummarizerFactory.EmbeddingDimensions], inputTokens: 42);
+        ChatClientClipEmbedder embedder = new(validGen);
+
+        ClipEmbedding result = await embedder.EmbedAsync("A late win.", CancellationToken.None);
+        Assert.Equal(ClipSummarizerFactory.EmbeddingDimensions, validGen.Options?.Dimensions);
+        Assert.Equal(["A late win."], validGen.Inputs);
+        Assert.Equal(ClipSummarizerFactory.EmbeddingDimensions, result.Vector.Length);
+        Assert.Equal(42, result.InputTokens);
+
+        ChatClientClipEmbedder wrongDims = new(new RecordingEmbeddingGenerator(new float[512], inputTokens: 10));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => wrongDims.EmbedAsync("test", CancellationToken.None));
+
+        ClipSummaryResources resources = new();
+        ClipSummarizerFactory unconfigured = new(new FixedOptions(new ClipSummaryOptions()), resources);
+        Assert.False(unconfigured.IsConfigured("openai"));
+        Assert.False(unconfigured.IsEmbeddingConfigured);
+        Assert.Throws<InvalidOperationException>(() => unconfigured.Create("openai", "gpt-5", null));
+        Assert.Throws<InvalidOperationException>(() => unconfigured.CreateEmbedder("text-embedding-3-small"));
+
+        ClipSummarizerFactory noEmbeddingModel = new(new FixedOptions(new ClipSummaryOptions
+        {
+            EmbeddingModel = "  ",
+            Providers = { ["openai"] = new ClipSummaryProviderOptions { ApiKey = "key" } }
+        }), resources);
+        Assert.True(noEmbeddingModel.IsConfigured("OpenAI"));
+        Assert.False(noEmbeddingModel.IsConfigured("anthropic"));
+        Assert.False(noEmbeddingModel.IsEmbeddingConfigured);
+        Assert.Throws<InvalidOperationException>(() => noEmbeddingModel.Create("anthropic", "claude", null));
+
+        ClipSummarizerFactory configured = new(new FixedOptions(new ClipSummaryOptions
+        {
+            EmbeddingModel = "text-embedding-3-small",
+            Providers = { ["openai"] = new ClipSummaryProviderOptions { ApiKey = "key" } }
+        }), resources);
+        Assert.True(configured.IsEmbeddingConfigured);
+        Assert.IsType<ChatClientClipSummarizer>(configured.Create("openai", "gpt-5", "low"));
+        Assert.IsType<ChatClientClipEmbedder>(configured.CreateEmbedder("text-embedding-3-small"));
     }
 
     private static ClipSummaryInput Input(string transcript, string? playerLegend = null, bool? hasAudio = true)
@@ -184,6 +196,40 @@ public class ClipSummaryTests
             ["quotes"] = quotes ?? [],
             ["people"] = people ?? []
         });
+    }
+
+    private sealed class FixedOptions(ClipSummaryOptions value) : IOptionsMonitor<ClipSummaryOptions>
+    {
+        public ClipSummaryOptions CurrentValue => value;
+        public ClipSummaryOptions Get(string? name) => value;
+        public IDisposable? OnChange(Action<ClipSummaryOptions, string?> listener) => null;
+    }
+
+    private sealed class RecordingEmbeddingGenerator(float[] vector, long? inputTokens)
+        : IEmbeddingGenerator<string, Embedding<float>>
+    {
+        public List<string>? Inputs { get; private set; }
+        public EmbeddingGenerationOptions? Options { get; private set; }
+
+        public Task<GeneratedEmbeddings<Embedding<float>>> GenerateAsync(
+            IEnumerable<string> values,
+            EmbeddingGenerationOptions? options = null,
+            CancellationToken cancellationToken = default)
+        {
+            Inputs = values.ToList();
+            Options = options;
+            GeneratedEmbeddings<Embedding<float>> result = new([new Embedding<float>(vector)])
+            {
+                Usage = inputTokens is null ? null : new UsageDetails { InputTokenCount = inputTokens }
+            };
+            return Task.FromResult(result);
+        }
+
+        public object? GetService(Type serviceType, object? serviceKey = null) => null;
+
+        public void Dispose()
+        {
+        }
     }
 
     private sealed class RecordingChatClient(string responseText) : IChatClient
