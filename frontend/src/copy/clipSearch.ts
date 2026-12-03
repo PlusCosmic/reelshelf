@@ -49,6 +49,6 @@ export const clipSearchCopy = {
     since: (start: Date) => `Since ${day(start)}`,
     until: (end: Date) => `Until ${day(end)}`,
     person: (name: string) => `With ${name}`,
-    phrase: (phrase: string) => `“${phrase}”`,
+    phrase: (phrase: string) => `"${phrase}"`,
   },
 };

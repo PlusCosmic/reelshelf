@@ -46,7 +46,7 @@ describe("clipSearchModel", () => {
       "Call of Duty",
       "funny",
       "With Sam",
-      "“falling off the map”",
+      '"falling off the map"',
     ]);
     expect(chips[0].without).toMatchObject({
       startDate: null,

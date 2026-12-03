@@ -112,7 +112,7 @@ export const legendDetectionCopy = {
       </>
     ),
     allConfirmed:
-      "Every clip is confirmed. Tick “Show confirmed” to check them again.",
+      'Every clip is confirmed. Tick "Show confirmed" to check them again.',
     groupSummary: (group: {
       total: number;
       done: boolean;
