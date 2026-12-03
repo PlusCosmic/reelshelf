@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="https://reelshelf.app"><strong>reelshelf.app</strong></a> · free, with 25 GB of clip storage · sign in with Discord, Twitch or Google
+  <a href="https://reelshelf.app"><strong>reelshelf.app</strong></a> · free tier keeps 100 clips · sign in with Discord, Twitch or Google
 </p>
 
 ---
@@ -56,14 +56,16 @@ Everyone can upload and keep 100 clips on the free tier.
 
 ## Under the hood
 
-Reelshelf is a single repository: a .NET 10 API that serves a React 19 frontend, backed by PostgreSQL and Bunny Stream.
+Reelshelf is a single repository: a .NET 10 API that serves a React 19 frontend, backed by PostgreSQL, S3-compatible object storage, and an AV1 transcode worker.
 
-| Part          | Stack                                                                                                                                                                     |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `frontend/`   | React 19, TypeScript, Vite, TanStack Router and Query, tus-js-client for resumable uploads                                                                                |
-| `api/`        | .NET 10 minimal API, Dapper on PostgreSQL, Redis, Bunny Stream for storage, encoding, and playback, FFmpeg for downloads, IGDB for game metadata, Resend for account mail |
-| `migrations/` | Explicit Evolve migration runner; the API never migrates on startup                                                                                                       |
-| `Dockerfile`  | Builds the frontend, publishes the API, and serves the frontend from the API's `wwwroot`                                                                                  |
+| Part          | Stack                                                                                                                   |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `frontend/`   | React 19, TypeScript, Vite, TanStack Router and Query, presigned S3 multipart uploads                                   |
+| `api/`        | .NET 10 minimal API, Dapper on PostgreSQL, Redis, S3/R2 object storage, IGDB for game metadata, Resend for account mail |
+| `workers/`    | .NET 10 + FFmpeg/SVT-AV1 transcode worker                                                                               |
+| `migrations/` | Explicit Evolve migration runner; the API never migrates on startup                                                     |
+| `desktop/`    | Rust Windows uploader and macOS operations monitor built with Rune                                                      |
+| `Dockerfile`  | Builds the frontend, publishes the API, and serves the frontend from the API's `wwwroot`                                |
 
 The frontend talks to the API through a TypeScript client generated from the API's OpenAPI document and committed under `frontend/src/api-client/`; CI fails if it drifts.
 
