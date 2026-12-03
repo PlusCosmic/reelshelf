@@ -154,4 +154,28 @@ describe("frontend/src/copy conventions and house style", () => {
     }
     expect(violations).toEqual([]);
   });
+
+  it('uses the ellipsis character "…" instead of three ASCII dots', () => {
+    const violations: string[] = [];
+    for (const fileName of files) {
+      for (const { line, text } of collectCopyStrings(fileName)) {
+        if (text.includes("...")) {
+          violations.push(`${fileName}:${line}: ${text.trim()}`);
+        }
+      }
+    }
+    expect(violations).toEqual([]);
+  });
+
+  it('uses "can\'t be undone" rather than "can\'t be restored" in destructive copy', () => {
+    const violations: string[] = [];
+    for (const fileName of files) {
+      for (const { line, text } of collectCopyStrings(fileName)) {
+        if (/\b(?:can't|cannot)\s+be\s+restored\b/i.test(text)) {
+          violations.push(`${fileName}:${line}: ${text.trim()}`);
+        }
+      }
+    }
+    expect(violations).toEqual([]);
+  });
 });

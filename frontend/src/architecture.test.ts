@@ -1,5 +1,5 @@
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join, resolve } from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
@@ -81,5 +81,31 @@ describe("frontend architectural invariants", () => {
       expect(specifier).not.toContain("hash-wasm");
       expect(specifier).not.toContain("fileHash");
     }
+  });
+
+  it('never hard-codes "en-US" locale formatting in frontend source', () => {
+    const srcDir = resolve(frontendRoot, "src");
+    const violations: string[] = [];
+
+    function walk(dir: string) {
+      for (const entry of readdirSync(dir)) {
+        if (entry === "api-client") continue;
+        const full = join(dir, entry);
+        if (statSync(full).isDirectory()) {
+          walk(full);
+          continue;
+        }
+        if (!/\.(ts|tsx)$/.test(entry) || /\.test\.(ts|tsx)$/.test(entry)) {
+          continue;
+        }
+        const content = readFileSync(full, "utf8");
+        if (/["']en-US["']/.test(content)) {
+          violations.push(full.slice(srcDir.length + 1));
+        }
+      }
+    }
+
+    walk(srcDir);
+    expect(violations).toEqual([]);
   });
 });
