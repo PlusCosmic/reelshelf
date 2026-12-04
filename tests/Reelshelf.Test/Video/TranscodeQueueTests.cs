@@ -742,7 +742,12 @@ public class TranscodeQueueTests
             NpgsqlDataSource dataSource = ReelshelfDataSource.Create(
                 $"{PostgresFactAttribute.ConnectionString};Search Path={schema}");
             NpgsqlConnection connection = await dataSource.OpenConnectionAsync();
+            await connection.ExecuteAsync("CREATE TABLE app_user (id uuid PRIMARY KEY)");
             await TestClipSchema.CreateAsync(connection);
+            await connection.ExecuteAsync(
+                await File.ReadAllTextAsync(TestClipSchema.MigrationPath("V46__clip_creation.sql")));
+            await connection.ExecuteAsync(
+                await File.ReadAllTextAsync(TestClipSchema.MigrationPath("V71__clip_creation_length_seconds.sql")));
 
             // One closed connection shared by the statements, as the request scope shares one in the API.
             NpgsqlConnection scoped = dataSource.CreateConnection();
