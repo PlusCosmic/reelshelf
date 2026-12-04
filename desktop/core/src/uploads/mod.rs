@@ -21,14 +21,16 @@ use crate::BoxFuture;
 pub struct PlanLimits {
     /// `max_clip_seconds`; None for no limit.
     pub max_clip_seconds: Option<i64>,
-    /// `clip_limit`; None for no limit.
-    pub clip_limit: Option<i64>,
-    /// `new_clip_limit`, clips that may be added in 30 days; None for no limit.
-    pub new_clip_limit: Option<i64>,
-    /// `clip_count`.
-    pub clip_count: i64,
-    /// `new_clips_last30_days`.
-    pub new_clips: i64,
+    /// `limit_seconds`, total billable seconds the plan keeps; None for no limit.
+    pub limit_seconds: Option<i64>,
+    /// `new_seconds_limit`, billable seconds that may be added in 30 days; None for no limit.
+    pub new_seconds_limit: Option<i64>,
+    /// `used_seconds`.
+    pub used_seconds: i64,
+    /// `new_seconds_last30_days`.
+    pub new_seconds: i64,
+    /// `min_billable_clip_seconds`: shortest duration a clip counts for.
+    pub min_billable_clip_seconds: i64,
 }
 
 impl PlanLimits {
@@ -40,16 +42,25 @@ impl PlanLimits {
             .is_some_and(|max| seconds > max as f64 + Self::LENGTH_TOLERANCE_SECONDS)
     }
 
-    /// Whether the plan has room for another clip now.
+    fn min_step(&self) -> i64 {
+        self.min_billable_clip_seconds.max(1)
+    }
+
+    /// Whether the plan has room for at least one minimum-duration clip now.
     pub fn has_room(&self) -> bool {
-        self.clip_limit.is_none_or(|clips| self.clip_count < clips)
-            && self.new_clip_limit.is_none_or(|monthly| self.new_clips < monthly)
+        let step = self.min_step();
+        self.limit_seconds.is_none_or(|limit| self.used_seconds + step <= limit)
+            && self
+                .new_seconds_limit
+                .is_none_or(|monthly| self.new_seconds + step <= monthly)
     }
 
     /// The 30-day limit is what's full, not the library.
     pub fn monthly_limit_reached(&self) -> bool {
-        self.new_clip_limit.is_some_and(|monthly| self.new_clips >= monthly)
-            && self.clip_limit.is_none_or(|clips| self.clip_count < clips)
+        let step = self.min_step();
+        self.new_seconds_limit
+            .is_some_and(|monthly| self.new_seconds + step > monthly)
+            && self.limit_seconds.is_none_or(|limit| self.used_seconds + step <= limit)
     }
 }
 

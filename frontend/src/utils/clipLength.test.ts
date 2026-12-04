@@ -9,20 +9,23 @@ afterEach(() => {
 
 describe("clipLength", () => {
   it("reports clip length problems according to plan cap, tolerance, and upgrade eligibility", () => {
-    expect(clipLengthProblem(60, 60, true)).toBeNull();
-    expect(clipLengthProblem(60.9, 60, true)).toBeNull();
-    expect(clipLengthProblem(61, 60, true)).toBeNull();
-    expect(clipLengthProblem(null, 60, true)).toBeNull();
+    expect(clipLengthProblem(900, 900, true)).toBeNull();
+    expect(clipLengthProblem(900.9, 900, true)).toBeNull();
+    expect(clipLengthProblem(901, 900, true)).toBeNull();
+    expect(clipLengthProblem(null, 900, true)).toBeNull();
     expect(clipLengthProblem(3600, null, true)).toBeNull();
 
-    expect(clipLengthProblem(95.4, 60, true)).toBe(
-      "This clip is 95 s. Your plan keeps clips up to 1 min, so trim it or upgrade for clips up to 2 min.",
+    expect(clipLengthProblem(1080, 900, true)).toBe(
+      "This clip is 18 min, and clips can be up to 15 min. Trim it, then add it again.",
     );
-    expect(clipLengthProblem(150, 120, true)).toBe(
-      "This clip is 150 s, and clips can be up to 2 min. Trim it, then add it again.",
+    expect(clipLengthProblem(930, 900, true)).toBe(
+      "This clip is 15 min 30 s, and clips can be up to 15 min. Trim it, then add it again.",
+    );
+    expect(clipLengthProblem(95.4, 60, true)).toBe(
+      "This clip is 1 min 35 s. Your plan keeps clips up to 1 min, so trim it or upgrade for clips up to 15 min.",
     );
     expect(clipLengthProblem(95.4, 60, false)).toBe(
-      "This clip is 95 s, and clips can be up to 1 min. Trim it, then add it again.",
+      "This clip is 1 min 35 s, and clips can be up to 1 min. Trim it, then add it again.",
     );
   });
 

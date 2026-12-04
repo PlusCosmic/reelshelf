@@ -48,8 +48,16 @@ public static class PlanEndpoints
                 .Select(plan => new PlanOfferPrice(plan.LookupKey, plan.Interval, prices[plan.LookupKey].UnitAmount,
                     prices[plan.LookupKey].Currency))
                 .ToList();
-            offers.Add(new PlanOffer(BillingStatements.TierName(tier), limits.MaxClips, limits.MaxClipSeconds,
-                limits.MaxNewClipsPer30Days, TierLimits.HasTranscripts(tier), tierPrices));
+            offers.Add(new PlanOffer(
+                BillingStatements.TierName(tier),
+                ClipLimit: null,
+                limits.MaxClipSeconds,
+                NewClipLimit: null,
+                TierLimits.HasTranscripts(tier),
+                tierPrices,
+                limits.MaxTotalSeconds,
+                limits.MaxNewSecondsPer30Days,
+                TierLimits.MinBillableClipSeconds));
         }
 
         return TypedResults.Ok(offers);
@@ -63,7 +71,10 @@ public sealed record PlanOffer(
     int? MaxClipSeconds,
     int? NewClipLimit,
     bool HasTranscripts,
-    List<PlanOfferPrice> Prices);
+    List<PlanOfferPrice> Prices,
+    int? LimitSeconds,
+    int? NewSecondsLimit,
+    int MinBillableClipSeconds);
 
 /// <summary>A price to start Checkout with, by its lookup key; the amount is in the currency's minor unit.</summary>
 public sealed record PlanOfferPrice(string LookupKey, string Interval, long UnitAmount, string Currency);

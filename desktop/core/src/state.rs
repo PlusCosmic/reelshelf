@@ -54,10 +54,10 @@ pub struct PauseInfo {
     pub until: Option<DateTime<Utc>>,
 }
 
-/// Why new clips wait: the plan's clip limit, or its limit on clips added in 30 days.
+/// Why new clips wait: the plan's minute limit, or its limit on minutes added in 30 days.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LibraryFullInfo {
-    pub clip_limit: Option<i64>,
+    pub limit_seconds: Option<i64>,
     pub monthly_limit: bool,
     pub uploads_from: Option<DateTime<Utc>>,
 }
@@ -163,7 +163,7 @@ impl UploaderState {
             } else {
                 (
                     tray::library_full::TITLE,
-                    tray::library_full::detail(full.clip_limit, inputs.waiting),
+                    tray::library_full::detail(full.limit_seconds, inputs.waiting),
                 )
             };
             return UploaderState::new(

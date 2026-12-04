@@ -5,8 +5,8 @@ using Reelshelf.Email;
 namespace Reelshelf.Plans;
 
 /// <summary>
-/// Mails the owner as soon as a paid plan is set to end, when they have more clips than Free keeps: those clips get
-/// the grace after the plan ends, and this gives them the paid period too to download or pick them.
+/// Mails the owner as soon as a paid plan is set to end, when they have more minutes of video than Free keeps: those
+/// clips get the grace after the plan ends, and this gives them the paid period too to download or pick them.
 /// </summary>
 public sealed class PlanEndingNotifier(
     IAccountPlans plans,
@@ -21,8 +21,8 @@ public sealed class PlanEndingNotifier(
         CancellationToken cancellationToken)
     {
         AccountPlan plan = await plans.GetPlan(userId);
-        int freeLimit = TierLimits.For(AccountTier.Free).MaxClips!.Value;
-        if (plan.Tier == AccountTier.Unlimited || plan.ClipCount <= freeLimit || subscription.Tier is not { } tier)
+        int freeLimitSeconds = TierLimits.For(AccountTier.Free).MaxTotalSeconds!.Value;
+        if (plan.Tier == AccountTier.Unlimited || plan.UsedSeconds <= freeLimitSeconds || subscription.Tier is not { } tier)
         {
             return;
         }
@@ -34,7 +34,7 @@ public sealed class PlanEndingNotifier(
         }
 
         string tierName = tier.ToString();
-        await emailSender.SendAsync(AccountEmails.PlanEnding(state.Email, tierName, endsAt, plan.ClipCount - freeLimit,
-            options.CurrentValue.GracePeriod, _planUrl), cancellationToken);
+        await emailSender.SendAsync(AccountEmails.PlanEnding(state.Email, tierName, endsAt,
+            plan.UsedSeconds - freeLimitSeconds, options.CurrentValue.GracePeriod, _planUrl), cancellationToken);
     }
 }

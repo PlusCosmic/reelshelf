@@ -9,6 +9,7 @@ export type CreateVideoForUpload = (request: {
   fileSize: number;
   md5Hash?: string;
   createdAt?: Date;
+  durationSeconds?: number;
 }) => Promise<CreateClipResponse | null>;
 
 export type S3ClipUploadOptions = {
@@ -26,8 +27,23 @@ export type S3ClipUploadOptions = {
 export async function createPreparedClipUpload({
   categoryId,
   createdAt,
-  createVideo = ({ categoryId, title, fileSize, md5Hash, createdAt }) =>
-    createVideoRequest(categoryId, title, fileSize, md5Hash, createdAt),
+  createVideo = ({
+    categoryId,
+    title,
+    fileSize,
+    md5Hash,
+    createdAt,
+    durationSeconds,
+  }) =>
+    createVideoRequest(
+      categoryId,
+      title,
+      fileSize,
+      md5Hash,
+      createdAt,
+      durationSeconds,
+    ),
+  durationSeconds,
   fileSize,
   md5Hash,
   title,
@@ -35,6 +51,7 @@ export async function createPreparedClipUpload({
   categoryId: string;
   createdAt?: Date;
   createVideo?: CreateVideoForUpload;
+  durationSeconds?: number;
   fileSize: number;
   md5Hash: string;
   title: string;
@@ -45,6 +62,7 @@ export async function createPreparedClipUpload({
     fileSize,
     md5Hash,
     createdAt,
+    durationSeconds,
   });
 
   if (!response?.upload) {

@@ -204,16 +204,33 @@ public class R2MultipartUploadTests
             await test.Queue.ClaimAsync(supportsStreaming: true));
         Assert.Equal((tooLong.Id, TranscodeRunTypes.StreamTranscode), (claimed.ClipId, claimed.Type));
 
-        test.Probe.Next = Video with { DurationSeconds = 75 };
+        test.Probe.Next = Video with { DurationSeconds = 950 };
         UnprocessableContentException lengthError = await Assert.ThrowsAsync<UnprocessableContentException>(() =>
             test.Host.CompleteUploadAsync(tooLong, tooLongUploadId, Parts(4), free, CancellationToken.None));
-        Assert.StartsWith("This clip is 75 s. Your plan keeps clips up to 1 min,", lengthError.Message);
+        Assert.StartsWith("This clip is 15 min 50 s, and clips can be up to 15 min.", lengthError.Message);
         Assert.Equal("upload_failed", (await test.ClipAsync(tooLong.Id)).VideoState);
         Assert.Equal([(TranscodeRunTypes.StreamTranscode, "failed", R2ObjectKeys.Upload(tooLong.Id))],
             await test.RunsAsync(tooLong.Id));
         Assert.Equal(TranscodeReportOutcome.LeaseLost,
             await test.Queue.ReportProgressAsync(claimed.RunId, claimed.LeaseId, 50, false));
         Assert.Empty(test.R2.Objects);
+
+        // Under-declared upload whose real probed length pushes the owner over their plan's minute limit is rejected
+        // under lock, marked upload_failed, removed from clip_creation and deleted from R2.
+        Guid quotaOwner = Guid.NewGuid();
+        await test.AddExistingClipAsync(quotaOwner, lengthSeconds: 5_700); // 95 min already used on 100 min Free
+        ClipsStatements.ClipRow overQuota = await test.AddClipAsync(ownerId: quotaOwner, lengthSeconds: 60);
+        string overQuotaUploadId = test.R2.Open(R2ObjectKeys.Upload(overQuota.Id));
+        test.R2.PutPart(overQuotaUploadId, 1, 8 * MiB);
+        test.R2.PutPart(overQuotaUploadId, 2, 8 * MiB);
+        test.R2.PutPart(overQuotaUploadId, 3, 4 * MiB);
+        test.Probe.Next = Video with { DurationSeconds = 420 }; // 7 min -> 102 min > 100 min
+        UnprocessableContentException quotaError = await Assert.ThrowsAsync<UnprocessableContentException>(() =>
+            test.Host.CompleteUploadAsync(overQuota, overQuotaUploadId, Parts(3), free, CancellationToken.None));
+        Assert.Contains("100 min limit", quotaError.Message);
+        Assert.Equal("upload_failed", (await test.ClipAsync(overQuota.Id)).VideoState);
+        Assert.Empty(test.R2.Objects);
+        Assert.Equal(0, await test.CreationCountAsync(overQuota.Id));
     }
 
     [PostgresFact]
@@ -512,7 +529,12 @@ public class R2MultipartUploadTests
             NpgsqlDataSource dataSource = ReelshelfDataSource.Create(
                 $"{PostgresFactAttribute.ConnectionString};Search Path={schema}");
             NpgsqlConnection connection = await dataSource.OpenConnectionAsync();
+            await connection.ExecuteAsync("CREATE TABLE app_user (id uuid PRIMARY KEY)");
             await TestClipSchema.CreateAsync(connection);
+            await connection.ExecuteAsync(
+                await File.ReadAllTextAsync(TestClipSchema.MigrationPath("V46__clip_creation.sql")));
+            await connection.ExecuteAsync(
+                await File.ReadAllTextAsync(TestClipSchema.MigrationPath("V71__clip_creation_length_seconds.sql")));
             return new TestUploads(dataSource, connection, schema);
         }
 
@@ -525,19 +547,43 @@ public class R2MultipartUploadTests
         }
 
         public async Task<ClipsStatements.ClipRow> AddClipAsync(string videoState = "awaiting_upload",
-            string videoHost = VideoHostNames.R2, long? fileSize = null)
+            string videoHost = VideoHostNames.R2, long? fileSize = null, Guid? ownerId = null, int lengthSeconds = 60)
         {
             Guid clipId = Guid.NewGuid();
+            Guid owner = ownerId ?? Guid.NewGuid();
+            await _connection.ExecuteAsync(
+                "INSERT INTO app_user (id) VALUES (@OwnerId) ON CONFLICT (id) DO NOTHING",
+                new { OwnerId = owner });
             await _connection.ExecuteAsync("""
-                INSERT INTO clip (id, owner_id, video_id, game_category_id, title, video_state, video_host, file_size)
-                VALUES (@ClipId, @OwnerId, @ClipId, @GameCategoryId, 'Clip', @VideoState, @VideoHost, @FileSize)
+                INSERT INTO clip (id, owner_id, video_id, game_category_id, title, video_state, video_host, file_size, length)
+                VALUES (@ClipId, @OwnerId, @ClipId, @GameCategoryId, 'Clip', @VideoState, @VideoHost, @FileSize, @Length)
                 """, new
             {
-                ClipId = clipId, OwnerId = Guid.NewGuid(), GameCategoryId = Guid.NewGuid(), VideoState = videoState,
-                VideoHost = videoHost, FileSize = fileSize ?? FileSize
+                ClipId = clipId, OwnerId = owner, GameCategoryId = Guid.NewGuid(), VideoState = videoState,
+                VideoHost = videoHost, FileSize = fileSize ?? FileSize, Length = lengthSeconds
             });
+            await _connection.ExecuteAsync("""
+                INSERT INTO clip_creation (owner_id, clip_id, length_seconds)
+                VALUES (@OwnerId, @ClipId, @Length)
+                """, new { OwnerId = owner, ClipId = clipId, Length = lengthSeconds });
             return await ClipAsync(clipId);
         }
+
+        public async Task AddExistingClipAsync(Guid ownerId, int lengthSeconds)
+        {
+            await _connection.ExecuteAsync(
+                "INSERT INTO app_user (id) VALUES (@OwnerId) ON CONFLICT (id) DO NOTHING",
+                new { OwnerId = ownerId });
+            Guid clipId = Guid.NewGuid();
+            await _connection.ExecuteAsync("""
+                INSERT INTO clip (id, owner_id, video_id, game_category_id, title, video_state, video_host, length)
+                VALUES (@ClipId, @OwnerId, @ClipId, @GameCategoryId, 'Existing', 'ready', 'r2', @Length)
+                """, new { ClipId = clipId, OwnerId = ownerId, GameCategoryId = Guid.NewGuid(), Length = lengthSeconds });
+        }
+
+        public Task<int> CreationCountAsync(Guid clipId) =>
+            _connection.QuerySingleAsync<int>("SELECT COUNT(*)::int FROM clip_creation WHERE clip_id = @clipId",
+                new { clipId });
 
         /// <summary>A clip waiting for its upload, with an open upload holding parts of these sizes from 1 up.</summary>
         public async Task<(ClipsStatements.ClipRow Clip, string UploadId)> AddUploadedPartsAsync(params long[] sizes)

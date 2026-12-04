@@ -49,6 +49,18 @@ export interface OverLimitClip {
    * @memberof OverLimitClip
    */
   picked: boolean;
+  /**
+   *
+   * @type {number}
+   * @memberof OverLimitClip
+   */
+  lengthSeconds: number;
+  /**
+   *
+   * @type {number}
+   * @memberof OverLimitClip
+   */
+  billableSeconds: number;
 }
 
 /**
@@ -60,6 +72,10 @@ export function instanceOfOverLimitClip(value: object): value is OverLimitClip {
   if (!("createdAt" in value) || value["createdAt"] === undefined) return false;
   if (!("gameName" in value) || value["gameName"] === undefined) return false;
   if (!("picked" in value) || value["picked"] === undefined) return false;
+  if (!("lengthSeconds" in value) || value["lengthSeconds"] === undefined)
+    return false;
+  if (!("billableSeconds" in value) || value["billableSeconds"] === undefined)
+    return false;
   return true;
 }
 
@@ -80,6 +96,8 @@ export function OverLimitClipFromJSONTyped(
     createdAt: new Date(json["created_at"]),
     gameName: json["game_name"],
     picked: json["picked"],
+    lengthSeconds: json["length_seconds"],
+    billableSeconds: json["billable_seconds"],
   };
 }
 
@@ -101,5 +119,7 @@ export function OverLimitClipToJSONTyped(
     created_at: value["createdAt"].toISOString(),
     game_name: value["gameName"],
     picked: value["picked"],
+    length_seconds: value["lengthSeconds"],
+    billable_seconds: value["billableSeconds"],
   };
 }

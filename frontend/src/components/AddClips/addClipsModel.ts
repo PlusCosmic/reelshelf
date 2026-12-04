@@ -27,6 +27,8 @@ export type UploadItem = {
   status: UploadStatus;
   /** Set once hashed; the API's duplicate check and the clip's preparation both use it. */
   md5Hash: string | null;
+  /** File length read from metadata before uploading, sent to reserve the right minute quota. */
+  durationSeconds: number | null;
   progress: number;
   clipId: string | null;
   error: string | null;

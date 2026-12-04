@@ -1,6 +1,7 @@
 using Reelshelf.ApexLegends.LegendDetection;
 using Reelshelf.ClipTranscription;
 using Reelshelf.Core;
+using Reelshelf.Plans;
 
 namespace Reelshelf.Video;
 
@@ -12,7 +13,9 @@ public class ClipVideoUpdateHandler(
     ClipsStatements clipsStatements,
     LegendDetectionService legendDetectionService,
     ClipTranscriptionService clipTranscriptionService,
-    ILogger<ClipVideoUpdateHandler> logger)
+    ILogger<ClipVideoUpdateHandler> logger,
+    AccountPlanService? planService = null,
+    ClipLimitWarningService? clipLimitWarningService = null)
 {
     // The worker's report is the source of truth, so these write what it reported. The clip updates run inside the
     // queue's transaction; the follow-ups are queued after it commits.
@@ -26,14 +29,24 @@ public class ClipVideoUpdateHandler(
     /// size, codecs and height. Returns the version it was on before, whose files the caller deletes when it differs;
     /// null when the job was superseded (the clip is no longer on R2, or already on a later version) and nothing moved.
     /// </summary>
-    public Task<int?> ApplyTranscodeCompletedAsync(
+    public async Task<int?> ApplyTranscodeCompletedAsync(
         Guid clipId,
         int videoVersion,
         int lengthSeconds,
         long storageSize,
         string? codecs,
-        int? height) =>
-        clipsStatements.SetTranscodeReady(clipId, videoVersion, lengthSeconds, storageSize, codecs, height);
+        int? height,
+        bool isInitialTranscode = false)
+    {
+        int? previousVersion = await clipsStatements.SetTranscodeReady(clipId, videoVersion, lengthSeconds, storageSize,
+            codecs, height);
+        if (previousVersion is not null && isInitialTranscode)
+        {
+            await clipsStatements.UpdateClipCreationLength(clipId, TierLimits.BillableSeconds(lengthSeconds));
+        }
+
+        return previousVersion;
+    }
 
     /// <summary>
     /// A transcode was handed back by a worker that was shutting down: a processing clip is back to <c>uploaded</c>
@@ -45,7 +58,8 @@ public class ClipVideoUpdateHandler(
     public Task ApplyTranscodeFailedAsync(Guid clipId) => clipsStatements.SetTranscodeFailed(clipId);
 
     /// <summary>
-    /// Queues legend detection and transcription for a clip whose transcode finished.
+    /// Queues legend detection and transcription for a clip whose transcode finished, and re-evaluates the owner's
+    /// plan limit warning against the encoded clip's length.
     /// Safe to repeat: each clip gets one automatic run of each.
     /// </summary>
     public async Task QueueEncodedFollowUpsAsync(Guid clipId)
@@ -56,6 +70,7 @@ public class ClipVideoUpdateHandler(
             return;
         }
 
+        await EvaluatePlanWarningAsync(clip.OwnerId);
         await QueueLegendDetectionAsync(clip);
         try
         {
@@ -65,6 +80,33 @@ public class ClipVideoUpdateHandler(
         {
             // Transcription is optional; failing to queue it must not fail the worker's report.
             logger.LogError(ex, "[VIDEO UPDATE] Error queueing transcription for ClipId: {ClipId}", clip.Id);
+        }
+    }
+
+    /// <summary>Re-evaluates the owner's plan limit warning after a clip's length changed (e.g. a trim).</summary>
+    public async Task ReevaluatePlanWarningForClipAsync(Guid clipId)
+    {
+        ClipsStatements.ClipRow? clip = await clipsStatements.GetClipById(clipId);
+        if (clip is not null)
+        {
+            await EvaluatePlanWarningAsync(clip.OwnerId);
+        }
+    }
+
+    private async Task EvaluatePlanWarningAsync(Guid ownerId)
+    {
+        if (planService is null || clipLimitWarningService is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await clipLimitWarningService.Evaluate(ownerId, await planService.GetPlan(ownerId));
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "[VIDEO UPDATE] Error evaluating plan warning for OwnerId: {OwnerId}", ownerId);
         }
     }
 

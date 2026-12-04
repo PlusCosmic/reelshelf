@@ -144,8 +144,9 @@ export function UploadsProvider({ children }: { children: ReactNode }) {
             queryFn: fetchPlan,
             staleTime: 30_000,
           });
+          const durationSeconds = await readVideoDuration(item.file);
           const lengthProblem = clipLengthProblem(
-            await readVideoDuration(item.file),
+            durationSeconds,
             plan.maxClipSeconds,
             plan.billingEnabled,
           );
@@ -185,7 +186,7 @@ export function UploadsProvider({ children }: { children: ReactNode }) {
             });
             return;
           }
-          patch(item.id, { status: "hashed", md5Hash });
+          patch(item.id, { status: "hashed", md5Hash, durationSeconds });
         } catch (error) {
           forgetDuplicateKey(item.id);
           patch(item.id, {
@@ -229,6 +230,7 @@ export function UploadsProvider({ children }: { children: ReactNode }) {
             (await createPreparedClipUpload({
               categoryId: item.categoryId,
               createdAt: item.createdAt,
+              durationSeconds: item.durationSeconds ?? undefined,
               fileSize: item.file.size,
               md5Hash,
               title: item.title,
@@ -251,6 +253,7 @@ export function UploadsProvider({ children }: { children: ReactNode }) {
               pausedUploads.current.delete(item.id);
               preparedClipIds.current.delete(item.id);
               patch(item.id, { status: "uploaded", progress: 100 });
+              void queryClient.invalidateQueries({ queryKey: planQueryKey });
               invalidateClipCollections(queryClient);
             },
             onError: (error: Error) => {
@@ -392,6 +395,7 @@ export function UploadsProvider({ children }: { children: ReactNode }) {
         sessionDate: row.sessionDate,
         status: "queued",
         md5Hash: null,
+        durationSeconds: null,
         progress: 0,
         clipId: null,
         error: null,

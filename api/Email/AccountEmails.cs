@@ -21,17 +21,20 @@ public static class AccountEmails
     /// <summary>The library is nearly full; an upgrade is offered only when a plan that can be bought keeps more.</summary>
     public static EmailMessage ClipLimitNearlyReached(string to, AccountPlan plan, string libraryUrl)
     {
-        int limit = plan.Limits.MaxClips ?? 0;
-        string kept = $"{plan.ClipCount:N0} of the {limit:N0} clips";
-        int remaining = Math.Max(0, limit - plan.ClipCount);
-        string orUpgrade = plan.CanBuyMoreClips ? " or upgrade" : "";
+        int limitSeconds = plan.Limits.MaxTotalSeconds ?? 0;
+        string kept = $"{TierLimits.FormatUsedMinutes(plan.UsedSeconds)} of the {TierLimits.FormatMinutes(limitSeconds)}";
+        int remainingSeconds = Math.Max(0, limitSeconds - plan.UsedSeconds);
+        string remaining = remainingSeconds < 60
+            ? $"{remainingSeconds} s"
+            : TierLimits.FormatMinutes(remainingSeconds);
+        string orUpgrade = plan.CanBuyMoreMinutes ? " or upgrade" : "";
         string subject = "Your Reelshelf library is nearly full";
         string text =
-            $"You have {kept} your plan keeps, so {remaining:N0} more will fit.\n\n" +
+            $"You've used {kept} your plan keeps, so {remaining} left will fit.\n\n" +
             $"Once it's full, you'll need to delete some clips{orUpgrade} to add more: {libraryUrl}\n";
 
         return new EmailMessage(to, subject, text, Wrap(subject,
-            $"<p>You have <strong>{Encode(kept)}</strong> your plan keeps, so {remaining:N0} more will fit.</p>" +
+            $"<p>You've used <strong>{Encode(kept)}</strong> your plan keeps, so {Encode(remaining)} left will fit.</p>" +
             $"<p>Once it's full, you'll need to <a href=\"{Encode(libraryUrl)}\">delete some clips</a>{orUpgrade} to add more.</p>"));
     }
 
@@ -39,41 +42,43 @@ public static class AccountEmails
     /// The account went over its plan's limit: the clips over it go after the grace. <paramref name="canUpgrade"/> is
     /// whether a plan that can be bought keeps them all.
     /// </summary>
-    public static EmailMessage OverLimitStarted(string to, int overCount, DateTimeOffset deletesAt, bool canUpgrade,
-        string planUrl)
+    public static EmailMessage OverLimitStarted(string to, int overCount, int overSeconds, DateTimeOffset deletesAt,
+        bool canUpgrade, string planUrl)
     {
         string clips = Clips(overCount);
+        string minutes = TierLimits.FormatOverMinutes(overSeconds);
         string date = Date(deletesAt);
-        string subject = $"{overCount:N0} of your Reelshelf clips {Are(overCount)} over your plan's limit";
+        string subject = $"{minutes} of your Reelshelf clips {Are(overCount)} over your plan's limit";
         string ways = canUpgrade
             ? "download them, pick which clips to keep, or upgrade to keep them all"
             : "download them or pick which clips to keep";
         string text =
-            $"Your plan keeps fewer clips than you have, so {clips} {Are(overCount)} over its limit. " +
+            $"Your plan keeps fewer minutes of clips than you have, so {clips} ({minutes}) {Are(overCount)} over its limit. " +
             $"They'll be permanently deleted on {date}.\n\n" +
             $"Before then you can {ways}: {planUrl}\n";
 
         return new EmailMessage(to, subject, text, Wrap(subject,
-            $"<p>Your plan keeps fewer clips than you have, so <strong>{Encode(clips)}</strong> {Are(overCount)} over its limit. " +
+            $"<p>Your plan keeps fewer minutes of clips than you have, so <strong>{Encode(clips)} ({Encode(minutes)})</strong> {Are(overCount)} over its limit. " +
             $"They'll be permanently deleted on <strong>{Encode(date)}</strong>.</p>" +
             $"<p>Before then you can <a href=\"{Encode(planUrl)}\">{Encode(ways)}</a>.</p>"));
     }
 
     /// <summary>A few days of the grace are left.</summary>
-    public static EmailMessage OverLimitEndingSoon(string to, int overCount, DateTimeOffset deletesAt, bool canUpgrade,
-        string planUrl)
+    public static EmailMessage OverLimitEndingSoon(string to, int overCount, int overSeconds, DateTimeOffset deletesAt,
+        bool canUpgrade, string planUrl)
     {
         string clips = Clips(overCount);
+        string minutes = TierLimits.FormatOverMinutes(overSeconds);
         string date = Date(deletesAt);
-        string subject = $"{overCount:N0} of your Reelshelf clips will be deleted on {date}";
+        string subject = $"{minutes} of your Reelshelf clips will be deleted on {date}";
         string ways = canUpgrade ? "pick other clips to let go or upgrade" : "pick other clips to let go";
         string text =
-            $"{clips} {Are(overCount)} still over your plan's limit and will be permanently deleted on {date}. " +
+            $"{clips} ({minutes}) {Are(overCount)} still over your plan's limit and will be permanently deleted on {date}. " +
             "We'll email you a download of them then, which you can get for 28 days.\n\n" +
             $"To keep them here, {ways}: {planUrl}\n";
 
         return new EmailMessage(to, subject, text, Wrap(subject,
-            $"<p>{Encode(clips)} {Are(overCount)} still over your plan's limit and will be permanently deleted on " +
+            $"<p>{Encode(clips)} ({Encode(minutes)}) {Are(overCount)} still over your plan's limit and will be permanently deleted on " +
             $"<strong>{Encode(date)}</strong>. We'll email you a download of them then, which you can get for 28 days.</p>" +
             $"<p>To keep them here, <a href=\"{Encode(planUrl)}\">{Encode(ways)}</a>.</p>"));
     }
@@ -94,21 +99,21 @@ public static class AccountEmails
             $"<p>{Encode(lead)}</p><p><a href=\"{Encode(planUrl)}\">Download it</a> by <strong>{Encode(date)}</strong>. After that, it's deleted.</p>"));
     }
 
-    /// <summary>A paid plan was set to end, and the account has more clips than Free keeps.</summary>
-    public static EmailMessage PlanEnding(string to, string tierName, DateTimeOffset endsAt, int overCount,
+    /// <summary>A paid plan was set to end, and the account has more minutes of clips than Free keeps.</summary>
+    public static EmailMessage PlanEnding(string to, string tierName, DateTimeOffset endsAt, int overSeconds,
         TimeSpan gracePeriod, string planUrl)
     {
-        string clips = Clips(overCount);
+        string minutes = TierLimits.FormatOverMinutes(overSeconds);
         string date = Date(endsAt);
         string subject = $"Your Reelshelf {tierName} plan ends on {date}";
         string text =
-            $"Your {tierName} plan ends on {date}. After that you'll be on Free, which keeps fewer clips, so {clips} " +
-            $"will be over the limit. They're kept for {gracePeriod.TotalDays:0} more days, then permanently deleted.\n\n" +
+            $"Your {tierName} plan ends on {date}. After that you'll be on Free, which keeps fewer minutes, so {minutes} " +
+            $"of clips will be over the limit. They're kept for {gracePeriod.TotalDays:0} more days, then permanently deleted.\n\n" +
             $"To avoid that, keep your plan, pick which clips to keep, or download them: {planUrl}\n";
 
         return new EmailMessage(to, subject, text, Wrap(subject,
             $"<p>Your {Encode(tierName)} plan ends on <strong>{Encode(date)}</strong>. After that you'll be on Free, which " +
-            $"keeps fewer clips, so {Encode(clips)} will be over the limit. They're kept for {gracePeriod.TotalDays:0} more " +
+            $"keeps fewer minutes, so {Encode(minutes)} of clips will be over the limit. They're kept for {gracePeriod.TotalDays:0} more " +
             "days, then permanently deleted.</p>" +
             $"<p>To avoid that, <a href=\"{Encode(planUrl)}\">keep your plan, pick which clips to keep, or download them</a>.</p>"));
     }

@@ -101,7 +101,7 @@ async fn prepare_refusals_map_to_their_outcomes_without_uploading_parts() {
     test.server.state().prepare_answers.push_back(problem(
         403,
         Some("Plan Limit Reached"),
-        Some("Your plan keeps up to 100 clips and you have 100. Delete some, or upgrade to keep more."),
+        Some("Your plan keeps up to 100 minutes and you have used 100. Delete some, or upgrade to keep more."),
     ));
     let (outcome, saved) = run(&test, &full, None).await;
     assert_eq!((outcome, saved.state), (UploadOutcome::PlanFull, LedgerState::PlanFull));
@@ -131,18 +131,18 @@ async fn local_length_check_blocks_over_limit_clips_allows_one_second_grace_and_
 
     // Over limit (+1s grace): rejected locally without hashing or preparing.
     let mut long = test.waiting("Apex Legends/long.mp4", apex.id, 2500);
-    std::fs::write(test.full_path(&long), mp4(61.5)).unwrap();
+    std::fs::write(test.full_path(&long), mp4(901.5)).unwrap();
     long.size = std::fs::metadata(test.full_path(&long)).unwrap().len();
     let (outcome, saved) = run(&test, &long, None).await;
     assert_eq!(outcome, UploadOutcome::TooLong);
     assert_eq!(saved.state, LedgerState::TooLong);
-    assert_eq!(saved.length_seconds, Some(61.5));
+    assert_eq!(saved.length_seconds, Some(901.5));
     assert_eq!(saved.md5, None);
     assert!(test.server.clips().is_empty());
 
     // Within 1-second grace: uploads normally.
     let mut edge = test.waiting("Apex Legends/edge.mov", apex.id, 2500);
-    std::fs::write(test.full_path(&edge), mp4(60.9)).unwrap();
+    std::fs::write(test.full_path(&edge), mp4(900.9)).unwrap();
     edge.size = std::fs::metadata(test.full_path(&edge)).unwrap().len();
     assert_eq!(run(&test, &edge, None).await.0, UploadOutcome::Shelved);
 
@@ -152,17 +152,23 @@ async fn local_length_check_blocks_over_limit_clips_allows_one_second_grace_and_
 }
 
 #[tokio::test]
-async fn the_probe_refusing_its_length_marks_it_too_long_and_an_unreadable_file_failed() {
+async fn the_probe_refusing_its_length_or_plan_budget_marks_the_right_state_and_an_unreadable_file_failed() {
     let test = TestUploader::new();
     let apex = test.add_book("Apex Legends");
     let too_long = test.waiting("Apex Legends/a.mkv", apex.id, 2500);
-    let unreadable = test.waiting("Apex Legends/b.mkv", apex.id, 2500);
+    let over_budget = test.waiting("Apex Legends/b.mkv", apex.id, 2500);
+    let unreadable = test.waiting("Apex Legends/c.mkv", apex.id, 2500);
     {
         let mut state = test.server.state();
         state.complete_answers.push_back(problem(
             422,
             None,
-            Some("This clip is 2:14. Your plan keeps clips up to 1:00, so trim it or upgrade for clips up to 2:00."),
+            Some("This clip is 16:14. Your plan keeps clips up to 15:00, so trim it before uploading."),
+        ));
+        state.complete_answers.push_back(problem(
+            422,
+            Some("Plan Limit Reached"),
+            Some("Your plan keeps up to 100 minutes of clips and this clip would put you over. Delete some clips, or upgrade to keep more."),
         ));
         state
             .complete_answers
@@ -170,14 +176,17 @@ async fn the_probe_refusing_its_length_marks_it_too_long_and_an_unreadable_file_
     }
 
     let first = run(&test, &too_long, None).await;
-    let second = run(&test, &unreadable, None).await;
+    let second = run(&test, &over_budget, None).await;
+    let third = run(&test, &unreadable, None).await;
 
     assert_eq!(first.0, UploadOutcome::TooLong);
     assert_eq!(first.1.state, LedgerState::TooLong);
-    assert_eq!(second.0, UploadOutcome::Failed);
-    assert_eq!(second.1.state, LedgerState::Failed);
+    assert_eq!(second.0, UploadOutcome::PlanFull);
+    assert_eq!(second.1.state, LedgerState::PlanFull);
+    assert_eq!(third.0, UploadOutcome::Failed);
+    assert_eq!(third.1.state, LedgerState::Failed);
     assert_eq!(
-        second.1.last_error.as_deref(),
+        third.1.last_error.as_deref(),
         Some("The file couldn't be read as a video.")
     );
 }

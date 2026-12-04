@@ -3,9 +3,9 @@ using Reelshelf.Email;
 namespace Reelshelf.Plans;
 
 /// <summary>
-/// Sends the "clip limit nearly reached" notice once per crossing of <c>Storage:WarnAtPercent</c> (default 90) of the
-/// plan's clip limit. The account's <c>storage_warned_at</c> marker stops repeats; it is cleared when the count drops
-/// back under the threshold (fewer clips, or a bigger plan) so the next crossing warns again.
+/// Sends the "library nearly full" notice once per crossing of <c>Storage:WarnAtPercent</c> (default 90) of the
+/// plan's minute limit. The account's <c>storage_warned_at</c> marker stops repeats; it is cleared when usage drops
+/// back under the threshold (deleted clips, or a bigger plan) so the next crossing warns again.
 /// </summary>
 public sealed class ClipLimitWarningService(
     IClipLimitWarningStore store,
@@ -20,27 +20,27 @@ public sealed class ClipLimitWarningService(
 
     private readonly string _libraryUrl = (configuration["FrontendOrigin"] ?? "http://localhost:5173").TrimEnd('/') + "/";
 
-    /// <summary>Evaluates the account after its clip count changed. Never throws.</summary>
+    /// <summary>Evaluates the account after its usage changed. Never throws.</summary>
     public async Task Evaluate(Guid userId, AccountPlan plan)
     {
         try
         {
-            if (plan.Limits.MaxClips is not { } limit)
+            if (plan.Limits.MaxTotalSeconds is not { } limitSeconds)
             {
                 return;
             }
 
-            int threshold = (int)Math.Ceiling(limit * (_warnAtPercent / 100.0));
-            bool overThreshold = plan.ClipCount >= threshold;
+            int thresholdSeconds = (int)Math.Ceiling(limitSeconds * (_warnAtPercent / 100.0));
+            bool overThreshold = plan.UsedSeconds >= thresholdSeconds;
             ClipLimitWarningState state = await store.GetState(userId);
 
-            // The store re-checks the live count inside the same statement that flips the marker, so a stale
+            // The store re-checks the live total inside the same statement that flips the marker, so a stale
             // snapshot from a request that raced a concurrent upload or deletion cannot set or clear it wrongly.
             if (!overThreshold)
             {
                 if (state.WarnedAt is not null)
                 {
-                    await store.ClearWarned(userId, threshold);
+                    await store.ClearWarned(userId, thresholdSeconds);
                 }
 
                 return;
@@ -53,7 +53,7 @@ public sealed class ClipLimitWarningService(
 
             // Only the request that wins the claim sends, so concurrent uploads crossing the threshold
             // together produce one notice.
-            if (!await store.MarkWarned(userId, threshold))
+            if (!await store.MarkWarned(userId, thresholdSeconds))
             {
                 return;
             }
@@ -77,11 +77,11 @@ public interface IClipLimitWarningStore
     Task<ClipLimitWarningState> GetState(Guid userId);
 
     /// <summary>
-    /// Sets the marker if it is unset and the account has at least <paramref name="thresholdClips"/> clips now;
-    /// false when another request got there first or the count has since dropped.
+    /// Sets the marker if it is unset and the account has at least <paramref name="thresholdSeconds"/> billable seconds
+    /// now; false when another request got there first or usage has since dropped.
     /// </summary>
-    Task<bool> MarkWarned(Guid userId, int thresholdClips);
+    Task<bool> MarkWarned(Guid userId, int thresholdSeconds);
 
-    /// <summary>Clears the marker only if the account has fewer than <paramref name="thresholdClips"/> clips now.</summary>
-    Task ClearWarned(Guid userId, int thresholdClips);
+    /// <summary>Clears the marker only if the account has fewer than <paramref name="thresholdSeconds"/> billable seconds now.</summary>
+    Task ClearWarned(Guid userId, int thresholdSeconds);
 }

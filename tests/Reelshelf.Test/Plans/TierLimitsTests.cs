@@ -15,11 +15,11 @@ namespace Reelshelf.Test.Plans;
 public class TierLimitsTests
 {
     [Fact]
-    public void Tiers_HaveExpectedLimitsAndTranscriptEntitlements()
+    public void Tiers_HaveExpectedMinuteLimitsAndTranscriptEntitlements()
     {
-        Assert.Equal(new TierLimits(100, 60, 200), TierLimits.For(AccountTier.Free));
-        Assert.Equal(new TierLimits(1_000, 120, 2_000), TierLimits.For(AccountTier.Plus));
-        Assert.Equal(new TierLimits(5_000, 120, 10_000), TierLimits.For(AccountTier.Pro));
+        Assert.Equal(new TierLimits(6_000, 900, 12_000), TierLimits.For(AccountTier.Free));
+        Assert.Equal(new TierLimits(120_000, 900, 240_000), TierLimits.For(AccountTier.Plus));
+        Assert.Equal(new TierLimits(600_000, 900, 1_200_000), TierLimits.For(AccountTier.Pro));
         Assert.Equal(new TierLimits(null, null, null), TierLimits.For(AccountTier.Unlimited));
 
         Assert.False(TierLimits.HasTranscripts(AccountTier.Free));
@@ -29,62 +29,78 @@ public class TierLimitsTests
     }
 
     [Fact]
-    public void LengthProblem_AppliesOneSecondToleranceAndUpgradeWording()
+    public void BillableSeconds_AppliesTenSecondMinimumFloor()
     {
-        TierLimits free = TierLimits.For(AccountTier.Free);
-        foreach (double allowed in new[] { 30.0, 60.0, 60.99, 61.0 })
-        {
-            Assert.Null(free.LengthProblem(allowed));
-        }
+        Assert.Equal(10, TierLimits.BillableSeconds((int?)null));
+        Assert.Equal(10, TierLimits.BillableSeconds(0));
+        Assert.Equal(10, TierLimits.BillableSeconds(6));
+        Assert.Equal(10, TierLimits.BillableSeconds(10));
+        Assert.Equal(45, TierLimits.BillableSeconds(45));
+        Assert.Equal(10, TierLimits.BillableSeconds(3.2));
+        Assert.Equal(11, TierLimits.BillableSeconds(10.6));
+        Assert.Equal(TierLimits.DefaultReservedClipSeconds, TierLimits.ReservedSeconds(null));
+        Assert.Equal(10, TierLimits.ReservedSeconds(4.0));
+        Assert.Equal(90, TierLimits.ReservedSeconds(90.0));
+    }
 
-        Assert.NotNull(free.LengthProblem(61.01));
-        Assert.Equal("This clip is 95 s. Your plan keeps clips up to 1 min, so trim it or upgrade for clips up to 2 min.",
-            free.LengthProblem(95.4));
-
-        foreach (AccountTier paid in new[] { AccountTier.Plus, AccountTier.Pro })
+    [Fact]
+    public void LengthProblem_AppliesOneSecondToleranceAndFifteenMinuteCap()
+    {
+        foreach (AccountTier limited in new[] { AccountTier.Free, AccountTier.Plus, AccountTier.Pro })
         {
-            TierLimits limits = TierLimits.For(paid);
-            Assert.Null(limits.LengthProblem(120.5));
-            Assert.Null(limits.LengthProblem(121.0));
-            Assert.NotNull(limits.LengthProblem(121.01));
-            Assert.Equal("This clip is 150 s, and clips can be up to 2 min. Trim it, then add it again.",
-                limits.LengthProblem(150));
+            TierLimits limits = TierLimits.For(limited);
+            foreach (double allowed in new[] { 3.0, 30.0, 900.0, 900.99, 901.0 })
+            {
+                Assert.Null(limits.LengthProblem(allowed));
+            }
+
+            Assert.NotNull(limits.LengthProblem(901.01));
+            Assert.Equal("This clip is 18 min, and clips can be up to 15 min. Trim it, then add it again.",
+                limits.LengthProblem(1_080));
+            Assert.Equal("This clip is 15 min 30 s, and clips can be up to 15 min. Trim it, then add it again.",
+                limits.LengthProblem(930));
         }
 
         Assert.Null(TierLimits.For(AccountTier.Unlimited).LengthProblem(3_600));
-        Assert.Null(free.LengthProblem(null));
+        Assert.Null(TierLimits.For(AccountTier.Free).LengthProblem(null));
     }
 
     [Theory]
-    [InlineData(AccountTier.Free, 100, 200, "Delete some, or upgrade to keep more.", "Try again later, or upgrade.")]
-    [InlineData(AccountTier.Plus, 1_000, 2_000, "Delete some, or upgrade to keep more.", "Try again later, or upgrade.")]
-    [InlineData(AccountTier.Pro, 5_000, 10_000, "Delete some to add more.", "Try again later.")]
+    [InlineData(AccountTier.Free, 6_000, 12_000, "Delete some, or upgrade to keep more.", "Try again later, or upgrade.")]
+    [InlineData(AccountTier.Plus, 120_000, 240_000, "Delete some, or upgrade to keep more.", "Try again later, or upgrade.")]
+    [InlineData(AccountTier.Pro, 600_000, 1_200_000, "Delete some to add more.", "Try again later.")]
     [InlineData(AccountTier.Unlimited, null, null, null, null)]
-    public void NewClipProblem_EnforcesCountAnd30DayLimitsWithUpgradeWording(
-        AccountTier tier, int? maxClips, int? maxNewClips, string? countEnding, string? windowEnding)
+    public void NewClipProblem_EnforcesMinuteAnd30DayLimitsWithUpgradeWording(
+        AccountTier tier, int? maxSeconds, int? maxNewSeconds, string? totalEnding, string? windowEnding)
     {
         TierLimits limits = TierLimits.For(tier);
-        if (maxClips is null || maxNewClips is null)
+        if (maxSeconds is null || maxNewSeconds is null)
         {
-            Assert.Null(new AccountPlan(tier, limits, 1_000_000, 1_000_000, 0).NewClipProblem());
+            Assert.Null(new AccountPlan(tier, limits, 1_000, 1_000, 10_000_000, 10_000_000, 0).NewClipProblem(900));
             return;
         }
 
-        Assert.Null(new AccountPlan(tier, limits, 0, 0, 0).NewClipProblem());
-        Assert.Null(new AccountPlan(tier, limits, maxClips.Value - 1, maxNewClips.Value - 1, 0).NewClipProblem());
+        Assert.Null(new AccountPlan(tier, limits, 0, 0, 0, 0, 0).NewClipProblem(60));
+        Assert.Null(new AccountPlan(tier, limits, 10, 10, maxSeconds.Value - 60, maxNewSeconds.Value - 60, 0)
+            .NewClipProblem(60));
 
-        string? atCount = new AccountPlan(tier, limits, maxClips.Value, 0, 0).NewClipProblem();
-        Assert.NotNull(atCount);
-        Assert.StartsWith($"Your plan keeps up to {maxClips.Value:N0} clips and you have {maxClips.Value:N0}.", atCount);
-        Assert.EndsWith(countEnding!, atCount);
+        // Already at full limit
+        string? atTotal = new AccountPlan(tier, limits, 100, 0, maxSeconds.Value, 0, 0).NewClipProblem(10);
+        Assert.NotNull(atTotal);
+        Assert.StartsWith($"Your plan keeps up to {TierLimits.FormatMinutes(maxSeconds.Value)} of clips", atTotal);
+        Assert.EndsWith(totalEnding!, atTotal);
 
-        string? overCount = new AccountPlan(tier, limits, maxClips.Value + 50, 0, 0).NewClipProblem();
-        Assert.StartsWith($"Your plan keeps up to {maxClips.Value:N0} clips and you have {maxClips.Value + 50:N0}.",
-            overCount);
+        // Under limit, but incoming clip would push over
+        string? wouldOverflow = new AccountPlan(tier, limits, 10, 0, maxSeconds.Value - 180, 0, 0).NewClipProblem(360);
+        Assert.NotNull(wouldOverflow);
+        Assert.Contains("This clip (6 min) would put you over your plan's", wouldOverflow);
+        Assert.EndsWith(totalEnding!, wouldOverflow);
 
-        string? atWindow = new AccountPlan(tier, limits, 10, maxNewClips.Value, 0).NewClipProblem();
+        // 30-day fair use window
+        string? atWindow = new AccountPlan(tier, limits, 10, 10, 600, maxNewSeconds.Value, 0).NewClipProblem(10);
         Assert.NotNull(atWindow);
-        Assert.StartsWith($"You've added {maxNewClips.Value:N0} clips in the last 30 days", atWindow);
+        Assert.StartsWith($"You've added {TierLimits.FormatUsedMinutes(maxNewSeconds.Value)} of clips in the last 30 days",
+            atWindow);
         Assert.EndsWith(windowEnding!, atWindow);
     }
 
@@ -108,6 +124,8 @@ public class TierLimitsTests
             await TestClipSchema.CreateAsync(connection);
             await connection.ExecuteAsync(
                 await File.ReadAllTextAsync(TestClipSchema.MigrationPath("V46__clip_creation.sql")));
+            await connection.ExecuteAsync(
+                await File.ReadAllTextAsync(TestClipSchema.MigrationPath("V71__clip_creation_length_seconds.sql")));
 
             Guid freeUser = Guid.NewGuid();
             Guid unlimitedUser = Guid.NewGuid();
@@ -115,9 +133,9 @@ public class TierLimitsTests
                 new { freeUser, unlimitedUser });
 
             await connection.ExecuteAsync("""
-                INSERT INTO clip (id, owner_id, video_id, game_category_id, storage_size)
-                VALUES (@c1, @freeUser, @c1, @c1, @freeUsed),
-                       (@c2, @unlimitedUser, @c2, @c2, @unlimitedUsed)
+                INSERT INTO clip (id, owner_id, video_id, game_category_id, storage_size, length)
+                VALUES (@c1, @freeUser, @c1, @c1, @freeUsed, 60),
+                       (@c2, @unlimitedUser, @c2, @c2, @unlimitedUsed, 60)
                 """, new
             {
                 c1 = Guid.NewGuid(),
@@ -137,7 +155,7 @@ public class TierLimitsTests
                 new ConfigurationBuilder().Build());
 
             // Exactly fills the 1 TiB backstop -> allowed; 1 byte over -> rejected.
-            await defaultService.EnsureCanCreateClip(freeUser, 100, 61.0);
+            await defaultService.EnsureCanCreateClip(freeUser, 100, 901.0);
             PlanLimitExceededException overBackstop = await Assert.ThrowsAsync<PlanLimitExceededException>(() =>
                 defaultService.EnsureCanCreateClip(freeUser, 101, 60.0));
             Assert.Contains("storage limit", overBackstop.Message);
@@ -146,9 +164,9 @@ public class TierLimitsTests
             await Assert.ThrowsAsync<PlanLimitExceededException>(() =>
                 defaultService.EnsureCanCreateClip(freeUser, long.MaxValue, 60.0));
 
-            // Length boundary enforced through EnsureCanCreateClip too.
+            // Length boundary (15 min + 1 s tolerance) enforced through EnsureCanCreateClip too.
             await Assert.ThrowsAsync<PlanLimitExceededException>(() =>
-                defaultService.EnsureCanCreateClip(freeUser, 10, 61.01));
+                defaultService.EnsureCanCreateClip(freeUser, 10, 901.01));
 
             // Unlimited bypasses the byte backstop and length limit entirely.
             await defaultService.EnsureCanCreateClip(unlimitedUser, long.MaxValue, 3_600);

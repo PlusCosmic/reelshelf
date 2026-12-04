@@ -162,7 +162,7 @@ impl Notifier for RecordingNotifier {
             Notification::NeedsBook { folder, waiting } => format!("N2 {folder}:{waiting}"),
             Notification::LibraryFull(full) => format!(
                 "N3 {}:{}",
-                full.clip_limit.map(|limit| limit.to_string()).unwrap_or_default(),
+                full.limit_seconds.map(|limit| limit.to_string()).unwrap_or_default(),
                 full.monthly_limit
             ),
             Notification::UpdateRequired => "N4".to_string(),
@@ -217,10 +217,11 @@ pub const STORAGE_HOST: &str = "https://r2.reelshelf.test";
 pub struct ServerState {
     pub books: Vec<Book>,
     pub max_clip_seconds: Option<i64>,
-    pub clip_limit: Option<i64>,
-    pub clip_count: i64,
-    pub new_clip_limit: Option<i64>,
-    pub new_clips: i64,
+    pub limit_seconds: Option<i64>,
+    pub used_seconds: i64,
+    pub new_seconds_limit: Option<i64>,
+    pub new_seconds: i64,
+    pub min_billable_clip_seconds: i64,
     /// The part size the API gives each upload.
     pub part_size: u64,
     pub protocol: String,
@@ -264,11 +265,12 @@ impl FakeReelshelf {
             clock,
             state: Mutex::new(ServerState {
                 books: Vec::new(),
-                max_clip_seconds: Some(60),
-                clip_limit: Some(100),
-                clip_count: 0,
-                new_clip_limit: Some(200),
-                new_clips: 0,
+                max_clip_seconds: Some(900),
+                limit_seconds: Some(6_000),
+                used_seconds: 0,
+                new_seconds_limit: Some(12_000),
+                new_seconds: 0,
+                min_billable_clip_seconds: 10,
                 part_size: 1024,
                 protocol: "s3-multipart".to_string(),
                 clips: HashMap::new(),
@@ -362,10 +364,11 @@ impl UploaderApi for FakeReelshelf {
         let state = self.call("GET /api/me/plan".to_string())?;
         Ok(PlanLimits {
             max_clip_seconds: state.max_clip_seconds,
-            clip_limit: state.clip_limit,
-            new_clip_limit: state.new_clip_limit,
-            clip_count: state.clip_count,
-            new_clips: state.new_clips,
+            limit_seconds: state.limit_seconds,
+            new_seconds_limit: state.new_seconds_limit,
+            used_seconds: state.used_seconds,
+            new_seconds: state.new_seconds,
+            min_billable_clip_seconds: state.min_billable_clip_seconds,
         })
     }
 
@@ -543,13 +546,14 @@ pub struct TestUploader {
     pub ledger: Arc<Ledger>,
 }
 
-/// The plan the pipeline tests upload under: clips up to 60 s, 100 clips, 200 a month.
+/// The plan the pipeline tests upload under: clips up to 15 min, 100 min kept, 200 min a month.
 pub const PLAN: PlanLimits = PlanLimits {
-    max_clip_seconds: Some(60),
-    clip_limit: Some(100),
-    new_clip_limit: Some(200),
-    clip_count: 0,
-    new_clips: 0,
+    max_clip_seconds: Some(900),
+    limit_seconds: Some(6_000),
+    new_seconds_limit: Some(12_000),
+    used_seconds: 0,
+    new_seconds: 0,
+    min_billable_clip_seconds: 10,
 };
 
 impl TestUploader {

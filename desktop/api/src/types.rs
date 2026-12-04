@@ -127,6 +127,13 @@ pub struct AccountPlan {
     pub over_limit_grace_days: Option<i32>,
     pub can_change_plan: bool,
     pub granted_tier: Option<String>,
+    pub used_seconds: i32,
+    pub limit_seconds: Option<i32>,
+    pub new_seconds_last30_days: i32,
+    pub new_seconds_limit: Option<i32>,
+    pub min_billable_clip_seconds: i32,
+    pub seconds_over_limit: i32,
+    pub free_limit_seconds: Option<i32>,
 }
 
 /// `PlanSubscription`: the account's subscription, when it has one.
@@ -146,7 +153,7 @@ pub struct PlanSubscription {
 }
 
 /// The query of `CreateVideo` (`POST /api/clips/categories/{categoryId}/videos`), in the document's camelCase.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CreateVideoQuery {
     pub video_title: String,
@@ -155,6 +162,8 @@ pub struct CreateVideoQuery {
     pub created_at: Option<DateTime<Utc>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub md5_hash: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub duration_seconds: Option<f64>,
 }
 
 /// `CreateClipResponse`: the reserved clip and where its upload goes.

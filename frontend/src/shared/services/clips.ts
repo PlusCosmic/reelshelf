@@ -39,6 +39,7 @@ export async function createVideoRequest(
   fileSize: number,
   md5Hash?: string,
   createdAt?: Date,
+  durationSeconds?: number,
 ): Promise<CreateClipResponse | null> {
   const api = createClipsApi();
 
@@ -48,6 +49,7 @@ export async function createVideoRequest(
     fileSize,
     md5Hash,
     createdAt,
+    durationSeconds,
   });
 }
 

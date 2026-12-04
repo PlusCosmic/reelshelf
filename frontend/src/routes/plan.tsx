@@ -12,7 +12,7 @@ import { ApiError } from "@/shared/services/apiError";
 import {
   type ClipExport,
   exportPartUrl,
-  upgradeKeepsMoreClips,
+  upgradeKeepsMoreMinutes,
 } from "@/shared/services/plans";
 import type { OverLimitClip } from "@/api-client";
 import { formatFileSize } from "@/shared/utils/format";
@@ -49,7 +49,9 @@ function PlanRoute() {
       <section className="rs-hero">
         <div className="rs-eyebrow">{copy.eyebrow}</div>
         <h1 className="rs-display rs-h1">
-          {over.length > 0 ? copy.overTitle(over.length) : copy.title}
+          {over.length > 0 && data
+            ? copy.overTitle(data.overSeconds)
+            : copy.title}
         </h1>
       </section>
       <section className="rs-section rs-settings">
@@ -63,10 +65,11 @@ function PlanRoute() {
           <div className="rs-settings-section">
             <p className="rs-sidebar-copy">
               {copy.overIntro(
-                data.clipLimit,
+                data.limitSeconds,
                 over.length,
+                data.overSeconds,
                 deletesOn,
-                upgradeKeepsMoreClips(offers.data, data.clipLimit) ? (
+                upgradeKeepsMoreMinutes(offers.data, data.limitSeconds) ? (
                   <Link to="/settings">{copy.upgradeLink}</Link>
                 ) : null,
               )}
@@ -86,18 +89,38 @@ function PlanRoute() {
           </div>
         ) : null}
 
-        {over.length > 0 ? (
+        {over.length > 0 && data ? (
           <div className="rs-settings-section">
-            <h2 className="rs-eyebrow">{copy.overTheLimit}</h2>
-            <ClipList clips={over} keep />
+            <div className="rs-plan-section-header">
+              <h2 className="rs-eyebrow">{copy.overTheLimit}</h2>
+              <span className="rs-plan-section-meta">
+                {copy.overSummary(over.length, data.overSeconds)}
+              </span>
+            </div>
+            <ClipList
+              clips={over}
+              keep
+              minBillableClipSeconds={data.minBillableClipSeconds}
+            />
           </div>
         ) : null}
 
-        {(data?.picked ?? []).length > 0 ? (
+        {(data?.picked ?? []).length > 0 && data ? (
           <div className="rs-settings-section">
-            <h2 className="rs-eyebrow">{copy.picked}</h2>
-            <p className="rs-sidebar-copy">{copy.pickedCopy}</p>
-            <ClipList clips={data?.picked ?? []} keep={false} />
+            <div className="rs-plan-section-header">
+              <h2 className="rs-eyebrow">{copy.picked}</h2>
+              <span className="rs-plan-section-meta">
+                {copy.pickedSummary(data.pickedSeconds, data.limitSeconds)}
+              </span>
+            </div>
+            <p className="rs-sidebar-copy">
+              {copy.pickedCopy(data.limitSeconds)}
+            </p>
+            <ClipList
+              clips={data.picked}
+              keep={false}
+              minBillableClipSeconds={data.minBillableClipSeconds}
+            />
           </div>
         ) : null}
       </section>
@@ -182,7 +205,15 @@ function ExportList({ exports }: { exports: ClipExport[] }) {
   );
 }
 
-function ClipList({ clips, keep }: { clips: OverLimitClip[]; keep: boolean }) {
+function ClipList({
+  clips,
+  keep,
+  minBillableClipSeconds,
+}: {
+  clips: OverLimitClip[];
+  keep: boolean;
+  minBillableClipSeconds: number;
+}) {
   const [showAll, setShowAll] = useState(false);
   const setKept = useSetClipKept();
   const shown = showAll ? clips : clips.slice(0, shownAtFirst);
@@ -202,19 +233,31 @@ function ClipList({ clips, keep }: { clips: OverLimitClip[]; keep: boolean }) {
             <span className="rs-plan-list-main">
               <span>{clip.title || copy.untitledClip}</span>
               <span className="rs-plan-list-sub">
-                {[clip.gameName, formatDate(clip.createdAt)]
+                {[
+                  clip.gameName,
+                  formatDate(clip.createdAt),
+                  clip.lengthSeconds > 0 &&
+                  clip.lengthSeconds < minBillableClipSeconds
+                    ? copy.countsAsFloor(minBillableClipSeconds)
+                    : null,
+                ]
                   .filter(Boolean)
                   .join(" · ")}
               </span>
             </span>
-            <button
-              className="rs-small-button"
-              type="button"
-              disabled={setKept.isPending}
-              onClick={() => setKept.mutate({ clipId: clip.id, keep })}
-            >
-              {keep ? copy.keepInstead : copy.unpick}
-            </button>
+            <span className="rs-plan-list-actions">
+              <span className="rs-plan-list-duration">
+                {planCopy.clipDuration(clip.lengthSeconds)}
+              </span>
+              <button
+                className="rs-small-button"
+                type="button"
+                disabled={setKept.isPending}
+                onClick={() => setKept.mutate({ clipId: clip.id, keep })}
+              >
+                {keep ? copy.keepInstead : copy.unpick}
+              </button>
+            </span>
           </li>
         ))}
       </ul>

@@ -501,33 +501,77 @@ public class ClipsStatements(NpgsqlConnection connection)
         return await connection.QuerySingleAsync<long>(sql, new { ownerId });
     }
 
-    /// <summary>What an owner's plan counts (ADR-0007): every clip they own, the clips they created since
-    /// <paramref name="newSince"/> (deleted ones included), and their storage for the byte backstop.</summary>
+    /// <summary>
+    /// Billable seconds of a single clip row for plan quotas: at least <see cref="Plans.TierLimits.MinBillableClipSeconds"/>.
+    /// </summary>
+    public static string BillableSecondsExpression(string alias = "") =>
+        $"GREATEST(COALESCE({(string.IsNullOrEmpty(alias) ? "length" : $"{alias}.length")}, 0), {Plans.TierLimits.MinBillableClipSeconds})";
+
+    /// <summary>What an owner's plan counts: every clip they own (excluding <c>upload_failed</c> from billed minutes),
+    /// their creations since <paramref name="newSince"/> (deleted ones included), and their storage for the byte backstop.</summary>
     public async Task<OwnerClipUsage> GetOwnerClipUsage(Guid ownerId, DateTimeOffset newSince)
     {
         string sql = $"""
             SELECT
                 (SELECT COUNT(*) FROM clip WHERE owner_id = @ownerId)::int AS clipcount,
                 (SELECT COUNT(*) FROM clip_creation WHERE owner_id = @ownerId AND created_at >= @newSince)::int AS newclips,
+                (SELECT COALESCE(SUM({BillableSecondsExpression()}), 0) FROM clip WHERE owner_id = @ownerId AND video_state <> 'upload_failed')::int AS usedseconds,
+                (SELECT COALESCE(SUM(length_seconds), 0) FROM clip_creation WHERE owner_id = @ownerId AND created_at >= @newSince)::int AS newseconds,
                 (SELECT COALESCE(SUM({StorageBytesExpression}), 0) FROM clip WHERE owner_id = @ownerId)::bigint AS storagebytes
             """;
 
         return await connection.QuerySingleAsync<OwnerClipUsage>(sql, new { ownerId, newSince });
     }
 
-    public sealed record OwnerClipUsage(int ClipCount, int NewClips, long StorageBytes);
+    /// <summary>
+    /// Same usage totals as <see cref="GetOwnerClipUsage"/>, excluding <paramref name="excludeClipId"/> so upload
+    /// completion can validate the probed duration against the owner's remaining budget under lock.
+    /// </summary>
+    public async Task<OwnerClipUsage> GetOwnerClipUsageExcludingClip(Guid ownerId, Guid excludeClipId, DateTimeOffset newSince)
+    {
+        string sql = $"""
+            SELECT
+                (SELECT COUNT(*) FROM clip WHERE owner_id = @ownerId AND id <> @excludeClipId)::int AS clipcount,
+                (SELECT COUNT(*) FROM clip_creation WHERE owner_id = @ownerId AND clip_id <> @excludeClipId AND created_at >= @newSince)::int AS newclips,
+                (SELECT COALESCE(SUM({BillableSecondsExpression()}), 0) FROM clip WHERE owner_id = @ownerId AND id <> @excludeClipId AND video_state <> 'upload_failed')::int AS usedseconds,
+                (SELECT COALESCE(SUM(length_seconds), 0) FROM clip_creation WHERE owner_id = @ownerId AND clip_id <> @excludeClipId AND created_at >= @newSince)::int AS newseconds,
+                (SELECT COALESCE(SUM({StorageBytesExpression}), 0) FROM clip WHERE owner_id = @ownerId AND id <> @excludeClipId)::bigint AS storagebytes
+            """;
+
+        return await connection.QuerySingleAsync<OwnerClipUsage>(sql, new { ownerId, excludeClipId, newSince });
+    }
+
+    public sealed record OwnerClipUsage(int ClipCount, int NewClips, int UsedSeconds, int NewSeconds, long StorageBytes);
 
     /// <summary>
-    /// Records a clip's creation for the plan's new-clips count, which deleting the clip doesn't undo, and forgets the
-    /// owner's creations older than <paramref name="forgetBefore"/>. Runs under the owner's storage lock.
+    /// Records a clip's creation for the plan's 30-day fair use total, which deleting the clip doesn't undo, and
+    /// forgets the owner's creations older than <paramref name="forgetBefore"/>. Runs under the owner's storage lock.
     /// </summary>
-    public async Task RecordClipCreation(Guid ownerId, Guid clipId, DateTimeOffset forgetBefore)
+    public async Task RecordClipCreation(Guid ownerId, Guid clipId, int lengthSeconds, DateTimeOffset forgetBefore)
     {
         const string sql = """
             DELETE FROM clip_creation WHERE owner_id = @ownerId AND created_at < @forgetBefore;
-            INSERT INTO clip_creation (owner_id, clip_id) VALUES (@ownerId, @clipId);
+            INSERT INTO clip_creation (owner_id, clip_id, length_seconds) VALUES (@ownerId, @clipId, @lengthSeconds);
             """;
-        await connection.ExecuteAsync(sql, new { ownerId, clipId, forgetBefore });
+        await connection.ExecuteAsync(sql, new { ownerId, clipId, lengthSeconds, forgetBefore });
+    }
+
+    /// <summary>Updates a clip's length and its creation row's billable seconds once the upload has been probed.</summary>
+    public async Task UpdateClipLengthAndCreation(Guid clipId, int lengthSeconds, int billableSeconds)
+    {
+        const string sql = """
+            UPDATE clip SET length = @lengthSeconds WHERE id = @clipId;
+            UPDATE clip_creation SET length_seconds = @billableSeconds WHERE clip_id = @clipId;
+            """;
+        await connection.ExecuteAsync(sql, new { clipId, lengthSeconds, billableSeconds });
+    }
+
+    /// <summary>Updates a clip's creation row's billable seconds (e.g. after a streaming transcode finishes).</summary>
+    public async Task UpdateClipCreationLength(Guid clipId, int billableSeconds)
+    {
+        await connection.ExecuteAsync(
+            "UPDATE clip_creation SET length_seconds = @billableSeconds WHERE clip_id = @clipId",
+            new { clipId, billableSeconds });
     }
 
     /// <summary>Forgets a creation whose reservation was given back before any video existed.</summary>
@@ -985,7 +1029,7 @@ public class ClipsStatements(NpgsqlConnection connection)
             UPDATE clip
             SET video_id = @videoId,
                 title = @title,
-                length = @length,
+                length = CASE WHEN @length > 0 THEN @length ELSE length END,
                 thumbnail_file_name = @thumbnailFileName,
                 date_uploaded = @dateUploaded,
                 storage_size = @storageSize,

@@ -8,6 +8,29 @@ const count = (value: number) => value.toLocaleString();
 const clipCount = (value: number) =>
   value === 1 ? "1 clip" : `${count(value)} clips`;
 
+/** "100 min", "2,000 min". */
+const minutes = (value: number) => `${count(value)} min`;
+
+/** Formats a used total in seconds for meters and messages (never reads "100" while still under 100 min). */
+const usedMinutesNumber = (seconds: number) => {
+  if (seconds <= 0) return "0";
+  if (seconds < 60) return "< 1";
+  return count(Math.floor(seconds / 60));
+};
+
+/** Formats an excess in seconds as whole minutes, rounding up so any positive excess is at least "1 min". */
+const overMinutesNumber = (overSeconds: number) =>
+  Math.max(1, Math.ceil(overSeconds / 60));
+
+/** "4m 12s", "6 s", "15 min". */
+const clipDuration = (seconds: number) => {
+  const whole = Math.max(0, Math.round(seconds));
+  if (whole < 60) return `${whole} s`;
+  const m = Math.floor(whole / 60);
+  const s = whole % 60;
+  return s === 0 ? `${m} min` : `${m}m ${s}s`;
+};
+
 /** "yearly" or "monthly", for a billing interval (`year`, `month`). */
 const intervalAdjective = (interval: string | null | undefined) =>
   interval === "year" ? "yearly" : "monthly";
@@ -29,25 +52,34 @@ export const planCopy = {
     pro: "Pro",
     unlimited: "Unlimited",
   } as Record<string, string>,
-  /** "1 min", "2 min", "90 s". */
+  /** "15 min", "15 min 30 s", "45 s". */
   clipLength: {
-    minutes: (minutes: number) => `${minutes} min`,
-    seconds: (seconds: number) => `${seconds} s`,
+    minutes: (mins: number) => `${mins} min`,
+    minutesSeconds: (mins: number, secs: number) => `${mins} min ${secs} s`,
+    seconds: (secs: number) => `${secs} s`,
   },
   clipCount,
+  clipDuration,
+  minutes,
+  usedMinutesNumber,
+  overMinutesNumber,
   intervalAdjective,
 
-  /** The meter of clips kept against the plan's limit. */
+  /** The meter of minutes kept against the plan's limit. */
   meter: {
-    label: "Clips kept",
-    noLimit: (clips: number) =>
-      `${count(clips)} ${clips === 1 ? "clip" : "clips"}`,
-    overCompact: (clips: number, over: number) =>
-      `${count(clips)} clips · ${count(over)} over the limit`,
-    over: (clips: number, over: number, tier: string, limit: number) =>
-      `${count(clips)} clips, ${count(over)} over ${tier}'s limit of ${count(limit)}`,
-    ofLimit: (clips: number, limit: number) =>
-      `${count(clips)} of ${count(limit)} clips`,
+    label: "Minutes kept",
+    noLimit: (usedSeconds: number) => `${usedMinutesNumber(usedSeconds)} min`,
+    overCompact: (usedSeconds: number, overSeconds: number) =>
+      `${usedMinutesNumber(usedSeconds)} min · ${minutes(overMinutesNumber(overSeconds))} over the limit`,
+    over: (
+      usedSeconds: number,
+      overSeconds: number,
+      tier: string,
+      limitSeconds: number,
+    ) =>
+      `${usedMinutesNumber(usedSeconds)} min, ${minutes(overMinutesNumber(overSeconds))} over ${tier}'s limit of ${minutes(limitSeconds / 60)}`,
+    ofLimit: (usedSeconds: number, limitSeconds: number) =>
+      `${usedMinutesNumber(usedSeconds)} of ${minutes(limitSeconds / 60)}`,
     nearlyFull: " · nearly full",
     tier: (tier: string) => ` · ${tier}`,
   },
@@ -92,10 +124,10 @@ export const planCopy = {
   /** The one thing the account most needs to know, if anything. */
   alerts: {
     updatePaymentMethod: "Update payment method",
-    overDeletesOn: (over: number, on: string) =>
-      `${clipCount(over)} will be deleted on ${on}.`,
-    overLimit: (over: number) =>
-      `${clipCount(over)} ${over === 1 ? "is" : "are"} over your plan's limit.`,
+    overDeletesOn: (overSeconds: number, on: string) =>
+      `${minutes(overMinutesNumber(overSeconds))} of clips will be deleted on ${on}.`,
+    overLimit: (overSeconds: number) =>
+      `${minutes(overMinutesNumber(overSeconds))} of clips are over your plan's limit.`,
     paymentProblemOver: (pastDue: boolean, tier: string) =>
       `${
         pastDue
@@ -105,28 +137,33 @@ export const planCopy = {
     pastDue: {
       title: (tier: string) =>
         `Your last payment for ${tier} didn't go through.`,
-      body: (tier: string, clipsCost: string) =>
-        `We'll try your card again. If that fails too, ${tier} ends and you'll be on Free's limits${clipsCost}. Update your payment method to keep ${tier}.`,
-      deletedLater: (overFree: number, days: number) =>
-        `, and the ${clipCount(overFree)} over them will be deleted ${days} days later`,
-      cantAdd: (overFree: number) =>
-        `, and you can't add clips while ${clipCount(overFree)} are over them`,
+      body: (tier: string, cost: string) =>
+        `We'll try your card again. If that fails too, ${tier} ends and you'll be on Free's limits${cost}. Update your payment method to keep ${tier}.`,
+      deletedLater: (overSeconds: number, days: number) =>
+        `, and the ${minutes(overMinutesNumber(overSeconds))} over them will be deleted ${days} days later`,
+      cantAdd: (overSeconds: number) =>
+        `, and you can't add clips while ${minutes(overMinutesNumber(overSeconds))} are over them`,
     },
     onHold: {
       title: (tier: string) => `${tier} is on hold because a payment failed.`,
       body: "You're on Free's limits until you update your payment method.",
     },
     over: {
-      deletes: (limit: number, canUpgrade: boolean) =>
-        `Your plan keeps ${count(limit)} clips. Choose which to keep and download the rest${
+      deletes: (limitSeconds: number, canUpgrade: boolean) =>
+        `Your plan keeps ${minutes(limitSeconds / 60)} of clips. Choose which to keep and download the rest${
           canUpgrade ? ", or pick a plan below to keep them all" : ""
         }.`,
-      blocked: (limit: number) =>
-        `Your plan keeps ${count(limit)} clips, so you can't add more until you're back within it.`,
+      blocked: (limitSeconds: number) =>
+        `Your plan keeps ${minutes(limitSeconds / 60)} of clips, so you can't add more until you're back within it.`,
     },
     scheduled: {
-      title: (plan: string, on: string | null, over: number, limit: number) =>
-        `${plan} keeps ${count(limit)} clips, so from ${on} you'll have ${count(over)} over.`,
+      title: (
+        plan: string,
+        on: string | null,
+        overSeconds: number,
+        limitSeconds: number,
+      ) =>
+        `${plan} keeps ${minutes(limitSeconds / 60)}, so from ${on} you'll have ${minutes(overMinutesNumber(overSeconds))} over.`,
       deletedLater,
       blocked: blockedUnlessKept,
     },
@@ -134,10 +171,10 @@ export const planCopy = {
       title: (
         tier: string,
         on: string | null,
-        over: number,
-        freeLimit: number,
+        overSeconds: number,
+        freeLimitSeconds: number,
       ) =>
-        `Free keeps ${count(freeLimit)} clips, so when ${tier} ends on ${on} you'll have ${count(over)} over.`,
+        `Free keeps ${minutes(freeLimitSeconds / 60)}, so when ${tier} ends on ${on} you'll have ${minutes(overMinutesNumber(overSeconds))} over.`,
       deletedLater,
       blocked: blockedUnlessKept,
     },
@@ -147,8 +184,8 @@ export const planCopy = {
       deleteOrUpgrade: "delete some or upgrade",
       deleteSome: "delete some",
       body: (way: string) => `You can't add clips until you ${way}.`,
-      nearlyBody: (clips: number, limit: number, way: string) =>
-        `You have ${count(clips)} of ${count(limit)} clips. At ${count(limit)} you'll need to ${way} to add more.`,
+      nearlyBody: (usedSeconds: number, limitSeconds: number, way: string) =>
+        `You've used ${usedMinutesNumber(usedSeconds)} of ${minutes(limitSeconds / 60)}. At ${minutes(limitSeconds / 60)} you'll need to ${way} to add more.`,
     },
   },
 
@@ -194,11 +231,12 @@ export const planCopy = {
     price: (price: string, interval: string) =>
       `${price} / ${intervalNoun(interval)}`,
     notAvailable: "Not available",
-    clipLimit: (limit: number) => `${count(limit)} clips`,
+    minuteLimit: (limitSeconds: number) => minutes(limitSeconds / 60),
     unlimitedClips: "Unlimited clips",
     upTo: (length: string) => `Up to ${length} each`,
     anyLength: "Any length",
-    included: "Every plan includes legend detection for Apex Legends clips.",
+    included: (minBillableSeconds: number) =>
+      `Every plan includes legend detection for Apex Legends clips. Clips shorter than ${minBillableSeconds} s count as ${minBillableSeconds} s.`,
     changeFootnote: (switchesOn: string | null) =>
       `Upgrades are charged now, less what's left of your current plan. Moving to a smaller plan, or to monthly, waits until ${switchesOn ?? "your plan renews"}. `,
     pricesFootnote: (currency: string, checkout: boolean) =>
@@ -211,35 +249,38 @@ export const planCopy = {
       `Switch to ${plan}${on ? ` on ${on}` : ""}?`,
     body: (current: string, price: string, interval: string, cost: string) =>
       `You keep ${current} until then, and pay ${price} a ${intervalNoun(interval)} from then on.${cost}`,
-    deletedLater: (over: number, limit: number, days: number) =>
-      ` ${clipCount(over)} will then be over its limit of ${count(limit)}, and deleted ${days} days later unless you switch back.`,
-    blocked: (over: number, limit: number) =>
-      ` ${clipCount(over)} will then be over its limit of ${count(limit)}, so you won't be able to add clips until you're back within it.`,
+    deletedLater: (overSeconds: number, limitSeconds: number, days: number) =>
+      ` ${minutes(overMinutesNumber(overSeconds))} will then be over its limit of ${minutes(limitSeconds / 60)}, and deleted ${days} days later unless you switch back.`,
+    blocked: (overSeconds: number, limitSeconds: number) =>
+      ` ${minutes(overMinutesNumber(overSeconds))} will then be over its limit of ${minutes(limitSeconds / 60)}, so you won't be able to add clips until you're back within it.`,
     confirm: (on: string | null) => `Switch${on ? ` on ${on}` : ""}`,
   },
 
   /** The /plan page: clips over the limit, picked clips and downloads. */
   page: {
     eyebrow: "Plan",
-    overTitle: (over: number) => (
+    overTitle: (overSeconds: number) => (
       <>
-        <em>{clipCount(over)}</em> over your plan's limit.
+        <em>{minutes(overMinutesNumber(overSeconds))}</em> over your plan's
+        limit.
       </>
     ),
     title: "Your clips and downloads.",
     loadFailed: "Your clips couldn't be loaded. Refresh to try again.",
     overIntro: (
-      limit: number | null | undefined,
-      over: number,
+      limitSeconds: number | null | undefined,
+      overCount: number,
+      overSeconds: number,
       deletesOn: string | null,
-      /** The link to Settings, or null when no plan that can be bought keeps more clips. */
+      /** The link to Settings, or null when no plan that can be bought keeps more minutes. */
       upgradeLink: ReactNode | null,
     ) => (
       <>
-        Your plan keeps {limit?.toLocaleString()} clips.{" "}
+        Your plan keeps {limitSeconds != null ? minutes(limitSeconds / 60) : ""}{" "}
+        of clips.{" "}
         {deletesOn
-          ? `The ${over === 1 ? "one" : count(over)} below will be deleted on ${deletesOn}, and we'll email you a download of them first.`
-          : "The clips below are over the limit, so you can't add more until you're back within it."}{" "}
+          ? `The ${clipCount(overCount)} below (${minutes(overMinutesNumber(overSeconds))}) will be deleted on ${deletesOn}, and we'll email you a download of them first.`
+          : `The ${clipCount(overCount)} below (${minutes(overMinutesNumber(overSeconds))}) are over the limit, so you can't add more until you're back within it.`}{" "}
         {upgradeLink ? (
           <>To keep them here, {upgradeLink} or pick other clips to let go.</>
         ) : (
@@ -254,8 +295,22 @@ export const planCopy = {
     settingsLink: "See your plan in Settings",
     downloads: "Downloads",
     overTheLimit: "Over the limit",
+    overSummary: (clips: number, overSeconds: number) =>
+      `${clipCount(clips)} · ${minutes(overMinutesNumber(overSeconds))}`,
     picked: "Picked to keep",
-    pickedCopy: "Clips you picked are kept before your newest ones.",
+    pickedSummary: (
+      pickedSeconds: number,
+      limitSeconds: number | null | undefined,
+    ) =>
+      limitSeconds != null
+        ? `${usedMinutesNumber(pickedSeconds)} of ${minutes(limitSeconds / 60)} picked`
+        : `${usedMinutesNumber(pickedSeconds)} min picked`,
+    pickedCopy: (limitSeconds: number | null | undefined) =>
+      limitSeconds != null
+        ? `Clips you picked are kept before your newest ones, until your ${minutes(limitSeconds / 60)} limit is full.`
+        : "Clips you picked are kept before your newest ones.",
+    countsAsFloor: (minBillableSeconds: number) =>
+      `counts as ${minBillableSeconds} s`,
     exportFailed: "The download couldn't be started. Try again.",
     makingExport: "Making your download…",
     startExport: "Download clips over the limit",

@@ -311,29 +311,30 @@ public class UserStatements(NpgsqlConnection connection, ProviderTokenProtector 
                ?? new Plans.ClipLimitWarningState(null, null);
     }
 
-    // The same count as ClipsStatements.GetOwnerClipUsage, evaluated in the update itself.
-    private const string LiveClipCountSql = "(SELECT COUNT(*) FROM clip WHERE owner_id = @userId)";
+    // The same billable seconds as ClipsStatements.GetOwnerClipUsage, evaluated in the update itself.
+    private static readonly string LiveUsedSecondsSql =
+        $"(SELECT COALESCE(SUM({Core.ClipsStatements.BillableSecondsExpression()}), 0) FROM clip WHERE owner_id = @userId AND video_state <> 'upload_failed')";
 
-    public async Task<bool> MarkWarned(Guid userId, int thresholdClips)
+    public async Task<bool> MarkWarned(Guid userId, int thresholdSeconds)
     {
         string sql = $@"
             UPDATE app_user
             SET storage_warned_at = now()
             WHERE id = @userId
               AND storage_warned_at IS NULL
-              AND {LiveClipCountSql} >= @thresholdClips";
-        return await connection.ExecuteAsync(sql, new { userId, thresholdClips }) == 1;
+              AND {LiveUsedSecondsSql} >= @thresholdSeconds";
+        return await connection.ExecuteAsync(sql, new { userId, thresholdSeconds }) == 1;
     }
 
-    public async Task ClearWarned(Guid userId, int thresholdClips)
+    public async Task ClearWarned(Guid userId, int thresholdSeconds)
     {
         string sql = $@"
             UPDATE app_user
             SET storage_warned_at = NULL
             WHERE id = @userId
               AND storage_warned_at IS NOT NULL
-              AND {LiveClipCountSql} < @thresholdClips";
-        await connection.ExecuteAsync(sql, new { userId, thresholdClips });
+              AND {LiveUsedSecondsSql} < @thresholdSeconds";
+        await connection.ExecuteAsync(sql, new { userId, thresholdSeconds });
     }
 
     /// <summary>

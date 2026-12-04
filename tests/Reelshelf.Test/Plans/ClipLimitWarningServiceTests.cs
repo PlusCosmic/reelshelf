@@ -9,15 +9,15 @@ namespace Reelshelf.Test.Plans;
 
 public class ClipLimitWarningServiceTests
 {
-    private const int Limit = 1_000;
+    private const int LimitSeconds = 120_000; // Plus: 2,000 min
     private static readonly Guid UserId = Guid.NewGuid();
 
-    private static AccountPlan Plan(int clipCount, AccountTier tier = AccountTier.Plus) =>
-        new(tier, TierLimits.For(tier), clipCount, 0, 0);
+    private static AccountPlan Plan(int usedSeconds, AccountTier tier = AccountTier.Plus) =>
+        new(tier, TierLimits.For(tier), 100, 0, usedSeconds, 0, 0);
 
     private static Task Evaluate(ClipLimitWarningService service, FakeStore store, AccountPlan plan)
     {
-        store.LiveClipCount = plan.ClipCount;
+        store.LiveUsedSeconds = plan.UsedSeconds;
         return service.Evaluate(UserId, plan);
     }
 
@@ -42,24 +42,24 @@ public class ClipLimitWarningServiceTests
     {
         var (service, store, sender) = Build();
 
-        await Evaluate(service, store, Plan(899));
+        await Evaluate(service, store, Plan(107_999));
         Assert.Empty(sender.Sent);
         Assert.Null(store.WarnedAt);
 
-        await Evaluate(service, store, Plan(900));
+        await Evaluate(service, store, Plan(108_000));
         EmailMessage message = Assert.Single(sender.Sent);
         Assert.Equal("harry@example.com", message.To);
         Assert.Contains("nearly full", message.Subject);
-        Assert.Contains("900 of the 1,000 clips", message.Text);
+        Assert.Contains("1,800 min of the 2,000 min", message.Text);
         Assert.NotNull(store.WarnedAt);
 
-        await Evaluate(service, store, Plan(950));
+        await Evaluate(service, store, Plan(114_000));
         Assert.Single(sender.Sent);
 
-        await Evaluate(service, store, Plan(Limit / 2));
+        await Evaluate(service, store, Plan(LimitSeconds / 2));
         Assert.Null(store.WarnedAt);
 
-        await Evaluate(service, store, Plan(910));
+        await Evaluate(service, store, Plan(109_200));
         Assert.Equal(2, sender.Sent.Count);
     }
 
@@ -68,19 +68,19 @@ public class ClipLimitWarningServiceTests
     {
         // Concurrent requests crossing together send only for the one that wins MarkWarned.
         var (concurrent, concurrentStore, concurrentSender) = Build();
-        AccountPlan over = Plan(920);
-        concurrentStore.LiveClipCount = over.ClipCount;
+        AccountPlan over = Plan(110_400);
+        concurrentStore.LiveUsedSeconds = over.UsedSeconds;
         await Task.WhenAll(concurrent.Evaluate(UserId, over), concurrent.Evaluate(UserId, over));
         Assert.Single(concurrentSender.Sent);
 
-        // Stale snapshot (950) when live count has already dropped to 500 does not mark or send.
+        // Stale snapshot (114,000 s) when live usage has already dropped to half does not mark or send.
         var (stale, staleStore, staleSender) = Build();
-        staleStore.LiveClipCount = Limit / 2;
-        await stale.Evaluate(UserId, Plan(950));
+        staleStore.LiveUsedSeconds = LimitSeconds / 2;
+        await stale.Evaluate(UserId, Plan(114_000));
         Assert.Empty(staleSender.Sent);
         Assert.Null(staleStore.WarnedAt);
 
-        await Evaluate(stale, staleStore, Plan(950));
+        await Evaluate(stale, staleStore, Plan(114_000));
         Assert.Single(staleSender.Sent);
     }
 
@@ -88,19 +88,19 @@ public class ClipLimitWarningServiceTests
     public async Task SkipsUnlimited_MarksWithoutEmail_AndHonorsCustomWarnAtPercent()
     {
         var (unlimited, unlimitedStore, unlimitedSender) = Build();
-        await Evaluate(unlimited, unlimitedStore, Plan(50_000, AccountTier.Unlimited));
+        await Evaluate(unlimited, unlimitedStore, Plan(5_000_000, AccountTier.Unlimited));
         Assert.Empty(unlimitedSender.Sent);
         Assert.Null(unlimitedStore.WarnedAt);
 
         var (noEmail, noEmailStore, noEmailSender) = Build(email: null);
-        await Evaluate(noEmail, noEmailStore, Plan(Limit));
+        await Evaluate(noEmail, noEmailStore, Plan(LimitSeconds));
         Assert.Empty(noEmailSender.Sent);
         Assert.NotNull(noEmailStore.WarnedAt);
 
         var (custom, customStore, customSender) = Build(warnAtPercent: 50);
-        await Evaluate(custom, customStore, Plan(49, AccountTier.Free));
+        await Evaluate(custom, customStore, Plan(2_999, AccountTier.Free));
         Assert.Empty(customSender.Sent);
-        await Evaluate(custom, customStore, Plan(50, AccountTier.Free));
+        await Evaluate(custom, customStore, Plan(3_000, AccountTier.Free));
         Assert.Single(customSender.Sent);
     }
 
@@ -109,12 +109,12 @@ public class ClipLimitWarningServiceTests
     {
         var (service, store, sender) = Build();
         store.ThrowOnGetState = true;
-        await Evaluate(service, store, Plan(950));
+        await Evaluate(service, store, Plan(114_000));
         Assert.Empty(sender.Sent);
 
         store.ThrowOnGetState = false;
         sender.ThrowOnSend = true;
-        await Evaluate(service, store, Plan(950));
+        await Evaluate(service, store, Plan(114_000));
         Assert.NotNull(store.WarnedAt);
     }
 
@@ -134,11 +134,11 @@ public class ClipLimitWarningServiceTests
         }
 
         /// <summary>What the database would see at the moment the marker statement runs.</summary>
-        public int LiveClipCount { get; set; }
+        public int LiveUsedSeconds { get; set; }
 
-        public Task<bool> MarkWarned(Guid userId, int thresholdClips)
+        public Task<bool> MarkWarned(Guid userId, int thresholdSeconds)
         {
-            if (WarnedAt is not null || LiveClipCount < thresholdClips)
+            if (WarnedAt is not null || LiveUsedSeconds < thresholdSeconds)
             {
                 return Task.FromResult(false);
             }
@@ -147,9 +147,9 @@ public class ClipLimitWarningServiceTests
             return Task.FromResult(true);
         }
 
-        public Task ClearWarned(Guid userId, int thresholdClips)
+        public Task ClearWarned(Guid userId, int thresholdSeconds)
         {
-            if (LiveClipCount < thresholdClips)
+            if (LiveUsedSeconds < thresholdSeconds)
             {
                 WarnedAt = null;
             }

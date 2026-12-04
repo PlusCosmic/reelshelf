@@ -1,5 +1,6 @@
 using Dapper;
 using Npgsql;
+using Reelshelf.Core;
 
 namespace Reelshelf.Plans;
 
@@ -9,10 +10,10 @@ public sealed record OverLimitState(string? Email, DateTimeOffset? OverLimitSinc
 public interface IPlanEnforcementStore
 {
     /// <summary>
-    /// Accounts that may be over their limit: ones already in a grace, and ones with more clips than
-    /// <paramref name="smallestLimit"/>. Accounts being deleted are left out.
+    /// Accounts that may be over their limit: ones already in a grace, and ones with more billable seconds than
+    /// <paramref name="smallestLimitSeconds"/>. Accounts being deleted are left out.
     /// </summary>
-    Task<List<Guid>> GetAccountsToCheck(int smallestLimit);
+    Task<List<Guid>> GetAccountsToCheck(int smallestLimitSeconds);
 
     Task<OverLimitState> GetState(Guid userId);
 
@@ -32,16 +33,18 @@ public interface IPlanEnforcementStore
 
 public sealed class PlanEnforcementStatements(NpgsqlConnection connection) : IPlanEnforcementStore
 {
-    public async Task<List<Guid>> GetAccountsToCheck(int smallestLimit)
+    public async Task<List<Guid>> GetAccountsToCheck(int smallestLimitSeconds)
     {
-        const string sql = """
+        string sql = $"""
             SELECT u.id
             FROM app_user u
             WHERE u.deletion_requested_at IS NULL
               AND (u.over_limit_since IS NOT NULL
-                   OR (SELECT COUNT(*) FROM clip c WHERE c.owner_id = u.id) > @smallestLimit)
+                   OR COALESCE((SELECT SUM({ClipsStatements.BillableSecondsExpression("c")})
+                                FROM clip c
+                                WHERE c.owner_id = u.id AND c.video_state <> 'upload_failed'), 0) > @smallestLimitSeconds)
             """;
-        return (await connection.QueryAsync<Guid>(sql, new { smallestLimit })).ToList();
+        return (await connection.QueryAsync<Guid>(sql, new { smallestLimitSeconds })).ToList();
     }
 
     public async Task<OverLimitState> GetState(Guid userId)
@@ -88,13 +91,14 @@ public sealed class PlanEnforcementStatements(NpgsqlConnection connection) : IPl
     public async Task<List<OwnedClip>> GetOwnedClips(Guid userId)
     {
         const string sql = """
-            SELECT c.id, c.title, c.created_at, c.kept_at, g.name AS game_name, c.binned_at
+            SELECT c.id, c.title, c.created_at, c.kept_at, g.name AS game_name, c.binned_at, c.length
             FROM clip c
             LEFT JOIN game_category g ON g.id = c.game_category_id
-            WHERE c.owner_id = @userId
+            WHERE c.owner_id = @userId AND c.video_state <> 'upload_failed'
             """;
         return (await connection.QueryAsync<OwnedClipRow>(sql, new { userId }))
-            .Select(row => new OwnedClip(row.Id, row.Title, row.CreatedAt, row.KeptAt, row.GameName, row.BinnedAt))
+            .Select(row => new OwnedClip(row.Id, row.Title, row.CreatedAt, row.KeptAt, row.GameName, row.BinnedAt,
+                row.Length))
             .ToList();
     }
 
@@ -125,5 +129,6 @@ public sealed class PlanEnforcementStatements(NpgsqlConnection connection) : IPl
         public DateTimeOffset? KeptAt { get; set; }
         public string? GameName { get; set; }
         public DateTimeOffset? BinnedAt { get; set; }
+        public int? Length { get; set; }
     }
 }

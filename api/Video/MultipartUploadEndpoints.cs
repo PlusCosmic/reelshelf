@@ -89,6 +89,8 @@ public static class MultipartUploadEndpoints
         ClipsStatements clipsStatements,
         ClipVideoHosts videoHosts,
         AccountTierService tiers,
+        AccountPlanService planService,
+        ClipLimitWarningService clipLimitWarningService,
         AuthenticatedUser user,
         Guid clipId,
         CompleteUploadRequest request,
@@ -97,8 +99,10 @@ public static class MultipartUploadEndpoints
         (ClipsStatements.ClipRow clip, IMultipartUploadHost host) = await FindAsync(clipsStatements, videoHosts, clipId, user.Id);
         // The caller is the owner, so the clip is checked against their plan as it is now.
         TierLimits limits = TierLimits.For(await tiers.GetTier(user));
-        return TypedResults.Ok(await host.CompleteUploadAsync(clip, request.UploadId, request.Parts ?? [], limits,
-            cancellationToken));
+        CompletedUpload completed = await host.CompleteUploadAsync(clip, request.UploadId, request.Parts ?? [], limits,
+            cancellationToken);
+        await clipLimitWarningService.Evaluate(user.Id, await planService.GetPlan(user));
+        return TypedResults.Ok(completed);
     }
 
     /// <summary>The caller's clip and its host, when that host takes multipart uploads; otherwise 404.</summary>

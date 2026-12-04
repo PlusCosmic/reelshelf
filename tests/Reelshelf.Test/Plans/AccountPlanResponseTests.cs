@@ -6,7 +6,9 @@ namespace Reelshelf.Test.Plans;
 
 public class AccountPlanResponseTests
 {
-    private static readonly AccountPlan Plus = new(AccountTier.Plus, TierLimits.For(AccountTier.Plus), 1_040, 5, 12_345);
+    // Plus has 120,000 s (2,000 min); this account uses 122,400 s (2,040 min -> 2,400 s / 40 min over).
+    private static readonly AccountPlan Plus =
+        new(AccountTier.Plus, TierLimits.For(AccountTier.Plus), 1_040, 5, 122_400, 600, 12_345);
     private static readonly DateTimeOffset PeriodEnd = new(2026, 12, 1, 0, 0, 0, TimeSpan.Zero);
 
     [Fact]
@@ -18,8 +20,17 @@ public class AccountPlanResponseTests
         Assert.True(allOn.BillingEnabled);
         Assert.True(allOn.CanChangePlan);
         Assert.True(allOn.CanManageBilling);
-        Assert.Equal(40, allOn.ClipsOverLimit);
-        Assert.Equal(100, allOn.FreeClipLimit);
+        Assert.Equal(122_400, allOn.UsedSeconds);
+        Assert.Equal(120_000, allOn.LimitSeconds);
+        Assert.Equal(2_400, allOn.SecondsOverLimit);
+        Assert.Equal(6_000, allOn.FreeLimitSeconds);
+        Assert.Equal(10, allOn.MinBillableClipSeconds);
+        Assert.Equal(900, allOn.MaxClipSeconds);
+        // Backwards-compatible clip-count fields stay present and unset for limits.
+        Assert.Equal(1_040, allOn.ClipCount);
+        Assert.Null(allOn.ClipLimit);
+        Assert.Null(allOn.NewClipLimit);
+        Assert.Null(allOn.FreeClipLimit);
 
         AccountPlanResponse flagOff = AccountPlanResponse.From(Plus, [], billingEnabled: true, paidPlansOffered: false,
             hasCustomer: true, canChangePlan: true);

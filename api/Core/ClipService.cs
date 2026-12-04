@@ -103,6 +103,7 @@ public class ClipService(
         // creation included. No network calls happen inside the lock, and disposing the lock returns the
         // pooled connection before the host calls below.
         Guid placeholderVideoId = Guid.NewGuid();
+        int reservedSeconds = TierLimits.ReservedSeconds(durationSeconds);
         ClipsStatements.ClipRow reserved;
         await using (ClipsStatements.OwnerStorageLock reservation = await clipsStatements.BeginOwnerStorageLock(userId))
         {
@@ -118,6 +119,7 @@ public class ClipService(
                     md5Hash,
                     createdAt,
                     videoTitle,
+                    length: reservedSeconds,
                     fileSize: fileSize,
                     source: source);
             }
@@ -128,7 +130,7 @@ public class ClipService(
                 return null;
             }
 
-            await clipsStatements.RecordClipCreation(userId, reserved.Id,
+            await clipsStatements.RecordClipCreation(userId, reserved.Id, reservedSeconds,
                 forgetBefore: timeProvider.GetUtcNow() - TierLimits.NewClipWindow);
             await reservation.CommitAsync();
         }

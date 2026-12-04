@@ -89,7 +89,7 @@ pub struct DeviceAuthorization {
 }
 
 /// `POST /api/clips/categories/{id}/videos` (`CreateVideo`): what preparing a clip takes.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct PrepareClip {
     pub category_id: Uuid,
     /// `videoTitle`: the file name without its extension.
@@ -100,6 +100,8 @@ pub struct PrepareClip {
     pub created_at: DateTime<Utc>,
     /// `md5Hash`, lowercase hex.
     pub md5: String,
+    /// `durationSeconds`, when readable from container metadata before uploading.
+    pub duration_seconds: Option<f64>,
 }
 
 /// The prepared clip and where its upload goes.

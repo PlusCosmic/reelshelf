@@ -9,7 +9,7 @@ import { legalGoverningLaw, legalOperator } from "./legal";
  */
 export const termsCopy = {
   title: "Terms of service",
-  updated: "3 November 2026",
+  updated: "4 December 2026",
 } as const;
 
 export function TermsText() {
@@ -88,15 +88,17 @@ export function TermsText() {
       <h2>Plans and limits</h2>
       <p>
         Every account starts on the free plan, which keeps up to{" "}
-        {formatCount(planLimits.free.clips)} clips of up to a minute each. The
-        paid plans keep more and longer clips: Plus up to{" "}
-        {formatCount(planLimits.plus.clips)} clips and Pro up to{" "}
-        {formatCount(planLimits.pro.clips)}, each up to two minutes. Uploads are
-        under a fair use limit: in any 30 days you can add up to twice the clips
-        your plan keeps, even if you delete some along the way. Settings shows
-        your plan and how much of it you use. Some accounts get more at our
-        discretion. We may change these limits. If we lower one, we'll give you
-        notice before anything you've already uploaded is affected.
+        {formatCount(planLimits.free.minutes)} minutes of clips. The paid plans
+        keep more: Plus up to {formatCount(planLimits.plus.minutes)} minutes and
+        Pro up to {formatCount(planLimits.pro.minutes)} minutes. Each clip can
+        be up to {planLimits.free.maxClipSeconds / 60} minutes long, and clips
+        shorter than {planLimits.minBillableClipSeconds} seconds count as{" "}
+        {planLimits.minBillableClipSeconds} seconds toward your plan. Uploads
+        are under a fair use limit: in any 30 days you can add up to twice the
+        minutes your plan keeps, even if you delete some along the way. Settings
+        shows your plan and how much of it you use. Some accounts get more at
+        our discretion. We may change these limits. If we lower one, we'll give
+        you notice before anything you've already uploaded is affected.
       </p>
 
       <h2>Changes to Reelshelf</h2>

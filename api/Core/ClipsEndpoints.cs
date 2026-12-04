@@ -108,14 +108,21 @@ public static class ClipsEndpoints
         string videoTitle,
         long fileSize,
         DateTimeOffset? createdAt = null,
-        string? md5Hash = null)
+        string? md5Hash = null,
+        double? durationSeconds = null)
     {
         if (fileSize <= 0)
         {
             return TypedResults.BadRequest("File size must be greater than zero");
         }
 
-        CreateClipResponse? result = await clipService.CreateClip(categoryId, videoTitle, user.Id, createdAt ?? DateTimeOffset.UtcNow, fileSize, md5Hash);
+        if (durationSeconds is { } duration && (!double.IsFinite(duration) || duration <= 0))
+        {
+            return TypedResults.BadRequest("Duration must be greater than zero");
+        }
+
+        CreateClipResponse? result = await clipService.CreateClip(categoryId, videoTitle, user.Id,
+            createdAt ?? DateTimeOffset.UtcNow, fileSize, md5Hash, durationSeconds: durationSeconds);
         if (result is null)
         {
             return TypedResults.Conflict("A video with this MD5 hash already exists");
