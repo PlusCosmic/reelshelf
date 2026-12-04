@@ -48,11 +48,11 @@ public static class AuthEndpoints
 
         RouteGroupBuilder group = app.MapGroup("auth");
 
-        group.MapGet("{provider}/login", Login).WithName("Login");
+        group.MapGet("{provider}/login", Login).WithName("Login").AllowAnonymous();
         group.MapGet("{provider}/link", Link).WithName("LinkIdentity").RequireAuthorization();
-        group.MapGet("post-login-redirect", PostLoginRedirect).WithName("PostLoginRedirect");
-        group.MapPost("dev-login", DevLogin).WithName("DevLogin");
-        group.MapPost("logout", Logout).WithName("Logout");
+        group.MapGet("post-login-redirect", PostLoginRedirect).WithName("PostLoginRedirect").AllowAnonymous();
+        group.MapPost("dev-login", DevLogin).WithName("DevLogin").AllowAnonymous();
+        group.MapPost("logout", Logout).WithName("Logout").AllowAnonymous();
     }
 
     /// <summary>Starts a sign-in with <paramref name="provider"/>; unknown providers are a 404.</summary>
