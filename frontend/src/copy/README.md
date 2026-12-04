@@ -6,7 +6,7 @@ Every word the site shows people lives in `frontend/src/copy/` (enforced by `ree
 
 Reelshelf is the friend who keeps the good tapes: quiet confidence, never shouting.
 
-1. **Quiet confidence over hype.** Describe the thing clearly and trust it to be good.
+1. **Quiet confidence over hype.** No "ultimate", "epic", "insane" or "magically", and no exclamation marks. Describe the thing clearly and trust it to be good.
 2. **Plain words, said once.** Short, active sentences. Say what happened and what to do next. Never pass engineering jargon (`ETag`, `protocol`, `modal`, `IGDB`, `encode`, `endpoint`, `quota`) to users.
 3. **Use the shelf metaphor lightly.** "Add a game", not "Add a new book to your bookshelf category".
 4. **Warm when it matters, straight when it counts.** Empty states, finished uploads, and greetings can have warmth. Errors, billing, deletion, and moderation are calm, exact, and never joke.
@@ -33,6 +33,6 @@ Reelshelf is the friend who keeps the good tapes: quiet confidence, never shouti
 - **Errors**: say what didn't happen, then what to do ("Your library didn't load. Try again."). Say "nothing changed" or "nothing was charged" when true.
 - **Sentence case** for headings, buttons, and labels. Buttons are verbs ("Add clips", "Share", "Make collection").
 - **We and you**: "we" is Reelshelf, "you" is the reader, clips are "your clips".
-- **Punctuation**: `·` separates facts on one line; `…` ends ongoing actions ("Uploading…") and buttons that open a further step ("Delete account…").
+- **Punctuation**: straight apostrophes and quotes (`'` and `"`) in source; `·` separates facts on one line; `…` ends ongoing actions ("Uploading…") and buttons that open a further step ("Delete account…").
 - **Numbers**: format counts through `formatCount`, `toLocaleString`, `plural`, or `commonCopy.clips`.
 - **Writing entries**: keep entries in page order, pass links/components in from the caller rather than routing inside copy, and keep legal documents (`terms.tsx`, `privacy.tsx`) whole. Update their "last updated" date whenever promises change.
