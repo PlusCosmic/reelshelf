@@ -142,7 +142,7 @@ public class ClipBinStatementsTests
                 CREATE TABLE tag (id uuid PRIMARY KEY, name text NOT NULL);
                 CREATE TABLE clip_tag (clip_id uuid NOT NULL, tag_id uuid NOT NULL);
                 CREATE TABLE clip_view (clip_id uuid NOT NULL, user_id uuid NOT NULL);
-                CREATE TABLE clip_creation (owner_id uuid NOT NULL, clip_id uuid NOT NULL, created_at timestamptz NOT NULL);
+                CREATE TABLE clip_creation (owner_id uuid NOT NULL, clip_id uuid NOT NULL, created_at timestamptz NOT NULL, length_seconds integer NOT NULL DEFAULT 0);
                 CREATE TABLE game_category (id uuid PRIMARY KEY, name text NOT NULL, slug text NOT NULL);
                 INSERT INTO game_category (id, name, slug) VALUES (@ApexId, 'Apex Legends', 'apex-legends'),
                                                                    (@OtherId, 'Valorant', 'valorant');

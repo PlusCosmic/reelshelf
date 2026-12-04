@@ -130,6 +130,10 @@ public sealed class RepoInvariantsTests
         AssertTierMatches(source, "plus", TierLimits.For(AccountTier.Plus));
         AssertTierMatches(source, "pro", TierLimits.For(AccountTier.Pro));
 
+        Match minBillableMatch = Regex.Match(source, @"minBillableClipSeconds:\s*(\d+)");
+        Assert.True(minBillableMatch.Success, "minBillableClipSeconds not found in frontend/src/copy/planLimits.ts");
+        Assert.Equal(TierLimits.MinBillableClipSeconds, int.Parse(minBillableMatch.Groups[1].Value));
+
         Match multipleMatch = Regex.Match(source, @"fairUseMultiple:\s*(\d+)");
         Assert.True(multipleMatch.Success, "fairUseMultiple not found in frontend/src/copy/planLimits.ts");
         int fairUseMultiple = int.Parse(multipleMatch.Groups[1].Value);
@@ -137,7 +141,7 @@ public sealed class RepoInvariantsTests
         foreach (AccountTier tier in new[] { AccountTier.Free, AccountTier.Plus, AccountTier.Pro })
         {
             TierLimits limits = TierLimits.For(tier);
-            Assert.Equal(limits.MaxClips * fairUseMultiple, limits.MaxNewClipsPer30Days);
+            Assert.Equal(limits.MaxTotalSeconds * fairUseMultiple, limits.MaxNewSecondsPer30Days);
         }
     }
 
@@ -271,12 +275,12 @@ public sealed class RepoInvariantsTests
     {
         Match match = Regex.Match(
             source,
-            $@"{tierKey}:\s*\{{\s*clips:\s*(?<clips>[\d_]+),\s*maxClipSeconds:\s*(?<secs>[\d_]+)\s*\}}");
+            $@"{tierKey}:\s*\{{\s*minutes:\s*(?<minutes>[\d_]+),\s*maxClipSeconds:\s*(?<secs>[\d_]+)\s*\}}");
         Assert.True(match.Success, $"Tier '{tierKey}' not found in frontend/src/copy/planLimits.ts");
 
-        int clips = int.Parse(match.Groups["clips"].Value.Replace("_", ""));
+        int minutes = int.Parse(match.Groups["minutes"].Value.Replace("_", ""));
         int seconds = int.Parse(match.Groups["secs"].Value.Replace("_", ""));
-        Assert.Equal(expected.MaxClips, clips);
+        Assert.Equal(expected.MaxTotalSeconds, minutes * 60);
         Assert.Equal(expected.MaxClipSeconds, seconds);
     }
 

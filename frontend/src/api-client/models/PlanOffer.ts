@@ -63,6 +63,24 @@ export interface PlanOffer {
    * @memberof PlanOffer
    */
   prices: Array<PlanOfferPrice>;
+  /**
+   *
+   * @type {number}
+   * @memberof PlanOffer
+   */
+  limitSeconds: number | null;
+  /**
+   *
+   * @type {number}
+   * @memberof PlanOffer
+   */
+  newSecondsLimit: number | null;
+  /**
+   *
+   * @type {number}
+   * @memberof PlanOffer
+   */
+  minBillableClipSeconds: number;
 }
 
 /**
@@ -78,6 +96,15 @@ export function instanceOfPlanOffer(value: object): value is PlanOffer {
   if (!("hasTranscripts" in value) || value["hasTranscripts"] === undefined)
     return false;
   if (!("prices" in value) || value["prices"] === undefined) return false;
+  if (!("limitSeconds" in value) || value["limitSeconds"] === undefined)
+    return false;
+  if (!("newSecondsLimit" in value) || value["newSecondsLimit"] === undefined)
+    return false;
+  if (
+    !("minBillableClipSeconds" in value) ||
+    value["minBillableClipSeconds"] === undefined
+  )
+    return false;
   return true;
 }
 
@@ -99,6 +126,9 @@ export function PlanOfferFromJSONTyped(
     newClipLimit: json["new_clip_limit"],
     hasTranscripts: json["has_transcripts"],
     prices: (json["prices"] as Array<any>).map(PlanOfferPriceFromJSON),
+    limitSeconds: json["limit_seconds"],
+    newSecondsLimit: json["new_seconds_limit"],
+    minBillableClipSeconds: json["min_billable_clip_seconds"],
   };
 }
 
@@ -121,5 +151,8 @@ export function PlanOfferToJSONTyped(
     new_clip_limit: value["newClipLimit"],
     has_transcripts: value["hasTranscripts"],
     prices: (value["prices"] as Array<any>).map(PlanOfferPriceToJSON),
+    limit_seconds: value["limitSeconds"],
+    new_seconds_limit: value["newSecondsLimit"],
+    min_billable_clip_seconds: value["minBillableClipSeconds"],
   };
 }

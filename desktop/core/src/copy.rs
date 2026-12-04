@@ -31,6 +31,11 @@ pub fn clips(value: i64) -> String {
     plural(value, "clip", "clips")
 }
 
+/// "100 min", "2,000 min": a plan's minute limit formatted from seconds.
+pub fn minutes(seconds: i64) -> String {
+    format!("{} min", count(seconds / 60))
+}
+
 /// "2:14", a clip's length (rounded to the nearest second, halves to even).
 pub fn length(seconds: f64) -> String {
     let whole = seconds.round_ties_even() as i64;
@@ -138,7 +143,7 @@ pub mod tray {
     use chrono::{DateTime, TimeZone};
     use std::time::Duration;
 
-    use super::{clips, plural};
+    use super::{clips, minutes, plural};
 
     pub mod watching {
         use super::clips;
@@ -213,13 +218,13 @@ pub mod tray {
     }
 
     pub mod library_full {
-        use super::{DateTime, TimeZone, clips};
+        use super::{DateTime, TimeZone, clips, minutes};
 
         pub const TITLE: &str = "Your library is full";
 
-        pub fn detail(clip_limit: Option<i64>, waiting: i64) -> String {
-            match clip_limit {
-                Some(limit) => format!("Your plan keeps {} · {} waiting", clips(limit), clips(waiting)),
+        pub fn detail(limit_seconds: Option<i64>, waiting: i64) -> String {
+            match limit_seconds {
+                Some(limit) => format!("Your plan keeps {} · {} waiting", minutes(limit), clips(waiting)),
                 None => format!("{} waiting", clips(waiting)),
             }
         }
@@ -388,7 +393,7 @@ pub mod settings {
 pub mod notifications {
     use chrono::{DateTime, TimeZone};
 
-    use super::clips;
+    use super::{clips, minutes};
 
     pub fn shelved_title(count: i64) -> String {
         if count == 1 {
@@ -442,11 +447,11 @@ pub mod notifications {
 
     pub const LIBRARY_FULL_TITLE: &str = "Your library is full";
 
-    pub fn library_full_detail(clip_limit: Option<i64>) -> String {
-        match clip_limit {
+    pub fn library_full_detail(limit_seconds: Option<i64>) -> String {
+        match limit_seconds {
             Some(limit) => format!(
                 "Your plan keeps {}, so new clips are waiting. They'll upload once there's room.",
-                clips(limit)
+                minutes(limit)
             ),
             None => "New clips are waiting. They'll upload once there's room.".to_string(),
         }

@@ -19,7 +19,7 @@ fn everything() -> StateInputs {
     StateInputs {
         update_required: true,
         library_full: Some(LibraryFullInfo {
-            clip_limit: Some(100),
+            limit_seconds: Some(6_000),
             monthly_limit: false,
             uploads_from: None,
         }),
@@ -72,7 +72,7 @@ fn tray_priority_words_badges_and_tooltips_match_t8_through_t1() {
         (
             "T6",
             "Your library is full",
-            "Your plan keeps 100 clips · 1 clip waiting",
+            "Your plan keeps 100 min · 1 clip waiting",
             "See plans",
             TrayBadge::Amber,
             |i| i.library_full = None,
@@ -172,7 +172,7 @@ fn tray_edge_variants_and_short_folder_names() {
     );
     let monthly = state(&StateInputs {
         library_full: Some(LibraryFullInfo {
-            clip_limit: Some(1000),
+            limit_seconds: Some(120_000),
             monthly_limit: true,
             uploads_from: Some(Utc.with_ymd_and_hms(2026, 11, 20, 9, 0, 0).unwrap()),
         }),

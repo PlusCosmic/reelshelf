@@ -33,6 +33,7 @@ function upload(overrides: Partial<UploadItem>): UploadItem {
     sessionDate: "2026-10-10",
     status: "uploading",
     md5Hash: null,
+    durationSeconds: null,
     progress: 40,
     clipId: "clip-1",
     error: null,

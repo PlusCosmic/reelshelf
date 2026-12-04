@@ -8880,8 +8880,32 @@ html:has(.rs-library-route) {
 .rs-plan-list-actions {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   justify-content: flex-end;
-  gap: 6px;
+  gap: 8px;
+}
+
+.rs-plan-list-duration {
+  color: var(--fg-soft);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.rs-plan-section-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.rs-plan-section-header .rs-eyebrow {
+  margin-bottom: 0;
+}
+
+.rs-plan-section-meta {
+  color: var(--fg-soft);
+  font-size: 12px;
 }
 
 /* Admin accounts page (/admin/accounts): search on the left, the picked account's access on the right. */

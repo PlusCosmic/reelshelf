@@ -213,13 +213,14 @@ public sealed class R2VideoHost(
         long uploadedSize = uploadedSizeOrNull.Value;
 
         string? problem = UploadValidation.SizeProblem(declaredSize, uploadedSize);
+        UploadProbeResult? probeResult = null;
         if (problem is null)
         {
             try
             {
-                UploadProbeResult result = await probe.ProbeAsync(
+                probeResult = await probe.ProbeAsync(
                     new Uri(storage.PresignGet(key, ProbeUrlLifetime)), cancellationToken);
-                problem = UploadValidation.Problem(result) ?? limits.LengthProblem(result.DurationSeconds);
+                problem = UploadValidation.Problem(probeResult) ?? limits.LengthProblem(probeResult.DurationSeconds);
             }
             catch (UnreadableUploadException error)
             {
@@ -230,6 +231,25 @@ public sealed class R2VideoHost(
             {
                 logger.LogWarning(error, "Could not check the upload for clip {ClipId}", clip.Id);
                 throw new ServiceUnavailableException("The upload couldn't be checked just now; try again", error);
+            }
+        }
+
+        if (problem is null && probeResult is not null)
+        {
+            int probedLength = (int)Math.Round(probeResult.DurationSeconds, MidpointRounding.AwayFromZero);
+            int probedBillable = Plans.TierLimits.BillableSeconds(probeResult.DurationSeconds);
+            await using ClipsStatements.OwnerStorageLock reservation = await clips.BeginOwnerStorageLock(clip.OwnerId);
+            if (limits.MaxTotalSeconds is not null || limits.MaxNewSecondsPer30Days is not null)
+            {
+                ClipsStatements.OwnerClipUsage usage = await clips.GetOwnerClipUsageExcludingClip(
+                    clip.OwnerId, clip.Id, timeProvider.GetUtcNow() - Plans.TierLimits.NewClipWindow);
+                problem = Plans.AccountPlan.LimitProblem(limits, usage.UsedSeconds, usage.NewSeconds, probedBillable);
+            }
+
+            if (problem is null)
+            {
+                await clips.UpdateClipLengthAndCreation(clip.Id, probedLength, probedBillable);
+                await reservation.CommitAsync();
             }
         }
 
@@ -342,13 +362,14 @@ public sealed class R2VideoHost(
         return ClipVideoStatus.Uploaded;
     }
 
-    /// <summary>Marks the clip <c>upload_failed</c>, stops any streaming transcode and deletes the file.</summary>
+    /// <summary>Marks the clip <c>upload_failed</c>, forgets its creation record, stops any streaming transcode and deletes the file.</summary>
     private async Task RejectUploadAsync(Guid clipId, string key, string problem)
     {
         logger.LogInformation("Rejected the upload for clip {ClipId}: {Problem}", clipId, problem);
         await transcodeStatements.InTransactionAsync(async () =>
         {
             await clips.SetUploadFailed(clipId);
+            await clips.ForgetClipCreation(clipId);
             await transcodeStatements.CancelActiveStreamTranscodeAsync(clipId, $"Upload rejected: {problem}");
             return 0;
         });

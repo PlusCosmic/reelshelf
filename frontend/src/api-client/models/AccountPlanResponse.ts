@@ -129,6 +129,48 @@ export interface AccountPlanResponse {
    * @memberof AccountPlanResponse
    */
   grantedTier: string | null;
+  /**
+   *
+   * @type {number}
+   * @memberof AccountPlanResponse
+   */
+  usedSeconds: number;
+  /**
+   *
+   * @type {number}
+   * @memberof AccountPlanResponse
+   */
+  limitSeconds: number | null;
+  /**
+   *
+   * @type {number}
+   * @memberof AccountPlanResponse
+   */
+  newSecondsLast30Days: number;
+  /**
+   *
+   * @type {number}
+   * @memberof AccountPlanResponse
+   */
+  newSecondsLimit: number | null;
+  /**
+   *
+   * @type {number}
+   * @memberof AccountPlanResponse
+   */
+  minBillableClipSeconds: number;
+  /**
+   *
+   * @type {number}
+   * @memberof AccountPlanResponse
+   */
+  secondsOverLimit: number;
+  /**
+   *
+   * @type {number}
+   * @memberof AccountPlanResponse
+   */
+  freeLimitSeconds: number | null;
 }
 
 /**
@@ -177,6 +219,26 @@ export function instanceOfAccountPlanResponse(
     return false;
   if (!("grantedTier" in value) || value["grantedTier"] === undefined)
     return false;
+  if (!("usedSeconds" in value) || value["usedSeconds"] === undefined)
+    return false;
+  if (!("limitSeconds" in value) || value["limitSeconds"] === undefined)
+    return false;
+  if (
+    !("newSecondsLast30Days" in value) ||
+    value["newSecondsLast30Days"] === undefined
+  )
+    return false;
+  if (!("newSecondsLimit" in value) || value["newSecondsLimit"] === undefined)
+    return false;
+  if (
+    !("minBillableClipSeconds" in value) ||
+    value["minBillableClipSeconds"] === undefined
+  )
+    return false;
+  if (!("secondsOverLimit" in value) || value["secondsOverLimit"] === undefined)
+    return false;
+  if (!("freeLimitSeconds" in value) || value["freeLimitSeconds"] === undefined)
+    return false;
   return true;
 }
 
@@ -212,6 +274,13 @@ export function AccountPlanResponseFromJSONTyped(
     overLimitGraceDays: json["over_limit_grace_days"],
     canChangePlan: json["can_change_plan"],
     grantedTier: json["granted_tier"],
+    usedSeconds: json["used_seconds"],
+    limitSeconds: json["limit_seconds"],
+    newSecondsLast30Days: json["new_seconds_last30_days"],
+    newSecondsLimit: json["new_seconds_limit"],
+    minBillableClipSeconds: json["min_billable_clip_seconds"],
+    secondsOverLimit: json["seconds_over_limit"],
+    freeLimitSeconds: json["free_limit_seconds"],
   };
 }
 
@@ -248,5 +317,12 @@ export function AccountPlanResponseToJSONTyped(
     over_limit_grace_days: value["overLimitGraceDays"],
     can_change_plan: value["canChangePlan"],
     granted_tier: value["grantedTier"],
+    used_seconds: value["usedSeconds"],
+    limit_seconds: value["limitSeconds"],
+    new_seconds_last30_days: value["newSecondsLast30Days"],
+    new_seconds_limit: value["newSecondsLimit"],
+    min_billable_clip_seconds: value["minBillableClipSeconds"],
+    seconds_over_limit: value["secondsOverLimit"],
+    free_limit_seconds: value["freeLimitSeconds"],
   };
 }

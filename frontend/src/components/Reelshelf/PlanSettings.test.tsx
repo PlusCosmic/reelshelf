@@ -69,10 +69,10 @@ const CHECKOUT_KEY = "reelshelf.billing.checkoutLookupKey";
 const free: AccountPlanResponse = {
   tier: "free",
   clipCount: 37,
-  clipLimit: 100,
+  clipLimit: null,
   newClipsLast30Days: 12,
-  newClipLimit: 200,
-  maxClipSeconds: 60,
+  newClipLimit: null,
+  maxClipSeconds: 900,
   storageUsedBytes: 1_000,
   hasTranscripts: false,
   billingEnabled: true,
@@ -80,10 +80,17 @@ const free: AccountPlanResponse = {
   subscription: null,
   clipsOverLimit: 0,
   overLimitDeletesAt: null,
-  freeClipLimit: 100,
+  freeClipLimit: null,
   overLimitGraceDays: 14,
   canChangePlan: false,
   grantedTier: null,
+  usedSeconds: 2_220, // 37 min
+  limitSeconds: 6_000, // 100 min
+  newSecondsLast30Days: 720,
+  newSecondsLimit: 12_000,
+  minBillableClipSeconds: 10,
+  secondsOverLimit: 0,
+  freeLimitSeconds: 6_000,
 };
 
 const subscription = (
@@ -106,17 +113,20 @@ const subscription = (
 const offers: PlanOffer[] = [
   {
     tier: "free",
-    clipLimit: 100,
-    maxClipSeconds: 60,
-    newClipLimit: 200,
+    clipLimit: null,
+    maxClipSeconds: 900,
+    newClipLimit: null,
     hasTranscripts: false,
     prices: [],
+    limitSeconds: 6_000,
+    newSecondsLimit: 12_000,
+    minBillableClipSeconds: 10,
   },
   {
     tier: "plus",
-    clipLimit: 1000,
-    maxClipSeconds: 120,
-    newClipLimit: 2000,
+    clipLimit: null,
+    maxClipSeconds: 900,
+    newClipLimit: null,
     hasTranscripts: false,
     prices: [
       {
@@ -132,12 +142,15 @@ const offers: PlanOffer[] = [
         currency: "gbp",
       },
     ],
+    limitSeconds: 120_000,
+    newSecondsLimit: 240_000,
+    minBillableClipSeconds: 10,
   },
   {
     tier: "pro",
-    clipLimit: 5000,
-    maxClipSeconds: 120,
-    newClipLimit: 10000,
+    clipLimit: null,
+    maxClipSeconds: 900,
+    newClipLimit: null,
     hasTranscripts: true,
     prices: [
       {
@@ -153,6 +166,9 @@ const offers: PlanOffer[] = [
         currency: "gbp",
       },
     ],
+    limitSeconds: 600_000,
+    newSecondsLimit: 1_200_000,
+    minBillableClipSeconds: 10,
   },
 ];
 
@@ -174,16 +190,19 @@ function alerts() {
 }
 
 describe("PlanSettings", () => {
-  it("shows a free account its usage and yearly-first upgrade cards, remembering checkout in sessionStorage", () => {
+  it("shows a free account its minute usage and yearly-first upgrade cards, remembering checkout in sessionStorage", () => {
     mocks.plan = free;
     mocks.offers = offers;
     render(<PlanSettings billingReturn={undefined} />);
 
     expect(screen.getByRole("heading", { name: "Free" })).toBeTruthy();
-    expect(screen.getByText("37 of 100 clips")).toBeTruthy();
-    expect(screen.getByText("Clips up to 1 min long")).toBeTruthy();
+    expect(screen.getByText("37 of 100 min")).toBeTruthy();
+    expect(screen.getByText("Clips up to 15 min long")).toBeTruthy();
     expect(screen.getByText("£0")).toBeTruthy();
     expect(screen.getByText("£2.50/mo · 2 months free")).toBeTruthy();
+    expect(screen.getByText("100 min")).toBeTruthy();
+    expect(screen.getByText("2,000 min")).toBeTruthy();
+    expect(screen.getByText("10,000 min")).toBeTruthy();
     expect(screen.getByText("Current plan")).toBeTruthy();
     expect(screen.getByText("Best value")).toBeTruthy();
     expect(alerts()).toHaveLength(0);
@@ -202,7 +221,7 @@ describe("PlanSettings", () => {
     mocks.plan = {
       ...free,
       tier: "plus",
-      clipLimit: 1000,
+      limitSeconds: 120_000,
       grantedTier: "plus",
     };
     mocks.offers = offers;
@@ -221,21 +240,28 @@ describe("PlanSettings", () => {
 
   it("warns when nearly full, offering an upgrade only when a higher paid plan exists", () => {
     mocks.offers = offers;
-    mocks.plan = { ...free, clipCount: 93 };
+    mocks.plan = { ...free, usedSeconds: 5_580 }; // 93 min of 100 min
     const { unmount } = render(<PlanSettings billingReturn={undefined} />);
     expect(screen.getByText("Your library is nearly full.")).toBeTruthy();
     expect(
       screen.getByText(
-        /At 100 you'll need to delete some or upgrade to add more/,
+        /At 100 min you'll need to delete some or upgrade to add more/,
       ),
     ).toBeTruthy();
     unmount();
 
-    mocks.plan = { ...free, tier: "pro", clipLimit: 5000, clipCount: 4700 };
+    mocks.plan = {
+      ...free,
+      tier: "pro",
+      limitSeconds: 600_000,
+      usedSeconds: 564_000, // 9,400 min of 10,000 min
+    };
     render(<PlanSettings billingReturn={undefined} />);
     expect(screen.getByText("Your library is nearly full.")).toBeTruthy();
     expect(
-      screen.getByText(/At 5,000 you'll need to delete some to add more\./),
+      screen.getByText(
+        /At 10,000 min you'll need to delete some to add more\./,
+      ),
     ).toBeTruthy();
   });
 
@@ -244,12 +270,12 @@ describe("PlanSettings", () => {
     mocks.plan = {
       ...free,
       tier: "unlimited",
-      clipLimit: null,
-      newClipLimit: null,
+      limitSeconds: null,
+      newSecondsLimit: null,
       maxClipSeconds: null,
     };
     const u1 = render(<PlanSettings billingReturn={undefined} />);
-    expect(screen.getByText("37 clips")).toBeTruthy();
+    expect(screen.getByText("37 min")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Upgrade/ })).toBeNull();
     u1.unmount();
 
@@ -261,7 +287,7 @@ describe("PlanSettings", () => {
     mocks.plan = {
       ...free,
       tier: "plus",
-      clipLimit: 1000,
+      limitSeconds: 120_000,
       billingEnabled: false,
       canManageBilling: true,
       canChangePlan: false,
@@ -276,7 +302,7 @@ describe("PlanSettings", () => {
     mocks.plan = {
       ...free,
       tier: "plus",
-      clipLimit: 1000,
+      limitSeconds: 120_000,
       canManageBilling: true,
       subscription: subscription({ interval: "year" }),
     };
@@ -295,8 +321,8 @@ describe("PlanSettings", () => {
     mocks.plan = {
       ...free,
       tier: "pro",
-      clipCount: 1820,
-      clipLimit: 5000,
+      usedSeconds: 109_200, // 1,820 min -> 1,720 min over Free's 100 min
+      limitSeconds: 600_000,
       canManageBilling: true,
       subscription: subscription({
         tier: "pro",
@@ -307,7 +333,7 @@ describe("PlanSettings", () => {
     const { unmount } = render(<PlanSettings billingReturn={undefined} />);
     expect(
       screen.getByText(
-        /Free keeps 100 clips, so when Pro ends on .* you'll have 1,720 over\./,
+        /Free keeps 100 min, so when Pro ends on .* you'll have 1,720 min over\./,
       ),
     ).toBeTruthy();
     expect(screen.getByText(/deleted 14 days later/)).toBeTruthy();
@@ -318,8 +344,8 @@ describe("PlanSettings", () => {
 
     mocks.plan = {
       ...free,
-      clipCount: 130,
-      clipsOverLimit: 30,
+      usedSeconds: 7_800, // 130 min
+      secondsOverLimit: 1_800, // 30 min over
       overLimitDeletesAt: new Date("2026-11-06T12:00:00Z"),
       canManageBilling: true,
       subscription: subscription({
@@ -328,7 +354,7 @@ describe("PlanSettings", () => {
       }),
     };
     render(<PlanSettings billingReturn={undefined} />);
-    expect(screen.getByText(/30 clips will be deleted on/)).toBeTruthy();
+    expect(screen.getByText(/30 min of clips will be deleted on/)).toBeTruthy();
     expect(screen.getByText("Choose clips to keep")).toBeTruthy();
     expect(
       screen.getByRole("button", { name: "Resubscribe to Plus" }),
@@ -339,15 +365,15 @@ describe("PlanSettings", () => {
     mocks.plan = {
       ...free,
       tier: "plus",
-      clipCount: 412,
-      clipLimit: 1000,
+      usedSeconds: 24_720, // 412 min -> 312 min over Free's 100 min
+      limitSeconds: 120_000,
       canManageBilling: true,
       subscription: subscription({ status: "past_due" }),
     };
     const { unmount } = render(<PlanSettings billingReturn={undefined} />);
     expect(screen.getByText(/didn't go through/)).toBeTruthy();
     expect(
-      screen.getByText(/the 312 clips over them will be deleted 14 days later/),
+      screen.getByText(/the 312 min over them will be deleted 14 days later/),
     ).toBeTruthy();
     fireEvent.click(
       screen.getByRole("button", { name: "Update payment method" }),
@@ -357,15 +383,17 @@ describe("PlanSettings", () => {
 
     mocks.plan = {
       ...free,
-      clipCount: 412,
+      usedSeconds: 24_720,
       canManageBilling: true,
-      clipsOverLimit: 312,
+      secondsOverLimit: 18_720, // 312 min
       overLimitDeletesAt: new Date("2026-11-07T12:00:00Z"),
       subscription: subscription({ status: "unpaid", currentPeriodEnd: null }),
     };
     render(<PlanSettings billingReturn={undefined} />);
     expect(alerts()).toHaveLength(1);
-    expect(screen.getByText(/312 clips will be deleted on/)).toBeTruthy();
+    expect(
+      screen.getByText(/312 min of clips will be deleted on/),
+    ).toBeTruthy();
     expect(
       screen.getByText(/Plus is on hold because a payment failed/),
     ).toBeTruthy();
@@ -445,12 +473,12 @@ describe("PlanSettings", () => {
     }
   });
 
-  it("lets subscribers upgrade directly and confirms downgrades with their clip-limit impact", () => {
+  it("lets subscribers upgrade directly and confirms downgrades with their minute-limit impact", () => {
     mocks.offers = offers;
     mocks.plan = {
       ...free,
       tier: "plus",
-      clipLimit: 1000,
+      limitSeconds: 120_000,
       canManageBilling: true,
       canChangePlan: true,
       subscription: subscription({}),
@@ -470,8 +498,8 @@ describe("PlanSettings", () => {
     mocks.plan = {
       ...free,
       tier: "pro",
-      clipCount: 1820,
-      clipLimit: 5000,
+      usedSeconds: 169_200, // 2,820 min -> 820 min over Plus's 2,000 min
+      limitSeconds: 600_000,
       canManageBilling: true,
       canChangePlan: true,
       subscription: subscription({
@@ -488,7 +516,7 @@ describe("PlanSettings", () => {
       screen.getByText(/Switch to Plus \(yearly\) on .*2027\?/),
     ).toBeTruthy();
     expect(
-      screen.getByText(/820 clips will then be over its limit of 1,000/),
+      screen.getByText(/820 min will then be over its limit of 2,000 min/),
     ).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /^Switch on / }));
     expect(mocks.changePlan.mock.calls[0][0]).toBe("plus_yearly");
@@ -498,8 +526,8 @@ describe("PlanSettings", () => {
     mocks.plan = {
       ...free,
       tier: "pro",
-      clipCount: 1820,
-      clipLimit: 5000,
+      usedSeconds: 169_200, // 2,820 min
+      limitSeconds: 600_000,
       canManageBilling: true,
       canChangePlan: true,
       subscription: subscription({
@@ -520,7 +548,7 @@ describe("PlanSettings", () => {
     ).toBeTruthy();
     expect(
       screen.getByText(
-        /Plus keeps 1,000 clips, so from .* you'll have 820 over\./,
+        /Plus keeps 2,000 min, so from .* you'll have 820 min over\./,
       ),
     ).toBeTruthy();
     expect(screen.getByText(/^From /)).toBeTruthy();

@@ -28,10 +28,12 @@ fn signed_in(server: &MockServer) -> ReelshelfApi {
 
 fn plan_body() -> serde_json::Value {
     json!({
-        "tier": "free", "clip_count": 3, "clip_limit": 100, "new_clips_last30_days": 7, "new_clip_limit": 200,
-        "max_clip_seconds": 60, "storage_used_bytes": 1024, "has_transcripts": false, "billing_enabled": true,
+        "tier": "free", "clip_count": 3, "clip_limit": null, "new_clips_last30_days": 7, "new_clip_limit": null,
+        "max_clip_seconds": 900, "storage_used_bytes": 1024, "has_transcripts": false, "billing_enabled": true,
         "can_manage_billing": false, "subscription": null, "clips_over_limit": 0, "over_limit_deletes_at": null,
-        "free_clip_limit": 100, "over_limit_grace_days": 14, "can_change_plan": false, "granted_tier": null
+        "free_clip_limit": null, "over_limit_grace_days": 14, "can_change_plan": false, "granted_tier": null,
+        "used_seconds": 180, "limit_seconds": 6000, "new_seconds_last30_days": 420, "new_seconds_limit": 12000,
+        "min_billable_clip_seconds": 10, "seconds_over_limit": 0, "free_limit_seconds": 6000
     })
 }
 
@@ -68,13 +70,14 @@ async fn credential_store_token_lifecycle_and_plan_and_books_mapping() {
     let plan = api.plan().await.unwrap();
     assert_eq!(
         (
-            plan.clip_count,
-            plan.clip_limit,
-            plan.new_clips,
-            plan.new_clip_limit,
-            plan.max_clip_seconds
+            plan.used_seconds,
+            plan.limit_seconds,
+            plan.new_seconds,
+            plan.new_seconds_limit,
+            plan.max_clip_seconds,
+            plan.min_billable_clip_seconds
         ),
-        (3, Some(100), 7, Some(200), Some(60))
+        (180, Some(6000), 420, Some(12000), Some(900), 10)
     );
     let books = api.books().await.unwrap();
     assert_eq!(books.len(), 1);
@@ -247,6 +250,7 @@ async fn preparing_uploading_and_part_puts_map_both_ways_without_leaking_token()
             file_size: 90_177_536,
             created_at: Utc.with_ymd_and_hms(2026, 11, 8, 21, 14, 3).unwrap(),
             md5: "0123456789abcdef0123456789abcdef".into(),
+            duration_seconds: Some(42.0),
         })
         .await
         .unwrap();

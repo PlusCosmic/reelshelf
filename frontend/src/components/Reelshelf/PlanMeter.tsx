@@ -5,8 +5,8 @@ import { type AccountPlan, tierNames } from "@/shared/services/plans";
 export const nearLimitFraction = 0.9;
 
 /**
- * How many clips the account keeps against its plan's limit; the CSS is the old storage meter's. Settings names the
- * plan above it (`showTier` false); the compact one in the profile menu names it in the label.
+ * How many minutes of clips the account keeps against its plan's limit; the CSS is the old storage meter's. Settings
+ * names the plan above it (`showTier` false); the compact one in the profile menu names it in the label.
  */
 export function PlanMeter({
   plan,
@@ -20,26 +20,29 @@ export function PlanMeter({
   if (!plan) return null;
 
   const tier = tierNames[plan.tier] ?? plan.tier;
-  const limit = plan.clipLimit ?? null;
+  const limitSeconds = plan.limitSeconds ?? null;
+  const usedSeconds = plan.usedSeconds;
   const fraction =
-    limit !== null && limit > 0 ? Math.min(1, plan.clipCount / limit) : 0;
+    limitSeconds !== null && limitSeconds > 0
+      ? Math.min(1, usedSeconds / limitSeconds)
+      : 0;
   // Over the limit (clips will be deleted) and nearly full (new clips soon refused) are told apart, in words as
   // well as colour.
-  const overLimit = limit !== null && plan.clipCount > limit;
+  const overLimit = limitSeconds !== null && usedSeconds > limitSeconds;
   const nearLimit =
-    limit !== null &&
+    limitSeconds !== null &&
     !overLimit &&
-    (limit === 0 || fraction >= nearLimitFraction);
+    (limitSeconds === 0 || fraction >= nearLimitFraction);
   let label: string;
-  if (limit === null) {
-    label = planCopy.meter.noLimit(plan.clipCount);
+  if (limitSeconds === null) {
+    label = planCopy.meter.noLimit(usedSeconds);
   } else if (overLimit) {
-    const over = plan.clipCount - limit;
+    const overSeconds = usedSeconds - limitSeconds;
     label = compact
-      ? planCopy.meter.overCompact(plan.clipCount, over)
-      : planCopy.meter.over(plan.clipCount, over, tier, limit);
+      ? planCopy.meter.overCompact(usedSeconds, overSeconds)
+      : planCopy.meter.over(usedSeconds, overSeconds, tier, limitSeconds);
   } else {
-    label = planCopy.meter.ofLimit(plan.clipCount, limit);
+    label = planCopy.meter.ofLimit(usedSeconds, limitSeconds);
     if (nearLimit && compact) label += planCopy.meter.nearlyFull;
   }
   if (showTier && !(overLimit && !compact)) label += planCopy.meter.tier(tier);
@@ -52,12 +55,12 @@ export function PlanMeter({
       role="meter"
       aria-label={planCopy.meter.label}
       aria-valuemin={0}
-      aria-valuemax={limit ?? undefined}
-      aria-valuenow={plan.clipCount}
+      aria-valuemax={limitSeconds !== null ? limitSeconds / 60 : undefined}
+      aria-valuenow={Math.floor(usedSeconds / 60)}
       aria-valuetext={label}
     >
       <span className="rs-storage-meter-label">{label}</span>
-      {limit !== null ? (
+      {limitSeconds !== null ? (
         <span className="rs-storage-meter-track" aria-hidden="true">
           <span
             className="rs-storage-meter-fill"

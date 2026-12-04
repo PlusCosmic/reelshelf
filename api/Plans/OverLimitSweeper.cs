@@ -34,10 +34,10 @@ public sealed class ClipServiceDeleter(ClipService clips) : IOwnedClipDeleter
 }
 
 /// <summary>
-/// Going over the limit (ADR-0007), once per <see cref="PlanOptions.SweepInterval"/>. An account with more clips than
+/// Going over the limit, once per <see cref="PlanOptions.SweepInterval"/>. An account with more video minutes than
 /// its tier keeps starts a grace (<c>app_user.over_limit_since</c>) and is mailed; <see cref="PlanOptions.GraceWarningBefore"/>
 /// its end it is mailed again; when the grace ends its clips over the limit are exported, and deleted once the export is
-/// ready. An account back under its limit by any route (fewer clips, a better tier) ends its grace. Clips the owner
+/// ready. An account back under its limit by any route (fewer minutes, a better tier) ends its grace. Clips the owner
 /// picked are kept first, then the newest (<see cref="OverLimit.Split"/>).
 /// </summary>
 public sealed class OverLimitSweeper(
@@ -55,8 +55,8 @@ public sealed class OverLimitSweeper(
 
     public async Task SweepAsync(CancellationToken cancellationToken)
     {
-        int smallestLimit = TierLimits.For(AccountTier.Free).MaxClips!.Value;
-        foreach (Guid userId in await accounts.GetAccountsToCheck(smallestLimit))
+        int smallestLimitSeconds = TierLimits.For(AccountTier.Free).MaxTotalSeconds!.Value;
+        foreach (Guid userId in await accounts.GetAccountsToCheck(smallestLimitSeconds))
         {
             cancellationToken.ThrowIfCancellationRequested();
             try
@@ -77,7 +77,7 @@ public sealed class OverLimitSweeper(
         AccountPlan plan = await plans.GetPlan(userId);
         OverLimitState state = await accounts.GetState(userId);
 
-        if (plan.Limits.MaxClips is not { } limit || plan.ClipCount <= limit)
+        if (plan.Limits.MaxTotalSeconds is not { } limitSeconds || plan.UsedSeconds <= limitSeconds)
         {
             if (state.OverLimitSince is not null)
             {
@@ -88,16 +88,17 @@ public sealed class OverLimitSweeper(
             return;
         }
 
-        (_, List<OwnedClip> over) = OverLimit.Split(await accounts.GetOwnedClips(userId), limit);
+        (_, List<OwnedClip> over) = OverLimit.Split(await accounts.GetOwnedClips(userId), limitSeconds);
+        int overSeconds = over.Sum(clip => clip.BillableSeconds);
         if (state.OverLimitSince is not { } since)
         {
             if (await accounts.StartGrace(userId))
             {
-                logger.LogInformation("Account {UserId} has {Over} clips over its {Tier} plan's limit; its grace started",
-                    userId, over.Count, plan.Tier);
+                logger.LogInformation("Account {UserId} has {Over} clips ({OverSeconds}s) over its {Tier} plan's limit; its grace started",
+                    userId, over.Count, overSeconds, plan.Tier);
                 await MailAsync(state.Email,
-                    email => AccountEmails.OverLimitStarted(email, over.Count, now + current.GracePeriod,
-                        plan.CanBuyMoreClips, _planUrl),
+                    email => AccountEmails.OverLimitStarted(email, over.Count, overSeconds, now + current.GracePeriod,
+                        plan.CanBuyMoreMinutes, _planUrl),
                     cancellationToken);
             }
 
@@ -111,8 +112,8 @@ public sealed class OverLimitSweeper(
                 await accounts.MarkGraceWarned(userId))
             {
                 await MailAsync(state.Email,
-                    email => AccountEmails.OverLimitEndingSoon(email, over.Count, deletesAt, plan.CanBuyMoreClips,
-                        _planUrl),
+                    email => AccountEmails.OverLimitEndingSoon(email, over.Count, overSeconds, deletesAt,
+                        plan.CanBuyMoreMinutes, _planUrl),
                     cancellationToken);
             }
 

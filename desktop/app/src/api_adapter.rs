@@ -92,10 +92,11 @@ pub fn book(category: http::GameCategory) -> Book {
 pub fn plan_limits(plan: &http::AccountPlan) -> PlanLimits {
     PlanLimits {
         max_clip_seconds: plan.max_clip_seconds.map(i64::from),
-        clip_limit: plan.clip_limit.map(i64::from),
-        new_clip_limit: plan.new_clip_limit.map(i64::from),
-        clip_count: i64::from(plan.clip_count),
-        new_clips: i64::from(plan.new_clips_last30_days),
+        limit_seconds: plan.limit_seconds.map(i64::from),
+        new_seconds_limit: plan.new_seconds_limit.map(i64::from),
+        used_seconds: i64::from(plan.used_seconds),
+        new_seconds: i64::from(plan.new_seconds_last30_days),
+        min_billable_clip_seconds: i64::from(plan.min_billable_clip_seconds),
     }
 }
 
@@ -139,6 +140,7 @@ impl UploaderApi for ReelshelfApi {
             file_size: clip.file_size,
             created_at: Some(clip.created_at),
             md5_hash: Some(clip.md5.clone()),
+            duration_seconds: clip.duration_seconds,
         };
         let created = self
             .client()

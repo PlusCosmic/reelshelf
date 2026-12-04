@@ -176,9 +176,9 @@ async fn a_full_library_pauses_uploads_until_the_plan_has_room() {
         state.prepare_answers.push_back(problem(
             403,
             Some("Plan Limit Reached"),
-            Some("Your plan keeps up to 100 clips"),
+            Some("Your plan keeps up to 100 min of clips"),
         ));
-        state.clip_count = 100;
+        state.used_seconds = 6_000;
     }
 
     assert_eq!(engine.upload_next().await, Some(UploadOutcome::PlanFull));
@@ -187,18 +187,18 @@ async fn a_full_library_pauses_uploads_until_the_plan_has_room() {
     let state = engine.state();
     assert_eq!(state.id(), "T6");
     assert_eq!(state.title, "Your library is full");
-    assert_eq!(state.detail, "Your plan keeps 100 clips · 2 clips waiting");
+    assert_eq!(state.detail, "Your plan keeps 100 min · 2 clips waiting");
     assert_eq!(
         test.notifier
             .sent()
             .into_iter()
             .filter(|sent| sent.starts_with("N3"))
             .collect::<Vec<_>>(),
-        ["N3 100:false"]
+        ["N3 6000:false"]
     );
 
     // Checked again every 30 minutes; once there is room, both upload.
-    test.server.state().clip_count = 50;
+    test.server.state().used_seconds = 3_000;
     test.clock.advance(Duration::from_secs(29 * 60));
     engine.tick().await;
     assert_eq!(engine.state().id(), "T6");

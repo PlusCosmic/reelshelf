@@ -68,6 +68,7 @@ export interface CreateVideoRequest {
   fileSize: number;
   createdAt?: Date;
   md5Hash?: string;
+  durationSeconds?: number;
 }
 
 export interface DeleteClipRequest {
@@ -230,6 +231,10 @@ export class ClipsEndpointsApi extends runtime.BaseAPI {
 
     if (requestParameters["md5Hash"] != null) {
       queryParameters["md5Hash"] = requestParameters["md5Hash"];
+    }
+
+    if (requestParameters["durationSeconds"] != null) {
+      queryParameters["durationSeconds"] = requestParameters["durationSeconds"];
     }
 
     const headerParameters: runtime.HTTPHeaders = {};

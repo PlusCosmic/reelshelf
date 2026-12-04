@@ -101,7 +101,7 @@ impl Notification {
                     let from = full.uploads_from.map(|from| from.with_timezone(zone));
                     copy::monthly_limit_detail(from.as_ref())
                 } else {
-                    copy::library_full_detail(full.clip_limit)
+                    copy::library_full_detail(full.limit_seconds)
                 },
                 buttons: vec![button(copy::SEE_PLANS, NotificationAction::SeePlans)],
             },
@@ -177,17 +177,17 @@ mod tests {
         );
 
         let full = Notification::LibraryFull(LibraryFullInfo {
-            clip_limit: Some(100),
+            limit_seconds: Some(6_000),
             monthly_limit: false,
             uploads_from: None,
         })
         .words(&Utc);
         assert_eq!(
             full.detail,
-            "Your plan keeps 100 clips, so new clips are waiting. They'll upload once there's room."
+            "Your plan keeps 100 min, so new clips are waiting. They'll upload once there's room."
         );
         let monthly = Notification::LibraryFull(LibraryFullInfo {
-            clip_limit: Some(1000),
+            limit_seconds: Some(120_000),
             monthly_limit: true,
             uploads_from: Some(Utc.with_ymd_and_hms(2026, 11, 20, 9, 0, 0).unwrap()),
         })

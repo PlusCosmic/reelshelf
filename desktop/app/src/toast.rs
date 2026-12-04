@@ -135,22 +135,22 @@ mod tests {
         assert_eq!(shelved.tag, "shelved");
         assert!(shelved.xml.contains(r#"arguments="reelshelf-app://open-library""#));
 
-        // LibraryFull: both regular clip limit and monthly fair-use limit.
+        // LibraryFull: both regular minute limit and monthly fair-use limit.
         let regular_full = toast(
             &Notification::LibraryFull(LibraryFullInfo {
-                clip_limit: Some(100),
+                limit_seconds: Some(6_000),
                 monthly_limit: false,
                 uploads_from: None,
             }),
             &Utc,
         );
         assert_eq!(regular_full.tag, "full");
-        assert!(regular_full.xml.contains("Your plan keeps 100 clips"));
+        assert!(regular_full.xml.contains("Your plan keeps 100 min"));
         assert!(regular_full.xml.contains(r#"arguments="reelshelf-app://see-plans""#));
 
         let monthly_full = toast(
             &Notification::LibraryFull(LibraryFullInfo {
-                clip_limit: Some(1000),
+                limit_seconds: Some(120_000),
                 monthly_limit: true,
                 uploads_from: Some(Utc.with_ymd_and_hms(2026, 11, 20, 9, 0, 0).unwrap()),
             }),

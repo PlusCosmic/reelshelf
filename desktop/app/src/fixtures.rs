@@ -112,7 +112,7 @@ pub fn tray_inputs(id: &str) -> StateInputs {
         },
         "T6" => StateInputs {
             library_full: Some(LibraryFullInfo {
-                clip_limit: Some(100),
+                limit_seconds: Some(6_000),
                 monthly_limit: false,
                 uploads_from: None,
             }),
@@ -170,7 +170,7 @@ pub fn recent_rows() -> (Vec<RecentUpload>, Option<(String, u8)>) {
         entry("Marvel Rivals", "20.51.12", LedgerState::NeedsBook, 38.0, 74),
         entry("Valorant", "20.32.40", LedgerState::Shelved, 51.0, 98),
         entry("Apex Legends", "20.18.05", LedgerState::Failed, 29.0, 61),
-        entry("Counter-Strike 2", "19.02.33", LedgerState::TooLong, 134.0, 280),
+        entry("Counter-Strike 2", "19.02.33", LedgerState::TooLong, 974.0, 280),
         entry("Valorant", "18.47.10", LedgerState::Duplicate, 44.0, 90),
     ];
     let current = (entries[0].path.clone(), 64);

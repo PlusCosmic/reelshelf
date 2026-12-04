@@ -714,7 +714,7 @@ impl<A: UploaderApi> UploaderEngine<A> {
                     let mut status = lock(&self.status);
                     let plan = *status.plan.get_or_insert_with(PlanLimits::default);
                     let full = LibraryFullInfo {
-                        clip_limit: plan.clip_limit,
+                        limit_seconds: plan.limit_seconds,
                         monthly_limit: plan.monthly_limit_reached(),
                         uploads_from: None,
                     };

@@ -301,6 +301,14 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "durationSeconds",
+            "in": "query",
+            "schema": {
+              "type": "number",
+              "format": "double"
+            }
           }
         ],
         "responses": {
@@ -4465,7 +4473,14 @@
           "free_clip_limit",
           "over_limit_grace_days",
           "can_change_plan",
-          "granted_tier"
+          "granted_tier",
+          "used_seconds",
+          "limit_seconds",
+          "new_seconds_last30_days",
+          "new_seconds_limit",
+          "min_billable_clip_seconds",
+          "seconds_over_limit",
+          "free_limit_seconds"
         ],
         "type": "object",
         "properties": {
@@ -4557,6 +4572,43 @@
               "null",
               "string"
             ]
+          },
+          "used_seconds": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "limit_seconds": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "new_seconds_last30_days": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "new_seconds_limit": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "min_billable_clip_seconds": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "seconds_over_limit": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "free_limit_seconds": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
           }
         }
       },
@@ -9208,7 +9260,9 @@
           "title",
           "created_at",
           "game_name",
-          "picked"
+          "picked",
+          "length_seconds",
+          "billable_seconds"
         ],
         "type": "object",
         "properties": {
@@ -9234,6 +9288,14 @@
           },
           "picked": {
             "type": "boolean"
+          },
+          "length_seconds": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "billable_seconds": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       },
@@ -9243,7 +9305,12 @@
           "over_limit_since",
           "deletes_at",
           "over",
-          "picked"
+          "picked",
+          "limit_seconds",
+          "used_seconds",
+          "picked_seconds",
+          "over_seconds",
+          "min_billable_clip_seconds"
         ],
         "type": "object",
         "properties": {
@@ -9279,6 +9346,29 @@
             "items": {
               "$ref": "#/components/schemas/OverLimitClip"
             }
+          },
+          "limit_seconds": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "used_seconds": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "picked_seconds": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "over_seconds": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "min_billable_clip_seconds": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       },
@@ -9335,7 +9425,10 @@
           "max_clip_seconds",
           "new_clip_limit",
           "has_transcripts",
-          "prices"
+          "prices",
+          "limit_seconds",
+          "new_seconds_limit",
+          "min_billable_clip_seconds"
         ],
         "type": "object",
         "properties": {
@@ -9371,6 +9464,24 @@
             "items": {
               "$ref": "#/components/schemas/PlanOfferPrice"
             }
+          },
+          "limit_seconds": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "new_seconds_limit": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "min_billable_clip_seconds": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       },

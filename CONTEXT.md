@@ -20,8 +20,8 @@ Reelshelf is a personal clip library for storing, organising, and sharing gamepl
 - **Tier**: What an **Account** may keep and add (`Free`, `Plus`, `Pro`, `Unlimited`): the better of any **Granted Tier** and the best active/trialing/past-due Stripe subscription, else `Free`. Computed on demand, never stored. _Avoid_: calling Unlimited "Admin", which is a **Role**.
 - **Granted Tier**: `Plus`, `Pro`, or `Unlimited` assigned by an admin rather than paid for. _Avoid_: "Whitelist", which is gone.
 - **Role**: Permissions (`Viewer`, `Editor` default, `Admin`), independent of **Tier**.
-- **Grace**: The 14-day period an **Account** over its **Tier**'s clip limit keeps over-limit clips before they are exported and deleted. Picked clips are kept first, then newest; binned clips go first.
+- **Grace**: The 14-day period an **Account** over its **Tier**'s minute limit keeps over-limit clips before they are exported and deleted. Picked clips are kept first, then newest, stopping at the first clip that would exceed the limit; binned clips go first.
 - **Export**: A zip download of an **Account**'s clips, kept for 28 days (user-requested or created when a **Grace** ends).
-- **Clip Count**: Total clips an **Account** owns in any state, including reserved uploads and binned clips.
+- **Used Seconds**: Total billable seconds across an **Account**'s live clips (each clip counts for at least 10 seconds, including reserved uploads and binned clips, excluding `upload_failed`). Plans are displayed to users in minutes.
 - **Watch Room**: A Discord Activity voice-channel instance where participants watch clips in sync. _Avoid_: "party" or "session" in Watch Room code (**Gaming Session** already means something else).
 - **Room Guest / Room Member / Room Host / Room Queue**: Guests have no linked Reelshelf account (watch and react only); Members can queue their own clips (shown only while they are in the room); Host controls playback and queue (first connected member, then longest-connected).

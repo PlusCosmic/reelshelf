@@ -64,15 +64,15 @@ public class PlanEnforcementStatementsTests
                 (@busy, 'busy@example.com', NULL), (@quiet, NULL, NULL), (@leaving, NULL, now());
             INSERT INTO game_category (id, name) VALUES (@game, 'Apex Legends');
             """, new { busy, quiet, leaving, game });
-        Guid first = await InsertClip(connection, busy, game, DateTimeOffset.Parse("2026-10-01T00:00:00Z"));
-        await InsertClip(connection, busy, game, DateTimeOffset.Parse("2026-10-02T00:00:00Z"));
-        await InsertClip(connection, busy, game, DateTimeOffset.Parse("2026-10-03T00:00:00Z"));
-        await InsertClip(connection, leaving, game, DateTimeOffset.Parse("2026-10-03T00:00:00Z"));
-        await InsertClip(connection, leaving, game, DateTimeOffset.Parse("2026-10-03T00:00:00Z"));
-        await InsertClip(connection, leaving, game, DateTimeOffset.Parse("2026-10-03T00:00:00Z"));
+        Guid first = await InsertClip(connection, busy, game, DateTimeOffset.Parse("2026-10-01T00:00:00Z"), 60);
+        await InsertClip(connection, busy, game, DateTimeOffset.Parse("2026-10-02T00:00:00Z"), 60);
+        await InsertClip(connection, busy, game, DateTimeOffset.Parse("2026-10-03T00:00:00Z"), 60);
+        await InsertClip(connection, leaving, game, DateTimeOffset.Parse("2026-10-03T00:00:00Z"), 60);
+        await InsertClip(connection, leaving, game, DateTimeOffset.Parse("2026-10-03T00:00:00Z"), 60);
+        await InsertClip(connection, leaving, game, DateTimeOffset.Parse("2026-10-03T00:00:00Z"), 60);
 
-        // Over two clips: only the busy account (the leaving one is being deleted).
-        Assert.Equal([busy], await statements.GetAccountsToCheck(2));
+        // Over 120 s (2 min): only the busy account (180 s; the leaving one is being deleted).
+        Assert.Equal([busy], await statements.GetAccountsToCheck(120));
 
         Assert.True(await statements.StartGrace(busy));
         Assert.False(await statements.StartGrace(busy));
@@ -83,8 +83,8 @@ public class PlanEnforcementStatementsTests
         Assert.NotNull(state.OverLimitSince);
         Assert.NotNull(state.WarnedAt);
 
-        // A grace keeps the account under watch even once it has few clips.
-        Assert.Contains(busy, await statements.GetAccountsToCheck(10));
+        // A grace keeps the account under watch even once its duration is under the limit.
+        Assert.Contains(busy, await statements.GetAccountsToCheck(600));
         Assert.False(await statements.MarkGraceWarned(quiet));
         await statements.EndGrace(busy);
         Assert.Equal(new OverLimitState("busy@example.com", null, null), await statements.GetState(busy));
@@ -221,13 +221,14 @@ public class PlanEnforcementStatementsTests
         Assert.NotNull(await statements.Create(owner, ClipExportReasons.Requested, [clip]));
     }
 
-    private static async Task<Guid> InsertClip(NpgsqlConnection connection, Guid owner, Guid game, DateTimeOffset createdAt)
+    private static async Task<Guid> InsertClip(NpgsqlConnection connection, Guid owner, Guid game,
+        DateTimeOffset createdAt, int length = 60)
     {
         Guid id = Guid.NewGuid();
         await connection.ExecuteAsync("""
-            INSERT INTO clip (id, owner_id, video_id, game_category_id, created_at, title, storage_size, video_state)
-            VALUES (@id, @owner, @id, @game, @createdAt, 'clip', 1000, 'ready')
-            """, new { id, owner, game, createdAt });
+            INSERT INTO clip (id, owner_id, video_id, game_category_id, created_at, title, storage_size, length, video_state)
+            VALUES (@id, @owner, @id, @game, @createdAt, 'clip', 1000, @length, 'ready')
+            """, new { id, owner, game, createdAt, length });
         return id;
     }
 }

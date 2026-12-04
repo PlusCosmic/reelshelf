@@ -57,6 +57,36 @@ export interface OverLimitResponse {
    * @memberof OverLimitResponse
    */
   picked: Array<OverLimitClip>;
+  /**
+   *
+   * @type {number}
+   * @memberof OverLimitResponse
+   */
+  limitSeconds: number | null;
+  /**
+   *
+   * @type {number}
+   * @memberof OverLimitResponse
+   */
+  usedSeconds: number;
+  /**
+   *
+   * @type {number}
+   * @memberof OverLimitResponse
+   */
+  pickedSeconds: number;
+  /**
+   *
+   * @type {number}
+   * @memberof OverLimitResponse
+   */
+  overSeconds: number;
+  /**
+   *
+   * @type {number}
+   * @memberof OverLimitResponse
+   */
+  minBillableClipSeconds: number;
 }
 
 /**
@@ -71,6 +101,19 @@ export function instanceOfOverLimitResponse(
   if (!("deletesAt" in value) || value["deletesAt"] === undefined) return false;
   if (!("over" in value) || value["over"] === undefined) return false;
   if (!("picked" in value) || value["picked"] === undefined) return false;
+  if (!("limitSeconds" in value) || value["limitSeconds"] === undefined)
+    return false;
+  if (!("usedSeconds" in value) || value["usedSeconds"] === undefined)
+    return false;
+  if (!("pickedSeconds" in value) || value["pickedSeconds"] === undefined)
+    return false;
+  if (!("overSeconds" in value) || value["overSeconds"] === undefined)
+    return false;
+  if (
+    !("minBillableClipSeconds" in value) ||
+    value["minBillableClipSeconds"] === undefined
+  )
+    return false;
   return true;
 }
 
@@ -94,6 +137,11 @@ export function OverLimitResponseFromJSONTyped(
     deletesAt: json["deletes_at"] == null ? null : new Date(json["deletes_at"]),
     over: (json["over"] as Array<any>).map(OverLimitClipFromJSON),
     picked: (json["picked"] as Array<any>).map(OverLimitClipFromJSON),
+    limitSeconds: json["limit_seconds"],
+    usedSeconds: json["used_seconds"],
+    pickedSeconds: json["picked_seconds"],
+    overSeconds: json["over_seconds"],
+    minBillableClipSeconds: json["min_billable_clip_seconds"],
   };
 }
 
@@ -121,5 +169,10 @@ export function OverLimitResponseToJSONTyped(
         : value["deletesAt"].toISOString(),
     over: (value["over"] as Array<any>).map(OverLimitClipToJSON),
     picked: (value["picked"] as Array<any>).map(OverLimitClipToJSON),
+    limit_seconds: value["limitSeconds"],
+    used_seconds: value["usedSeconds"],
+    picked_seconds: value["pickedSeconds"],
+    over_seconds: value["overSeconds"],
+    min_billable_clip_seconds: value["minBillableClipSeconds"],
   };
 }

@@ -55,11 +55,23 @@ pub fn backoff(attempts: u32) -> Duration {
     Duration::from_secs(15 * (1u64 << doublings)).min(MAX_BACKOFF)
 }
 
-/// The probe's length refusal (`TierLimits.LengthProblem`) rather than an unreadable file.
+/// The probe's length refusal (`TierLimits.LengthProblem`) rather than an unreadable file or plan budget refusal.
 pub fn is_about_length(detail: Option<&str>) -> bool {
     detail.is_some_and(|detail| {
         let detail = detail.to_lowercase();
-        detail.contains("your plan keeps clips up to") || detail.contains("this clip is")
+        detail.contains("your plan keeps clips up to")
+            || detail.contains("clips can be up to")
+            || detail.contains("this clip is")
+    })
+}
+
+/// The probe's plan-limit refusal (`AccountPlan.LimitProblem`) on completion when the real length exceeded room left.
+pub fn is_about_plan_limit(detail: Option<&str>) -> bool {
+    detail.is_some_and(|detail| {
+        let detail = detail.to_lowercase();
+        detail.contains("would put you over your plan's")
+            || detail.contains("your plan keeps up to")
+            || detail.contains("in the last 30 days")
     })
 }
 
@@ -172,6 +184,7 @@ impl<A: UploaderApi> UploadPipeline<A> {
             file_size: entry.size,
             created_at: dates::derive_created_at(entry.last_write, &entry.path, &Local),
             md5: entry.md5.clone().unwrap_or_default(),
+            duration_seconds: entry.length_seconds,
         };
         let prepared = match self.api.prepare(&request).await {
             Ok(prepared) => prepared,
@@ -260,6 +273,8 @@ impl<A: UploaderApi> UploadPipeline<A> {
                 entry.forget_upload();
                 if is_about_length(detail.as_deref()) {
                     self.finish(entry, LedgerState::TooLong, UploadOutcome::TooLong, detail)
+                } else if is_about_plan_limit(detail.as_deref()) {
+                    self.finish(entry, LedgerState::PlanFull, UploadOutcome::PlanFull, detail)
                 } else {
                     self.finish(entry, LedgerState::Failed, UploadOutcome::Failed, detail)
                 }

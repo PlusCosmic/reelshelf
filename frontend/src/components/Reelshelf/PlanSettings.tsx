@@ -17,7 +17,7 @@ import {
   formatClipLength,
   formatPrice,
   tierNames,
-  upgradeKeepsMoreClips,
+  upgradeKeepsMoreMinutes,
 } from "@/shared/services/plans";
 import { ApiError } from "@/shared/services/apiError";
 import {
@@ -69,7 +69,7 @@ type Alert = {
   keep?: string;
 };
 
-/** Clips each tier keeps, from the plans list; null is no limit. */
+/** Seconds each tier keeps, from the plans list; null is no limit. */
 type TierLimitsByName = Record<string, number | null | undefined>;
 
 /** What a subscriber can change their plan from, when changing plan in Settings is on. */
@@ -78,7 +78,7 @@ type PlanChangeContext = {
   scheduledLookupKey: string | null;
   /** When a downgrade would take effect: the end of the paid period. */
   switchesOn: Date | null;
-  clipCount: number;
+  usedSeconds: number;
   graceDays: number | null;
 };
 
@@ -125,13 +125,13 @@ export function PlanSettings({
     subscription.lookupKey !== null &&
     subscription.lookupKey !== undefined;
   const tierLimits: TierLimitsByName = Object.fromEntries(
-    (offers.data ?? []).map((offer) => [offer.tier, offer.clipLimit]),
+    (offers.data ?? []).map((offer) => [offer.tier, offer.limitSeconds]),
   );
-  // Only offer an upgrade for room when a plan that can be bought keeps more clips than this one.
+  // Only offer an upgrade for room when a plan that can be bought keeps more minutes than this one.
   const alert = planAlert(
     current,
     (canUpgrade || changeable) &&
-      upgradeKeepsMoreClips(offers.data, current.clipLimit),
+      upgradeKeepsMoreMinutes(offers.data, current.limitSeconds),
     tierLimits,
   );
   const scheduled = subscription?.scheduledTier ?? null;
@@ -238,6 +238,7 @@ export function PlanSettings({
           offers={offers.data}
           currentTier={current.tier}
           lapsedTier={lapsedTier}
+          minBillableClipSeconds={current.minBillableClipSeconds}
           change={
             changeable && subscription?.lookupKey
               ? {
@@ -246,7 +247,7 @@ export function PlanSettings({
                     ? `${subscription.scheduledTier}_${subscription.scheduledInterval === "year" ? "yearly" : "monthly"}`
                     : null,
                   switchesOn: subscription.currentPeriodEnd ?? null,
-                  clipCount: current.clipCount,
+                  usedSeconds: current.usedSeconds,
                   graceDays: current.overLimitGraceDays ?? null,
                 }
               : null
@@ -364,20 +365,20 @@ function planAlert(
   tierLimits: TierLimitsByName,
 ): Alert | null {
   const subscription = plan.subscription;
-  const over = plan.clipsOverLimit;
+  const overSeconds = plan.secondsOverLimit;
   const deletesOn = formatDate(plan.overLimitDeletesAt);
-  const limit = plan.clipLimit;
-  const freeLimit = plan.freeClipLimit ?? null;
+  const limitSeconds = plan.limitSeconds;
+  const freeLimitSeconds = plan.freeLimitSeconds ?? null;
   const graceDays = plan.overLimitGraceDays ?? null;
   const tier = subscriptionTierName(plan);
 
   const overTitle = deletesOn
-    ? alerts.overDeletesOn(over, deletesOn)
-    : alerts.overLimit(over);
+    ? alerts.overDeletesOn(overSeconds, deletesOn)
+    : alerts.overLimit(overSeconds);
 
   if (subscription && paymentProblemStatuses.has(subscription.status)) {
     const pastDue = subscription.status === "past_due";
-    if (over > 0) {
+    if (overSeconds > 0) {
       return {
         tone: deletesOn ? "error" : "warning",
         title: overTitle,
@@ -387,10 +388,12 @@ function planAlert(
       };
     }
     if (pastDue) {
-      // What the last retry costs: the plan, and the clips over Free's limit with it.
+      // What the last retry costs: the plan, and the minutes over Free's limit with it.
       const overFree =
-        freeLimit !== null ? Math.max(0, plan.clipCount - freeLimit) : 0;
-      const clipsCost =
+        freeLimitSeconds !== null
+          ? Math.max(0, plan.usedSeconds - freeLimitSeconds)
+          : 0;
+      const minutesCost =
         overFree === 0
           ? ""
           : graceDays !== null
@@ -399,7 +402,7 @@ function planAlert(
       return {
         tone: "warning",
         title: alerts.pastDue.title(tier),
-        body: alerts.pastDue.body(tier, clipsCost),
+        body: alerts.pastDue.body(tier, minutesCost),
         portal: alerts.updatePaymentMethod,
       };
     }
@@ -411,18 +414,18 @@ function planAlert(
     };
   }
 
-  if (over > 0 && limit !== null) {
+  if (overSeconds > 0 && limitSeconds !== null) {
     return {
       tone: deletesOn ? "error" : "warning",
       title: overTitle,
       body: deletesOn
-        ? alerts.over.deletes(limit, canUpgrade)
-        : alerts.over.blocked(limit),
+        ? alerts.over.deletes(limitSeconds, canUpgrade)
+        : alerts.over.blocked(limitSeconds),
       planPage: true,
     };
   }
 
-  // A downgrade waiting for the end of the period, to a plan that keeps fewer clips than the account has.
+  // A downgrade waiting for the end of the period, to a plan that keeps fewer minutes than the account has.
   const scheduledTier = subscription?.scheduledTier;
   const scheduledLimit = scheduledTier ? tierLimits[scheduledTier] : null;
   if (
@@ -430,10 +433,10 @@ function planAlert(
     scheduledTier &&
     scheduledLimit !== null &&
     scheduledLimit !== undefined &&
-    plan.clipCount > scheduledLimit
+    plan.usedSeconds > scheduledLimit
   ) {
     const at = subscription.scheduledAt;
-    const overScheduled = plan.clipCount - scheduledLimit;
+    const overScheduled = plan.usedSeconds - scheduledLimit;
     const scheduledName = tierNames[scheduledTier] ?? scheduledTier;
     const deletes =
       graceDays !== null
@@ -455,15 +458,20 @@ function planAlert(
   }
 
   const end = planEnd(plan);
-  if (end && freeLimit !== null && plan.clipCount > freeLimit) {
-    const overFree = plan.clipCount - freeLimit;
+  if (end && freeLimitSeconds !== null && plan.usedSeconds > freeLimitSeconds) {
+    const overFree = plan.usedSeconds - freeLimitSeconds;
     const deletes =
       graceDays !== null
         ? formatDate(new Date(end.getTime() + graceDays * 86_400_000))
         : null;
     return {
       tone: "warning",
-      title: alerts.ending.title(tier, formatDate(end), overFree, freeLimit),
+      title: alerts.ending.title(
+        tier,
+        formatDate(end),
+        overFree,
+        freeLimitSeconds,
+      ),
       body: deletes
         ? alerts.ending.deletedLater(graceDays, deletes, tier)
         : alerts.ending.blocked(tier),
@@ -471,8 +479,11 @@ function planAlert(
     };
   }
 
-  if (limit !== null && plan.clipCount >= limit * nearLimitFraction) {
-    const full = plan.clipCount >= limit;
+  if (
+    limitSeconds !== null &&
+    plan.usedSeconds >= limitSeconds * nearLimitFraction
+  ) {
+    const full = plan.usedSeconds >= limitSeconds;
     const way = canUpgrade
       ? alerts.full.deleteOrUpgrade
       : alerts.full.deleteSome;
@@ -481,7 +492,7 @@ function planAlert(
       title: full ? alerts.full.title : alerts.full.nearlyTitle,
       body: full
         ? alerts.full.body(way)
-        : alerts.full.nearlyBody(plan.clipCount, limit, way),
+        : alerts.full.nearlyBody(plan.usedSeconds, limitSeconds, way),
     };
   }
 
@@ -649,12 +660,14 @@ function PlanOffers({
   offers,
   currentTier,
   lapsedTier,
+  minBillableClipSeconds,
   change,
   tierLimits,
 }: {
   offers: PlanOffer[];
   currentTier: string;
   lapsedTier: string | null;
+  minBillableClipSeconds: number;
   /** Set for a subscriber: the cards change their plan instead of starting a checkout. */
   change: PlanChangeContext | null;
   tierLimits: TierLimitsByName;
@@ -810,8 +823,8 @@ function PlanOffers({
               </div>
               <div className="rs-plan-card-note">{note || "\u00a0"}</div>
               <div className="rs-plan-card-clips">
-                {offer.clipLimit !== null
-                  ? offerCopy.clipLimit(offer.clipLimit)
+                {offer.limitSeconds !== null
+                  ? offerCopy.minuteLimit(offer.limitSeconds)
                   : offerCopy.unlimitedClips}
               </div>
               <div className="rs-plan-card-length">
@@ -839,7 +852,9 @@ function PlanOffers({
           onCancel={() => setConfirming(null)}
         />
       ) : null}
-      <p className="rs-plan-included">{offerCopy.included}</p>
+      <p className="rs-plan-included">
+        {offerCopy.included(minBillableClipSeconds)}
+      </p>
       <p className="rs-plan-footnote">
         {change ? offerCopy.changeFootnote(formatDate(change.switchesOn)) : ""}
         {offerCopy.pricesFootnote(currency.toUpperCase(), !change)}
@@ -874,19 +889,19 @@ function DowngradeConfirmation({
   const target = lookupKeyParts(price.lookupKey);
   const name = planName(target.tier, target.interval);
   const on = formatDate(change.switchesOn);
-  const over =
+  const overSeconds =
     limit !== null && limit !== undefined
-      ? Math.max(0, change.clipCount - limit)
+      ? Math.max(0, change.usedSeconds - limit)
       : 0;
   const cost =
-    over === 0
+    overSeconds === 0
       ? ""
       : change.graceDays !== null
-        ? planCopy.downgrade.deletedLater(over, limit!, change.graceDays)
-        : planCopy.downgrade.blocked(over, limit!);
+        ? planCopy.downgrade.deletedLater(overSeconds, limit!, change.graceDays)
+        : planCopy.downgrade.blocked(overSeconds, limit!);
   return (
     <PlanAlert
-      tone={over > 0 ? "warning" : "info"}
+      tone={overSeconds > 0 ? "warning" : "info"}
       title={planCopy.downgrade.title(name, on)}
     >
       <p>

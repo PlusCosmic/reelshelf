@@ -29,10 +29,12 @@ fn monitor(server: &MockServer) -> ApiClient {
 
 fn plan_json() -> serde_json::Value {
     json!({
-        "tier": "free", "clip_count": 3, "clip_limit": 100, "new_clips_last30_days": 3, "new_clip_limit": 200,
-        "max_clip_seconds": 60, "storage_used_bytes": 1024, "has_transcripts": false, "billing_enabled": true,
+        "tier": "free", "clip_count": 3, "clip_limit": null, "new_clips_last30_days": 3, "new_clip_limit": null,
+        "max_clip_seconds": 900, "storage_used_bytes": 1024, "has_transcripts": false, "billing_enabled": true,
         "can_manage_billing": false, "subscription": null, "clips_over_limit": 0, "over_limit_deletes_at": null,
-        "free_clip_limit": 100, "over_limit_grace_days": 14, "can_change_plan": false, "granted_tier": null,
+        "free_clip_limit": null, "over_limit_grace_days": 14, "can_change_plan": false, "granted_tier": null,
+        "used_seconds": 180, "limit_seconds": 6000, "new_seconds_last30_days": 180, "new_seconds_limit": 12000,
+        "min_billable_clip_seconds": 10, "seconds_over_limit": 0, "free_limit_seconds": 6000,
         "unknown_future_field": true
     })
 }
@@ -137,7 +139,8 @@ async fn uploader_reads_plan_and_books_ignoring_extra_fields() {
 
     let client = signed_in(&server);
     let plan = client.plan().await.unwrap();
-    assert_eq!(plan.max_clip_seconds, Some(60));
+    assert_eq!(plan.max_clip_seconds, Some(900));
+    assert_eq!(plan.limit_seconds, Some(6000));
     assert_eq!(plan.subscription, None);
 
     let books = client.game_categories().await.unwrap();
@@ -158,6 +161,7 @@ async fn create_video_sends_optional_query_params_and_maps_conflict() {
         .and(query_param("fileSize", "12345"))
         .and(query_param("createdAt", "2026-11-08T12:30:00Z"))
         .and(query_param("md5Hash", "abc123"))
+        .and(query_param("durationSeconds", "45.5"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "clip_id": clip, "video_id": clip,
             "upload": {
@@ -185,6 +189,7 @@ async fn create_video_sends_optional_query_params_and_maps_conflict() {
                 file_size: 12345,
                 created_at: Some(Utc.with_ymd_and_hms(2026, 11, 8, 12, 30, 0).unwrap()),
                 md5_hash: Some("abc123".into()),
+                duration_seconds: Some(45.5),
             },
         )
         .await
@@ -201,6 +206,7 @@ async fn create_video_sends_optional_query_params_and_maps_conflict() {
                 file_size: 1,
                 created_at: None,
                 md5_hash: None,
+                duration_seconds: None,
             },
         )
         .await

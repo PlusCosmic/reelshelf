@@ -306,7 +306,8 @@ public class TranscodeQueue(
             if (completed is not null && TranscodeRunTypes.MovesClip(completed.Type))
             {
                 int? previousVersion = await updateHandler.ApplyTranscodeCompletedAsync(completed.ClipId,
-                    completed.VideoVersion, clipLength, sizeBytes, reported.Codecs, reported.Height);
+                    completed.VideoVersion, clipLength, sizeBytes, reported.Codecs, reported.Height,
+                    isInitialTranscode: TranscodeRunTypes.IsInitialTranscode(completed.Type));
                 superseded = previousVersion is null;
                 replacedVersion = previousVersion is { } previous && previous != completed.VideoVersion ? previous : null;
             }
@@ -363,6 +364,10 @@ public class TranscodeQueue(
         if (TranscodeRunTypes.IsInitialTranscode(run.Type))
         {
             await updateHandler.QueueEncodedFollowUpsAsync(run.ClipId);
+        }
+        else if (run.Type == TranscodeRunTypes.Trim)
+        {
+            await updateHandler.ReevaluatePlanWarningForClipAsync(run.ClipId);
         }
 
         return TranscodeReportOutcome.Applied;

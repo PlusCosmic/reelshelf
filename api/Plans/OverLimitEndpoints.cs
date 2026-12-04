@@ -4,7 +4,7 @@ using Reelshelf.Auth;
 
 namespace Reelshelf.Plans;
 
-/// <summary>Going over the limit, for the owner (ADR-0007): which clips are over it, picking ones to keep, and exports.</summary>
+/// <summary>Going over the limit, for the owner: which clips are over it, picking ones to keep, and exports.</summary>
 public static class OverLimitEndpoints
 {
     public static void MapOverLimitEndpoints(this IEndpointRouteBuilder app)
@@ -31,20 +31,29 @@ public static class OverLimitEndpoints
     {
         AccountPlan plan = await planService.GetPlan(user);
         OverLimitState state = await accounts.GetState(user.Id);
-        (List<OwnedClip> kept, List<OwnedClip> over) =
-            OverLimit.Split(await accounts.GetOwnedClips(user.Id), plan.Limits.MaxClips);
+        List<OwnedClip> owned = await accounts.GetOwnedClips(user.Id);
+        (List<OwnedClip> kept, List<OwnedClip> over) = OverLimit.Split(owned, plan.Limits.MaxTotalSeconds);
+        List<OwnedClip> picked = kept.Where(clip => clip.KeptAt is not null).ToList();
+        int usedSeconds = owned.Sum(clip => clip.BillableSeconds);
+        int pickedSeconds = picked.Sum(clip => clip.BillableSeconds);
+        int overSeconds = over.Sum(clip => clip.BillableSeconds);
+
         return TypedResults.Ok(new OverLimitResponse(
-            plan.Limits.MaxClips,
+            ClipLimit: null,
             state.OverLimitSince,
             state.OverLimitSince + options.CurrentValue.GracePeriod,
             over.Select(OverLimitClip.From).ToList(),
-            kept.Where(clip => clip.KeptAt is not null).Select(OverLimitClip.From).ToList()));
+            picked.Select(OverLimitClip.From).ToList(),
+            plan.Limits.MaxTotalSeconds,
+            usedSeconds,
+            pickedSeconds,
+            overSeconds,
+            TierLimits.MinBillableClipSeconds));
     }
 
     /// <summary>
-    /// Picks a clip to keep when the account is over its limit, or unpicks it. 409 when the owner has already picked as
-    /// many clips as the plan keeps; 404 when the clip isn't theirs
-    /// or (picking it) is in the bin.
+    /// Picks a clip to keep when the account is over its limit, or unpicks it. 409 when picking it would exceed the
+    /// plan's minute limit; 404 when the clip isn't theirs or (picking it) is in the bin.
     /// </summary>
     private static async Task<Results<NoContent, NotFound, Conflict<string>>> SetKept(
         Guid clipId,
@@ -57,11 +66,19 @@ public static class OverLimitEndpoints
         {
             AccountPlan plan = await planService.GetPlan(user);
             List<OwnedClip> clips = await accounts.GetOwnedClips(user.Id);
-            int picked = clips.Count(clip => clip.KeptAt is not null && clip.Id != clipId);
-            if (plan.Limits.MaxClips is { } limit && picked >= limit)
+            OwnedClip? target = clips.FirstOrDefault(clip => clip.Id == clipId);
+            if (target is null || target.BinnedAt is not null)
+            {
+                return TypedResults.NotFound();
+            }
+
+            int pickedSeconds = clips
+                .Where(clip => clip.KeptAt is not null && clip.Id != clipId)
+                .Sum(clip => clip.BillableSeconds);
+            if (plan.Limits.MaxTotalSeconds is { } limit && pickedSeconds + target.BillableSeconds > limit)
             {
                 return TypedResults.Conflict(
-                    $"You've picked {limit:N0} clips, as many as your plan keeps. Unpick one first.");
+                    $"Your picked clips would exceed your plan's {TierLimits.FormatMinutes(limit)} limit. Unpick one first.");
             }
         }
 
@@ -97,7 +114,7 @@ public static class OverLimitEndpoints
         }
 
         AccountPlan plan = await planService.GetPlan(user);
-        (_, List<OwnedClip> over) = OverLimit.Split(await accounts.GetOwnedClips(user.Id), plan.Limits.MaxClips);
+        (_, List<OwnedClip> over) = OverLimit.Split(await accounts.GetOwnedClips(user.Id), plan.Limits.MaxTotalSeconds);
         if (over.Count == 0)
         {
             return TypedResults.BadRequest("None of your clips are over your plan's limit.");
@@ -139,10 +156,18 @@ public static class OverLimitEndpoints
 
 public sealed record SetClipKeptRequest(bool Keep);
 
-public sealed record OverLimitClip(Guid Id, string? Title, DateTimeOffset CreatedAt, string? GameName, bool Picked)
+public sealed record OverLimitClip(
+    Guid Id,
+    string? Title,
+    DateTimeOffset CreatedAt,
+    string? GameName,
+    bool Picked,
+    int LengthSeconds,
+    int BillableSeconds)
 {
     public static OverLimitClip From(OwnedClip clip) =>
-        new(clip.Id, clip.Title, clip.CreatedAt, clip.GameName, clip.KeptAt is not null);
+        new(clip.Id, clip.Title, clip.CreatedAt, clip.GameName, clip.KeptAt is not null,
+            clip.LengthSeconds ?? 0, clip.BillableSeconds);
 }
 
 /// <summary>
@@ -154,7 +179,12 @@ public sealed record OverLimitResponse(
     DateTimeOffset? OverLimitSince,
     DateTimeOffset? DeletesAt,
     List<OverLimitClip> Over,
-    List<OverLimitClip> Picked);
+    List<OverLimitClip> Picked,
+    int? LimitSeconds,
+    int UsedSeconds,
+    int PickedSeconds,
+    int OverSeconds,
+    int MinBillableClipSeconds);
 
 public sealed record ClipExportPartResponse(int Index, long SizeBytes, int ClipCount);
 

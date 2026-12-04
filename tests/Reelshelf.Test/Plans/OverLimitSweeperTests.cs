@@ -33,14 +33,16 @@ public class OverLimitSweeperTests
                 new Dictionary<string, string?> { ["FrontendOrigin"] = "https://reelshelf.test" }).Build(),
             Time, NullLogger<OverLimitSweeper>.Instance);
 
-        /// <summary>A Free account with <paramref name="count"/> clips, a day apart, the newest last.</summary>
-        public void HasClips(int count, AccountTier tier = AccountTier.Free)
+        /// <summary>A Free account with <paramref name="count"/> 60-second clips, a day apart, the newest last.</summary>
+        public void HasClips(int count, AccountTier tier = AccountTier.Free, int lengthSeconds = 60)
         {
             Accounts.Clips = Enumerable.Range(0, count)
-                .Select(day => new OwnedClip(Guid.NewGuid(), $"clip {day}", Start.AddDays(-count + day), null, "Apex"))
+                .Select(day => new OwnedClip(Guid.NewGuid(), $"clip {day}", Start.AddDays(-count + day), null, "Apex",
+                    LengthSeconds: lengthSeconds))
                 .ToList();
             Plans.Tier = tier;
             Plans.Count = () => Accounts.Clips.Count;
+            Plans.UsedSeconds = () => Accounts.Clips.Sum(clip => clip.BillableSeconds);
         }
 
         public Task SweepAsync() => Sweeper.SweepAccountAsync(UserId, CancellationToken.None);
@@ -64,7 +66,7 @@ public class OverLimitSweeperTests
         await world.SweepAsync();
         Assert.Equal(Start, world.Accounts.Since);
         EmailMessage started = Assert.Single(world.Sender.Sent);
-        Assert.Contains("3 clips are over its limit", started.Text);
+        Assert.Contains("3 clips (3 min) are over its limit", started.Text);
         Assert.Contains("15 November 2026", started.Text);
         Assert.Contains("https://reelshelf.test/plan", started.Text);
 
@@ -202,7 +204,7 @@ public class OverLimitSweeperTests
         public DateTimeOffset? Since { get; private set; }
         public DateTimeOffset? WarnedAt { get; private set; }
 
-        public Task<List<Guid>> GetAccountsToCheck(int smallestLimit) => Task.FromResult(AccountsToCheck.ToList());
+        public Task<List<Guid>> GetAccountsToCheck(int smallestLimitSeconds) => Task.FromResult(AccountsToCheck.ToList());
 
         public Task<OverLimitState> GetState(Guid userId) =>
             Task.FromResult(new OverLimitState(Email, Since, WarnedAt));
@@ -248,6 +250,7 @@ public class OverLimitSweeperTests
     {
         public AccountTier Tier { get; set; } = AccountTier.Free;
         public Func<int> Count { get; set; } = () => 0;
+        public Func<int> UsedSeconds { get; set; } = () => 0;
         public Guid? FailForUser { get; set; }
 
         public Task<AccountPlan> GetPlan(Guid userId)
@@ -257,7 +260,7 @@ public class OverLimitSweeperTests
                 throw new InvalidOperationException("plan lookup failed");
             }
 
-            return Task.FromResult(new AccountPlan(Tier, TierLimits.For(Tier), Count(), 0, 0));
+            return Task.FromResult(new AccountPlan(Tier, TierLimits.For(Tier), Count(), 0, UsedSeconds(), 0, 0));
         }
     }
 

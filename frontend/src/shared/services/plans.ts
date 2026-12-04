@@ -24,20 +24,19 @@ export type Tier = "free" | "plus" | "pro" | "unlimited";
 
 export const tierNames: Record<string, string> = planCopy.tierNames;
 
-/** The signed-in account's tier, limits, usage and subscription. */
 /**
- * True when a plan that can be bought (one with prices) keeps more clips than `clipLimit`, so offering an upgrade
+ * True when a plan that can be bought (one with prices) keeps more minutes than `limitSeconds`, so offering an upgrade
  * would help; a null limit is already no limit. Unlimited is only ever granted, so it has no prices.
  */
-export function upgradeKeepsMoreClips(
+export function upgradeKeepsMoreMinutes(
   offers: PlanOffer[] | undefined,
-  clipLimit: number | null | undefined,
+  limitSeconds: number | null | undefined,
 ): boolean {
-  if (clipLimit === null || clipLimit === undefined) return false;
+  if (limitSeconds === null || limitSeconds === undefined) return false;
   return (offers ?? []).some(
     (offer) =>
       offer.prices.length > 0 &&
-      (offer.clipLimit === null || offer.clipLimit > clipLimit),
+      (offer.limitSeconds === null || offer.limitSeconds > limitSeconds),
   );
 }
 
@@ -125,11 +124,17 @@ export function formatPrice(price: PlanOfferPrice): string {
   }).format(amount);
 }
 
-/** "1 min", "2 min", "90 s". */
+/** "15 min", "15 min 30 s", "45 s". */
 export function formatClipLength(seconds: number): string {
-  return seconds >= 60 && seconds % 60 === 0
-    ? planCopy.clipLength.minutes(seconds / 60)
-    : planCopy.clipLength.seconds(seconds);
+  const whole = Math.round(seconds);
+  if (whole < 60) {
+    return planCopy.clipLength.seconds(whole);
+  }
+  const minutes = Math.floor(whole / 60);
+  const remainder = whole % 60;
+  return remainder === 0
+    ? planCopy.clipLength.minutes(minutes)
+    : planCopy.clipLength.minutesSeconds(minutes, remainder);
 }
 
 /** How far past the length cap a clip may run before the API refuses it, as containers round. */

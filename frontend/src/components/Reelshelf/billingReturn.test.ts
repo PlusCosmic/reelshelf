@@ -17,10 +17,10 @@ import {
 const free: AccountPlanResponse = {
   tier: "free",
   clipCount: 37,
-  clipLimit: 100,
+  clipLimit: null,
   newClipsLast30Days: 12,
-  newClipLimit: 200,
-  maxClipSeconds: 60,
+  newClipLimit: null,
+  maxClipSeconds: 900,
   storageUsedBytes: 1_000,
   hasTranscripts: false,
   billingEnabled: true,
@@ -28,10 +28,17 @@ const free: AccountPlanResponse = {
   subscription: null,
   clipsOverLimit: 0,
   overLimitDeletesAt: null,
-  freeClipLimit: 100,
+  freeClipLimit: null,
   overLimitGraceDays: 14,
   canChangePlan: false,
   grantedTier: null,
+  usedSeconds: 2_220,
+  limitSeconds: 6_000,
+  newSecondsLast30Days: 720,
+  newSecondsLimit: 12_000,
+  minBillableClipSeconds: 10,
+  secondsOverLimit: 0,
+  freeLimitSeconds: 6_000,
 };
 
 const subscription = (
