@@ -45,6 +45,7 @@ public actor UploadEngine {
 
     private var running = false
     private var again = false
+    private var idleWaiters: [CheckedContinuation<Void, Never>] = []
     private var stopped: APIRefusal?
     private var onBatchFinished: BatchHandler?
     private var onChange: ChangeHandler?
@@ -108,7 +109,6 @@ public actor UploadEngine {
         }
 
         running = true
-        defer { running = false }
         repeat {
             again = false
             for job in store.all() where !job.isFinished {
@@ -117,6 +117,18 @@ public actor UploadEngine {
             }
             await summarise()
         } while again && stopped == nil
+        running = false
+        let waiters = idleWaiters
+        idleWaiters = []
+        for waiter in waiters {
+            waiter.resume()
+        }
+    }
+
+    /// Returns once the queue has done everything it can for now (for iOS's background session events handler).
+    public func whenIdle() async {
+        guard running else { return }
+        await withCheckedContinuation { idleWaiters.append($0) }
     }
 
     /// When the earliest backed-off job is due, if any.

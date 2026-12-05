@@ -4,22 +4,30 @@ import Foundation
 /// suspended or after it is terminated. iOS relaunches the app with the session's events; the app recreates the
 /// session with the same identifier (``AppGroup/uploadSessionIdentifiers``) to receive them.
 public final class BackgroundUploadSession: NSObject, PartTransfer, URLSessionDataDelegate, @unchecked Sendable {
-    public typealias FinishHandler = @Sendable (PartKey, _ status: Int?, _ etag: String?) -> Void
+    public typealias FinishHandler = @Sendable (PartKey, _ status: Int?, _ etag: String?) async -> Void
+    public typealias EventsHandler = @Sendable () async -> Void
 
     public let identifier: String
     private let lock = NSLock()
     private var finishHandler: FinishHandler?
+    private var eventsFinished: EventsHandler?
     private var eventsCompletionHandler: (@Sendable () -> Void)?
     private var _session: URLSession?
+    /// Results are handed on one after another, so the events handler runs after the last of them.
+    private var lastDelivery: Task<Void, Never>?
 
     public init(identifier: String) {
         self.identifier = identifier
         super.init()
     }
 
-    /// Where finished parts are reported. Set before the session is first used.
-    public func setFinishHandler(_ handler: @escaping FinishHandler) {
-        lock.withLock { finishHandler = handler }
+    /// Where finished parts are reported, and what runs once iOS has delivered every event of a background launch
+    /// (before its completion handler is called). Set before the session is first used.
+    public func setHandlers(onPartFinished: @escaping FinishHandler, onEventsFinished: @escaping EventsHandler) {
+        lock.withLock {
+            finishHandler = onPartFinished
+            eventsFinished = onEventsFinished
+        }
     }
 
     /// The handler iOS passed to `application(_:handleEventsForBackgroundURLSession:completionHandler:)`, called
@@ -66,16 +74,26 @@ public final class BackgroundUploadSession: NSObject, PartTransfer, URLSessionDa
         let response = task.response as? HTTPURLResponse
         let status = error == nil ? response?.statusCode : nil
         let etag = response?.value(forHTTPHeaderField: "ETag")
-        let handler = lock.withLock { finishHandler }
-        handler?(key, status, etag)
+        lock.withLock {
+            let previous = lastDelivery
+            let handler = finishHandler
+            lastDelivery = Task {
+                await previous?.value
+                await handler?(key, status, etag)
+            }
+        }
     }
 
     public func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
-        let handler = lock.withLock {
-            let handler = eventsCompletionHandler
+        let (delivery, finished, completion) = lock.withLock {
+            let completion = eventsCompletionHandler
             eventsCompletionHandler = nil
-            return handler
+            return (lastDelivery, eventsFinished, completion)
         }
-        DispatchQueue.main.async { handler?() }
+        Task {
+            await delivery?.value
+            await finished?()
+            await MainActor.run { completion?() }
+        }
     }
 }

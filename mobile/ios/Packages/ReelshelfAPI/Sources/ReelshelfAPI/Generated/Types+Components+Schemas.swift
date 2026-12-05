@@ -719,7 +719,14 @@ extension Components {
             }
         }
         /// - Remark: Generated from `#/components/schemas/ClipVideoStatus`.
-        public typealias ClipVideoStatus = OpenAPIRuntime.OpenAPIValueContainer
+        @frozen public enum ClipVideoStatus: String, Codable, Hashable, Sendable, CaseIterable {
+            case awaitingUpload = "awaiting_upload"
+            case uploaded = "uploaded"
+            case processing = "processing"
+            case ready = "ready"
+            case encodeFailed = "encode_failed"
+            case uploadFailed = "upload_failed"
+        }
         /// - Remark: Generated from `#/components/schemas/CompletedUpload`.
         public struct CompletedUpload: Codable, Hashable, Sendable {
             /// - Remark: Generated from `#/components/schemas/CompletedUpload/clip_id`.

@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """Writes the OpenAPI document the iOS client is generated from.
 
-ASP.NET writes a nullable reference as `oneOf: [{type: null}, {$ref: ...}]`, which Swift OpenAPI Generator skips
-(dropping the property). This rewrites each one as the plain `$ref` and drops it from its schema's `required`, so the
-generated property is optional instead of missing. Everything else is copied as is.
+Two things ASP.NET writes that Swift OpenAPI Generator reads poorly are rewritten; everything else is copied as is:
+
+- A nullable reference, `oneOf: [{type: null}, {$ref: ...}]`, which the generator skips (dropping the property),
+  becomes the plain `$ref`, dropped from its schema's `required`, so the property is optional instead of missing.
+- A string enum without a `type` (such as `ClipVideoStatus`), which the generator reads as any JSON value, is given
+  `type: string`, so it becomes a Swift enum.
 
 Usage: prepare-openapi.py <source.json> <destination.json>
 """
@@ -28,6 +31,9 @@ def rewrite(node):
     if not isinstance(node, dict):
         return node
     node = {key: rewrite(value) for key, value in node.items()}
+    enum = node.get("enum")
+    if "type" not in node and isinstance(enum, list) and enum and all(isinstance(value, str) for value in enum):
+        node["type"] = "string"
     properties = node.get("properties")
     if isinstance(properties, dict):
         nullable = []
