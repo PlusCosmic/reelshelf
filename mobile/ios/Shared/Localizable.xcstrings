@@ -56,6 +56,17 @@
         }
       }
     },
+    "allClips.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All clips"
+          }
+        }
+      }
+    },
     "bin.confirm.body": {
       "extractionState": "manual",
       "localizations": {
@@ -249,7 +260,18 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "All legends"
+            "value": "All"
+          }
+        }
+      }
+    },
+    "book.allLegendsCount": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All (%@)"
           }
         }
       }
@@ -261,6 +283,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "No clips in this book yet."
+          }
+        }
+      }
+    },
+    "book.legendCount": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ (%2$@)"
           }
         }
       }
@@ -382,6 +415,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Done"
+          }
+        }
+      }
+    },
+    "common.games.one": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 game"
+          }
+        }
+      }
+    },
+    "common.games.other": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ games"
           }
         }
       }
@@ -1464,6 +1519,28 @@
         }
       }
     },
+    "shelf.allClips": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All clips"
+          }
+        }
+      }
+    },
+    "shelf.bookEmpty": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Empty"
+          }
+        }
+      }
+    },
     "shelf.empty.body": {
       "extractionState": "manual",
       "localizations": {
@@ -1504,6 +1581,39 @@
           "stringUnit": {
             "state": "translated",
             "value": "Your library didn't load. Try again."
+          }
+        }
+      }
+    },
+    "shelf.noRecentClips": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No clips on your shelf yet."
+          }
+        }
+      }
+    },
+    "shelf.recentClips": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recent clips"
+          }
+        }
+      }
+    },
+    "shelf.summary": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · %2$@ · %3$@"
           }
         }
       }

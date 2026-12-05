@@ -613,6 +613,117 @@ extension Components {
                 case retentionDays = "retention_days"
             }
         }
+        /// - Remark: Generated from `#/components/schemas/ClipCategoryTotals`.
+        public struct ClipCategoryTotals: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/ClipCategoryTotals/game_category_id`.
+            public var gameCategoryId: Swift.String
+            /// - Remark: Generated from `#/components/schemas/ClipCategoryTotals/clip_count`.
+            public var clipCount: Swift.Int64
+            /// - Remark: Generated from `#/components/schemas/ClipCategoryTotals/unviewed_count`.
+            public var unviewedCount: Swift.Int64
+            /// - Remark: Generated from `#/components/schemas/ClipCategoryTotals/duration_seconds`.
+            public var durationSeconds: Swift.Int64
+            /// - Remark: Generated from `#/components/schemas/ClipCategoryTotals/storage_bytes`.
+            public var storageBytes: Swift.Int64
+            /// Creates a new `ClipCategoryTotals`.
+            ///
+            /// - Parameters:
+            ///   - gameCategoryId:
+            ///   - clipCount:
+            ///   - unviewedCount:
+            ///   - durationSeconds:
+            ///   - storageBytes:
+            public init(
+                gameCategoryId: Swift.String,
+                clipCount: Swift.Int64,
+                unviewedCount: Swift.Int64,
+                durationSeconds: Swift.Int64,
+                storageBytes: Swift.Int64
+            ) {
+                self.gameCategoryId = gameCategoryId
+                self.clipCount = clipCount
+                self.unviewedCount = unviewedCount
+                self.durationSeconds = durationSeconds
+                self.storageBytes = storageBytes
+            }
+            public enum CodingKeys: String, CodingKey {
+                case gameCategoryId = "game_category_id"
+                case clipCount = "clip_count"
+                case unviewedCount = "unviewed_count"
+                case durationSeconds = "duration_seconds"
+                case storageBytes = "storage_bytes"
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/ClipLibraryResponse`.
+        public struct ClipLibraryResponse: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/ClipLibraryResponse/categories`.
+            public var categories: [Components.Schemas.GameCategoryResponse]
+            /// - Remark: Generated from `#/components/schemas/ClipLibraryResponse/totals`.
+            public var totals: Components.Schemas.ClipLibraryTotals
+            /// - Remark: Generated from `#/components/schemas/ClipLibraryResponse/category_totals`.
+            public var categoryTotals: [Components.Schemas.ClipCategoryTotals]
+            /// - Remark: Generated from `#/components/schemas/ClipLibraryResponse/binned_count`.
+            public var binnedCount: Swift.Int32
+            /// Creates a new `ClipLibraryResponse`.
+            ///
+            /// - Parameters:
+            ///   - categories:
+            ///   - totals:
+            ///   - categoryTotals:
+            ///   - binnedCount:
+            public init(
+                categories: [Components.Schemas.GameCategoryResponse],
+                totals: Components.Schemas.ClipLibraryTotals,
+                categoryTotals: [Components.Schemas.ClipCategoryTotals],
+                binnedCount: Swift.Int32
+            ) {
+                self.categories = categories
+                self.totals = totals
+                self.categoryTotals = categoryTotals
+                self.binnedCount = binnedCount
+            }
+            public enum CodingKeys: String, CodingKey {
+                case categories
+                case totals
+                case categoryTotals = "category_totals"
+                case binnedCount = "binned_count"
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/ClipLibraryTotals`.
+        public struct ClipLibraryTotals: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/ClipLibraryTotals/clip_count`.
+            public var clipCount: Swift.Int64
+            /// - Remark: Generated from `#/components/schemas/ClipLibraryTotals/unviewed_count`.
+            public var unviewedCount: Swift.Int64
+            /// - Remark: Generated from `#/components/schemas/ClipLibraryTotals/duration_seconds`.
+            public var durationSeconds: Swift.Int64
+            /// - Remark: Generated from `#/components/schemas/ClipLibraryTotals/storage_bytes`.
+            public var storageBytes: Swift.Int64
+            /// Creates a new `ClipLibraryTotals`.
+            ///
+            /// - Parameters:
+            ///   - clipCount:
+            ///   - unviewedCount:
+            ///   - durationSeconds:
+            ///   - storageBytes:
+            public init(
+                clipCount: Swift.Int64,
+                unviewedCount: Swift.Int64,
+                durationSeconds: Swift.Int64,
+                storageBytes: Swift.Int64
+            ) {
+                self.clipCount = clipCount
+                self.unviewedCount = unviewedCount
+                self.durationSeconds = durationSeconds
+                self.storageBytes = storageBytes
+            }
+            public enum CodingKeys: String, CodingKey {
+                case clipCount = "clip_count"
+                case unviewedCount = "unviewed_count"
+                case durationSeconds = "duration_seconds"
+                case storageBytes = "storage_bytes"
+            }
+        }
         /// - Remark: Generated from `#/components/schemas/ClipShareResponse`.
         public struct ClipShareResponse: Codable, Hashable, Sendable {
             /// - Remark: Generated from `#/components/schemas/ClipShareResponse/share_path`.

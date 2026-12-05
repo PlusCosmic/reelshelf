@@ -116,6 +116,21 @@ let repoRoot = URL(fileURLWithPath: #filePath)
         #expect(BookStyle.formatDuration(3725) == "1:02:05")
         #expect(BookStyle.formatDuration(-4) == "0:00")
     }
+
+    @Test func computesSpineSizesAndShelfDurations() {
+        let empty = BookStyle.spineSize(id: "a", clipCount: 0)
+        let full = BookStyle.spineSize(id: "a", clipCount: 300)
+        #expect(empty.width == 46)
+        #expect(full.width == 64)
+        #expect(empty.height == full.height)
+        #expect((114.0 ... 141.0).contains(empty.height))
+
+        #expect(BookStyle.formatShelfDuration(0) == "0 min")
+        #expect(BookStyle.formatShelfDuration(42) == "< 1 min")
+        #expect(BookStyle.formatShelfDuration(48 * 60) == "48 min")
+        #expect(BookStyle.formatShelfDuration(3600) == "1 hr")
+        #expect(BookStyle.formatShelfDuration(18 * 3600 + 40 * 60) == "18 hr 40 min")
+    }
 }
 
 @Suite struct GamingSessionTests {

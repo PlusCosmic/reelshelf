@@ -24,7 +24,9 @@ import java.util.UUID
 
 data class BookState(
     val book: GameCategoryResponse? = null,
+    val bookNames: Map<UUID, String> = emptyMap(),
     val clips: List<Clip>? = null,
+    val totalClips: Long? = null,
     val page: Int = 0,
     val totalPages: Long = 0,
     val legends: List<LegendCount> = emptyList(),
@@ -34,9 +36,9 @@ data class BookState(
     val loadingMore: Boolean = false,
 )
 
-/** One book's clips, newest first, a page at a time; clips still processing are checked until they are ready. */
-class BookViewModel(private val container: AppContainer, bookId: String) : ViewModel() {
-    private val categoryId = UUID.fromString(bookId)
+/** One book's clips (or all library clips when `bookId == null`), newest first, polling processing clips until ready. */
+class BookViewModel(private val container: AppContainer, bookId: String?) : ViewModel() {
+    private val categoryId: UUID? = bookId?.let(UUID::fromString)
     private val stateFlow = MutableStateFlow(BookState())
     val state: StateFlow<BookState> = stateFlow.asStateFlow()
     private var polling: Job? = null
@@ -48,24 +50,39 @@ class BookViewModel(private val container: AppContainer, bookId: String) : ViewM
     fun load(refreshing: Boolean = false) {
         stateFlow.update { it.copy(refreshing = refreshing, failed = false) }
         viewModelScope.launch {
-            val book = stateFlow.value.book ?: apiCall { container.api.games.getGameCategoryById(categoryId) }.valueOrNull()
+            val book = if (categoryId != null) {
+                stateFlow.value.book ?: apiCall { container.api.games.getGameCategoryById(categoryId) }.valueOrNull()
+            } else {
+                null
+            }
+            val bookNames = if (categoryId == null && stateFlow.value.bookNames.isEmpty()) {
+                apiCall { container.api.games.getUserGameCategories() }.valueOrNull()
+                    ?.associateBy({ it.id }, { it.name })
+                    .orEmpty()
+            } else {
+                stateFlow.value.bookNames
+            }
             val legends = if (book != null && isApexLegends(book.slug)) {
                 apiCall { container.api.clips.getClipLegends() }.valueOrNull().orEmpty()
             } else {
                 emptyList()
             }
             when (val page = fetch(1)) {
-                is ApiResult.Success -> stateFlow.update {
-                    it.copy(
+                is ApiResult.Success -> stateFlow.update { current ->
+                    current.copy(
                         book = book,
+                        bookNames = bookNames,
                         clips = page.value.clips,
+                        totalClips = if (current.legend == null) page.value.totalClips else current.totalClips,
                         page = 1,
                         totalPages = page.value.totalPages,
                         legends = legends,
                         refreshing = false,
                     )
                 }
-                is ApiResult.Failure -> stateFlow.update { it.copy(book = book, failed = it.clips == null, refreshing = false) }
+                is ApiResult.Failure -> stateFlow.update {
+                    it.copy(book = book, bookNames = bookNames, failed = it.clips == null, refreshing = false)
+                }
             }
             pollWhileProcessing()
         }

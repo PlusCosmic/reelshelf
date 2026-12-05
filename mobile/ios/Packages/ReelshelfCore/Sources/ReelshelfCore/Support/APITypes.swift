@@ -2,6 +2,9 @@ import ReelshelfAPI
 
 // Shorter names for the generated schemas the app passes around.
 public typealias Clip = Components.Schemas.Clip
+public typealias ClipLibrary = Components.Schemas.ClipLibraryResponse
+public typealias ClipLibraryTotals = Components.Schemas.ClipLibraryTotals
+public typealias ClipCategoryTotals = Components.Schemas.ClipCategoryTotals
 public typealias ClipVideo = Components.Schemas.ClipVideo
 public typealias ClipVideoStatus = Components.Schemas.ClipVideoStatus
 public typealias PlaybackSource = Components.Schemas.PlaybackSource

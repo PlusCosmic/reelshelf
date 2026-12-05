@@ -21,6 +21,8 @@ final class AppModel {
     private(set) var user: CurrentUser?
     private(set) var plan: AccountPlan?
     private(set) var books: [GameCategory] = []
+    private(set) var libraryTotals: ClipLibraryTotals?
+    private(set) var categoryTotals: [String: ClipCategoryTotals] = [:]
     var colorScheme: ReelshelfColorScheme
     var appearance: ReelshelfAppearance {
         didSet { preferences.appearance = appearance }
@@ -98,9 +100,19 @@ final class AppModel {
     }
 
     func refreshShelf() async {
-        if let games = try? await client.getUserGameCategories().ok.body.json {
-            books = games
+        if let library = try? await client.getClipLibrary().ok.body.json {
+            books = library.categories
+            libraryTotals = library.totals
+            categoryTotals = Dictionary(uniqueKeysWithValues: library.categoryTotals.map { ($0.gameCategoryId, $0) })
         }
+    }
+
+    func totals(for bookID: String) -> ClipCategoryTotals? {
+        categoryTotals[bookID]
+    }
+
+    func bookName(for clip: Clip) -> String? {
+        books.first { $0.id == clip.gameCategoryId || $0.slug == clip.categorySlug }?.name
     }
 
     func refreshPlan() async {
@@ -145,6 +157,8 @@ final class AppModel {
         user = nil
         plan = nil
         books = []
+        libraryTotals = nil
+        categoryTotals = [:]
         colorScheme = .default
         phase = .signedOut
     }

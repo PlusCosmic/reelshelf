@@ -11,6 +11,17 @@ public struct BookBinding: Equatable, Sendable {
     public var light: Bool
 }
 
+/// Mobile shelf dimensions for a standing book spine.
+public struct ShelfSpineSize: Equatable, Sendable {
+    public var width: Double
+    public var height: Double
+
+    public init(width: Double, height: Double) {
+        self.width = width
+        self.height = height
+    }
+}
+
 public enum BookStyle {
     static let defaultCloths = [
         "#6b4f3a", "#3f5a4a", "#4a4f6b", "#6b3f45", "#5c5a3a", "#3f5660", "#5e4a66", "#7a6a4f",
@@ -58,6 +69,15 @@ public enum BookStyle {
         return (String(name[..<split.lowerBound]), String(name[split.upperBound...]))
     }
 
+    /// Standing spine size on a phone shelf: busier games are thicker, heights vary deterministically like a real shelf.
+    public static func spineSize(id: String, clipCount: Int) -> ShelfSpineSize {
+        let clamped = Double(min(max(clipCount, 0), 300))
+        let fullness = sqrt(clamped / 300.0)
+        let width = (46.0 + 18.0 * fullness).rounded()
+        let height = 114.0 + Double(hashBookID(id) % 28)
+        return ShelfSpineSize(width: width, height: height)
+    }
+
     /// `m:ss`, or `h:mm:ss` from an hour.
     public static func formatDuration(_ seconds: Double) -> String {
         let safe = max(0, Int(seconds.rounded(.down)))
@@ -69,6 +89,18 @@ public enum BookStyle {
         }
 
         return String(format: "%d:%02d", minutes, secs)
+    }
+
+    /// Short total duration for the shelf header ("48 min", "18 hr 40 min", "< 1 min").
+    public static func formatShelfDuration(_ seconds: Int64) -> String {
+        if seconds <= 0 { return "0 min" }
+        if seconds < 60 { return "< 1 min" }
+        let totalMinutes = seconds / 60
+        let hours = totalMinutes / 60
+        let minutes = totalMinutes % 60
+        if hours == 0 { return "\(totalMinutes) min" }
+        if minutes == 0 { return "\(hours) hr" }
+        return "\(hours) hr \(minutes) min"
     }
 
     static func isHexColor(_ value: String) -> Bool {
