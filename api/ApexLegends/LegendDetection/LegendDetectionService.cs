@@ -147,7 +147,7 @@ public class LegendDetectionService(
         string? provider,
         string? model,
         string? reasoningEffort,
-        Guid createdBy)
+        Guid? createdBy)
     {
         (string resolvedProvider, string resolvedModel, string? effort) = Resolve(provider, model, reasoningEffort);
         (Guid? evalId, int queued) =
@@ -165,6 +165,30 @@ public class LegendDetectionService(
     public async Task<List<LegendEval>> GetEvalsAsync()
     {
         return (await statements.GetEvalsAsync(ConfidentAt)).Select(LegendEval.From).ToList();
+    }
+
+    /// <summary>
+    /// Every labelled clip with its playable video URL, detection thumbnail URLs, and ground-truth labels, for
+    /// offline evaluation tools. Contains no user/owner metadata.
+    /// </summary>
+    public async Task<List<LegendEvalDatasetClip>> GetEvalDatasetAsync()
+    {
+        return (await statements.GetEvalDatasetAsync())
+            .Select(row =>
+            {
+                ClipVideoRef video = row.ToVideoRef();
+                return new LegendEvalDatasetClip(
+                    row.ClipId,
+                    row.Title ?? "Untitled",
+                    row.Length,
+                    row.VideoStatus,
+                    video.Status.IsPlayable() ? mediaUrls.ServerStream(video).ToString() : null,
+                    mediaUrls.DetectionFrames(video),
+                    row.PlayerLegend,
+                    row.TeammateLegends.ToList(),
+                    row.LabelledAt);
+            })
+            .ToList();
     }
 
     /// <summary>
@@ -534,10 +558,13 @@ public class LegendDetectionService(
             completed = archived ? null : recognition.Result;
 
             logger.LogInformation(
-                "Legend detection for clip {ClipId} with {Provider}/{Model} ({ReasoningEffort}): {Legend} ({Confidence:0.00})",
+                "Legend detection for clip {ClipId} with {Provider}/{Model} ({ReasoningEffort}): {Legend} ({Confidence:0.00}) in {DurationMs}ms (stage {StageMs}ms, api {ApiMs}ms)",
                 run.ClipId, run.Provider, run.Model, run.ReasoningEffort ?? "default effort",
                 recognition.Result.Player.Legend ?? "none",
-                recognition.Result.Player.LegendConfidence);
+                recognition.Result.Player.LegendConfidence,
+                (int)stopwatch.ElapsedMilliseconds,
+                recognition.StageDurationMs,
+                recognition.ApiDurationMs);
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {

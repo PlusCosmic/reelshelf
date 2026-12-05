@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Net.Http.Headers;
 using System.Text;
@@ -114,23 +115,35 @@ public sealed class GeminiDecisionsLegendRecognizer : ILegendRecognizer
         LegendClipInput input,
         CancellationToken cancellationToken)
     {
-        if (input.VideoUri is null)
+        if (input.InlineVideo is null && input.VideoUri is null)
         {
-            throw new InvalidOperationException("Gemini Decisions video recognizer requires a clip video URI");
+            throw new InvalidOperationException("Gemini Decisions video recognizer requires a clip video URI or inline video");
         }
 
-        StagedVideo staged = await StageVideoAsync(input.VideoUri, cancellationToken);
+        Stopwatch stageWatch = Stopwatch.StartNew();
+        StagedVideo? staged = input.InlineVideo is null
+            ? await StageVideoAsync(input.VideoUri!, cancellationToken)
+            : null;
+        stageWatch.Stop();
+        int stageMs = (int)stageWatch.ElapsedMilliseconds;
+
         try
         {
-            JsonObject payload = BuildRequest(staged.Uri, includeHudPanels ? input.HudPanels : null);
+            JsonObject payload = BuildRequest(
+                staged?.Uri,
+                input.InlineVideo,
+                includeHudPanels ? input.HudPanels : null);
             using HttpRequestMessage request = new(HttpMethod.Post, DecisionsEndpoint)
             {
                 Content = new StringContent(payload.ToJsonString(), Encoding.UTF8, "application/json")
             };
             request.Headers.Add("x-goog-api-key", apiKey);
 
+            Stopwatch apiWatch = Stopwatch.StartNew();
             using HttpResponseMessage response = await apiHttpClient.SendAsync(request, cancellationToken);
             string raw = await response.Content.ReadAsStringAsync(cancellationToken);
+            apiWatch.Stop();
+            int apiMs = (int)apiWatch.ElapsedMilliseconds;
             if (!response.IsSuccessStatusCode)
             {
                 throw new HttpRequestException(
@@ -141,7 +154,7 @@ public sealed class GeminiDecisionsLegendRecognizer : ILegendRecognizer
 
             try
             {
-                return Read(raw);
+                return Read(raw) with { StageDurationMs = stageMs, ApiDurationMs = apiMs };
             }
             catch (Exception ex) when (ex is JsonException or InvalidOperationException)
             {
@@ -152,7 +165,7 @@ public sealed class GeminiDecisionsLegendRecognizer : ILegendRecognizer
         }
         finally
         {
-            if (staged.UploadedFileName is not null)
+            if (staged?.UploadedFileName is not null)
             {
                 await TryDeleteFileAsync(staged.UploadedFileName);
             }
@@ -184,11 +197,35 @@ public sealed class GeminiDecisionsLegendRecognizer : ILegendRecognizer
         return value;
     }
 
-    internal JsonObject BuildRequest(string videoUri, IReadOnlyList<LegendFrame>? hudPanels)
+    internal JsonObject BuildRequest(string? videoUri, LegendFrame? inlineVideo, IReadOnlyList<LegendFrame>? hudPanels)
     {
         string prompt = includeHudPanels
             ? resources.GeminiHybridDecisionsPrompt
             : resources.GeminiVideoDecisionsPrompt;
+
+        JsonObject videoPart = new()
+        {
+            ["type"] = "video",
+            ["mime_type"] = inlineVideo?.MediaType ?? "video/mp4",
+            ["resolution"] = videoResolution,
+            ["processing"] = new JsonObject
+            {
+                ["type"] = "static",
+                ["fps"] = videoFps
+            }
+        };
+        if (inlineVideo is not null)
+        {
+            videoPart["data"] = Convert.ToBase64String(inlineVideo.Data);
+        }
+        else if (videoUri is not null)
+        {
+            videoPart["uri"] = videoUri;
+        }
+        else
+        {
+            throw new InvalidOperationException("A video URI or inline video payload is required");
+        }
 
         JsonArray input =
         [
@@ -196,18 +233,7 @@ public sealed class GeminiDecisionsLegendRecognizer : ILegendRecognizer
             Text("Reference sheet:"),
             Image(resources.ReferenceSheet, "image/png", "ultra_high"),
             Text("Gameplay clip video:"),
-            new JsonObject
-            {
-                ["type"] = "video",
-                ["uri"] = videoUri,
-                ["mime_type"] = "video/mp4",
-                ["resolution"] = videoResolution,
-                ["processing"] = new JsonObject
-                {
-                    ["type"] = "static",
-                    ["fps"] = videoFps
-                }
-            }
+            videoPart
         ];
 
         if (includeHudPanels && hudPanels is { Count: > 0 })

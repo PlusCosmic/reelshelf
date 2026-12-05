@@ -9,33 +9,41 @@ public static class LegendDetectionEndpoints
 {
     public static void MapLegendDetectionEndpoints(this IEndpointRouteBuilder app)
     {
-        // Admin-only while detection is being trialled: every run is a paid model call.
-        RouteGroupBuilder group = app.MapGroup("legend-detection")
+        // Admin-only endpoints: mutating labels, queueing manual/backfill runs, archiving, deleting evals, setting prices.
+        RouteGroupBuilder adminGroup = app.MapGroup("legend-detection")
             .RequireAuthorization()
             .RequirePermission(Permissions.AdminUsers);
 
-        group.MapGet("clips", GetClipsForReview).WithName("GetLegendDetectionReviewClips");
-        group.MapGet("usage", GetUsage).WithName("GetLegendDetectionUsage");
-        group.MapPost("backfill", Backfill).WithName("BackfillLegendDetection");
-        group.MapPost("archive", ArchiveAllRuns).WithName("ArchiveLegendDetectionRuns");
-        group.MapPost("clips/{clipId:guid}/runs", QueueRun).WithName("QueueLegendDetectionRun");
-        group.MapGet("evals", GetEvals).WithName("GetLegendEvals");
-        group.MapPost("evals", CreateEval).WithName("CreateLegendEval");
-        group.MapDelete("evals/{evalId:guid}", DeleteEval).WithName("DeleteLegendEval");
-        group.MapGet("evals/{evalId:guid}/misses", GetEvalMisses).WithName("GetLegendEvalMisses");
-        group.MapGet("evals/cascade", GetCascade).WithName("GetLegendEvalCascade");
-        group.MapGet("prices", GetPrices).WithName("GetLegendModelPrices");
-        group.MapPut("prices", SetPrice).WithName("SetLegendModelPrice");
-        group.MapGet("clips/{clipId:guid}/runs", GetRuns).WithName("GetLegendDetectionRuns");
-        group.MapPut("clips/{clipId:guid}/label", SetLabel).WithName("SetLegendDetectionLabel");
-        group.MapDelete("clips/{clipId:guid}/label", DeleteLabel).WithName("DeleteLegendDetectionLabel");
-        group.MapGet("baseline", GetBaseline).WithName("GetLegendDetectionBaseline");
-        group.MapPut("labels", SetPlayerLabels).WithName("SetLegendDetectionPlayerLabels");
-        group.MapPost("labels/clear", ClearLabels).WithName("ClearLegendDetectionLabels");
-        group.MapGet("reference-sheet", GetReferenceSheet).WithName("GetLegendDetectionReferenceSheet");
-        group.MapGet("legends", GetLegends).WithName("GetLegendDetectionLegends");
-        group.MapGet("reasoning-efforts", GetReasoningEfforts).WithName("GetLegendDetectionReasoningEfforts");
-        group.MapGet("providers", GetProviders).WithName("GetLegendDetectionProviders");
+        adminGroup.MapGet("clips", GetClipsForReview).WithName("GetLegendDetectionReviewClips");
+        adminGroup.MapGet("usage", GetUsage).WithName("GetLegendDetectionUsage");
+        adminGroup.MapPost("backfill", Backfill).WithName("BackfillLegendDetection");
+        adminGroup.MapPost("archive", ArchiveAllRuns).WithName("ArchiveLegendDetectionRuns");
+        adminGroup.MapPost("clips/{clipId:guid}/runs", QueueRun).WithName("QueueLegendDetectionRun");
+        adminGroup.MapDelete("evals/{evalId:guid}", DeleteEval).WithName("DeleteLegendEval");
+        adminGroup.MapPut("prices", SetPrice).WithName("SetLegendModelPrice");
+        adminGroup.MapGet("clips/{clipId:guid}/runs", GetRuns).WithName("GetLegendDetectionRuns");
+        adminGroup.MapPut("clips/{clipId:guid}/label", SetLabel).WithName("SetLegendDetectionLabel");
+        adminGroup.MapDelete("clips/{clipId:guid}/label", DeleteLabel).WithName("DeleteLegendDetectionLabel");
+        adminGroup.MapGet("baseline", GetBaseline).WithName("GetLegendDetectionBaseline");
+        adminGroup.MapPut("labels", SetPlayerLabels).WithName("SetLegendDetectionPlayerLabels");
+        adminGroup.MapPost("labels/clear", ClearLabels).WithName("ClearLegendDetectionLabels");
+
+        // Admin cookie OR scoped LegendDetection:EvalApiToken bearer credential: read-only dataset/eval inspection
+        // and triggering confirmatory evals without granting access to labels, production runs, or any other API.
+        RouteGroupBuilder evalGroup = app.MapGroup("legend-detection")
+            .RequireAuthorization(LegendEvalAuthentication.AdminOrEvalPolicy)
+            .AddEndpointFilter<RequireAdminOrLegendEvalFilter>();
+
+        evalGroup.MapGet("evals", GetEvals).WithName("GetLegendEvals");
+        evalGroup.MapPost("evals", CreateEval).WithName("CreateLegendEval");
+        evalGroup.MapGet("evals/{evalId:guid}/misses", GetEvalMisses).WithName("GetLegendEvalMisses");
+        evalGroup.MapGet("evals/cascade", GetCascade).WithName("GetLegendEvalCascade");
+        evalGroup.MapGet("eval-dataset", GetEvalDataset).WithName("GetLegendEvalDataset");
+        evalGroup.MapGet("prices", GetPrices).WithName("GetLegendModelPrices");
+        evalGroup.MapGet("reference-sheet", GetReferenceSheet).WithName("GetLegendDetectionReferenceSheet");
+        evalGroup.MapGet("legends", GetLegends).WithName("GetLegendDetectionLegends");
+        evalGroup.MapGet("reasoning-efforts", GetReasoningEfforts).WithName("GetLegendDetectionReasoningEfforts");
+        evalGroup.MapGet("providers", GetProviders).WithName("GetLegendDetectionProviders");
     }
 
     public static async Task<List<LegendDetectionReviewClip>> GetClipsForReview(LegendDetectionService service)
@@ -74,16 +82,22 @@ public static class LegendDetectionEndpoints
         return await service.GetEvalsAsync();
     }
 
+    /// <summary>Every labelled clip with its media URLs and ground-truth labels, for offline eval harnesses.</summary>
+    public static async Task<List<LegendEvalDatasetClip>> GetEvalDataset(LegendDetectionService service)
+    {
+        return await service.GetEvalDatasetAsync();
+    }
+
     /// <summary>
     /// Runs a provider, model and reasoning effort on every labelled clip; the options work as in
     /// <see cref="QueueLegendDetectionRunRequest"/>.
     /// </summary>
     public static async Task<LegendEvalCreatedResponse> CreateEval(
         QueueLegendDetectionRunRequest request,
-        AuthenticatedUser user,
+        AuthenticatedUser? user,
         LegendDetectionService service)
     {
-        return await service.CreateEvalAsync(request.Provider, request.Model, request.ReasoningEffort, user.Id);
+        return await service.CreateEvalAsync(request.Provider, request.Model, request.ReasoningEffort, user?.Id);
     }
 
     /// <summary>Deletes an eval with its runs, including any still queued.</summary>
@@ -211,6 +225,18 @@ public sealed record LegendDetectionBackfillResponse(int Queued);
 public sealed record LegendDetectionArchiveResponse(int Archived);
 
 public sealed record LegendEvalCreatedResponse(Guid EvalId, int Queued);
+
+/// <summary>A labelled clip exported for offline evaluation (no account/owner details).</summary>
+public sealed record LegendEvalDatasetClip(
+    Guid ClipId,
+    string Title,
+    int? LengthSeconds,
+    ClipVideoStatus VideoStatus,
+    string? VideoUrl,
+    List<string> FrameUrls,
+    string? PlayerLegend,
+    List<string> TeammateLegends,
+    DateTimeOffset LabelledAt);
 
 /// <summary>
 /// One eval's results. <c>Scored</c> counts finished runs on clips that are still labelled, which
