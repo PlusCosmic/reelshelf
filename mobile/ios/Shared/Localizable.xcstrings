@@ -623,7 +623,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Your library has no room for more clips right now. Move clips to the bin to make room."
+            "value": "Your library has no room for more clips right now."
           }
         }
       }

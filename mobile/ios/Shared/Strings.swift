@@ -153,7 +153,7 @@ enum L10n {
     static var uploadStageFailed: String { String(localized: "upload.stageFailed", defaultValue: "Those videos couldn't be opened. Try again.") }
     static func uploadQueued(_ count: Int) -> String { String(localized: "upload.queued", defaultValue: "Uploading \(clipCount(count)).") }
     static var libraryFullTitle: String { String(localized: "libraryFull.title", defaultValue: "Library full") }
-    static var libraryFullBody: String { String(localized: "libraryFull.body", defaultValue: "Your library has no room for more clips right now. Move clips to the bin to make room.") }
+    static var libraryFullBody: String { String(localized: "libraryFull.body", defaultValue: "Your library has no room for more clips right now.") }
     static var trimTitle: String { String(localized: "trim.title", defaultValue: "Trim") }
     static var trimStart: String { String(localized: "trim.start", defaultValue: "Start") }
     static var trimEnd: String { String(localized: "trim.end", defaultValue: "End") }

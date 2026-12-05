@@ -47,10 +47,13 @@ final class SaveToPhotosActivity: UIActivity {
 
     override var activityViewController: UIViewController? {
         // UIKit asks for this on the main thread.
-        MainActor.assumeIsolated {
+        let activity = FinishingActivity(activity: self)
+        let videoID = videoID
+        let tokens = tokens
+        return MainActor.assumeIsolated {
             let model = SaveToPhotosModel(videoID: videoID, tokens: tokens)
-            let view = SaveToPhotosView(model: model) { [weak self] saved in
-                self?.activityDidFinish(saved)
+            let view = SaveToPhotosView(model: model) { saved in
+                activity.activity.activityDidFinish(saved)
             }
             .reelshelfTheme(AppModel.shared.colorScheme, appearance: AppModel.shared.appearance)
             let controller = UIHostingController(rootView: view)
@@ -58,6 +61,11 @@ final class SaveToPhotosActivity: UIActivity {
             return controller
         }
     }
+}
+
+/// The activity, handed to the main actor where UIKit already calls it.
+private struct FinishingActivity: @unchecked Sendable {
+    let activity: UIActivity
 }
 
 @MainActor @Observable

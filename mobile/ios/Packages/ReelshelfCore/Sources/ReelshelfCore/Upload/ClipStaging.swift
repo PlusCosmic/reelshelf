@@ -18,7 +18,9 @@ public struct StagedClip: Identifiable, Equatable, Sendable {
 
 public enum ClipStager {
     /// Copies the movie an item provider holds into the store. The file is streamed to disk by the system and
-    /// copied, never read into memory, which keeps the Share Extension within its memory limit.
+    /// copied, never read into memory, which keeps the Share Extension within its memory limit. On the main actor,
+    /// where the picker and the extension context hand providers over.
+    @MainActor
     public static func stage(_ provider: NSItemProvider, store: UploadJobStore) async throws -> StagedClip {
         let id = UUID()
         let type = provider.registeredTypeIdentifiers

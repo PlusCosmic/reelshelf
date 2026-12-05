@@ -1,0 +1,40 @@
+# Reelshelf for iPhone
+
+The iOS app (`App/`), its Share Extension (`ShareExtension/`), and the code they share.
+
+| Path | What |
+| --- | --- |
+| `Packages/ReelshelfAPI` | Swift OpenAPI Generator client (`Sources/ReelshelfAPI/Generated`, never hand-edited) and the middleware every request goes through (`X-Reelshelf-Client`, the app session's bearer token, 426 handling). |
+| `Packages/ReelshelfCore` | Everything that isn't a view: colour schemes, book cloths, gaming nights, PKCE and Sign in with Apple's nonce, AV1/HLS source choice, plan budgeting and trimming, and the background upload queue. Builds and tests on macOS. |
+| `Shared/` | SwiftUI both targets compile: theme, components, upload sheet, trimmer, game search, and every string (`Strings.swift` → `Localizable.xcstrings`). |
+| `App/`, `ShareExtension/` | The two targets. |
+| `project.yml` | XcodeGen spec for the committed `Reelshelf.xcodeproj`. |
+
+## Checks
+
+```sh
+swift test --package-path Packages/ReelshelfAPI
+swift test --package-path Packages/ReelshelfCore
+```
+
+Opening `Reelshelf.xcodeproj` in Xcode builds and runs the app; CI (`.github/workflows/mobile-ios.yml`) builds both
+targets and runs the app's tests on a simulator.
+
+## Generated files
+
+CI regenerates these and fails on any difference:
+
+- API client: `scripts/generate-api-client.sh` (from `frontend/src/api-client/Reelshelf.json`, generator pinned in
+  `Tools/OpenAPIGenerator`). Run it after `bun run generate:api-client`; add an operation the app needs to
+  `Packages/ReelshelfAPI/openapi-generator-config.yaml`.
+- Strings catalog: `python3 scripts/generate-strings-catalog.py` after changing `Shared/Strings.swift`.
+- Xcode project: `xcodegen generate` after changing `project.yml` or adding files.
+
+## Uploads
+
+The app and the Share Extension queue clips as JSON jobs in the App Group container (`group.app.reelshelf.ios`), each
+moved through `UploadMachine` (hash, prepare, presign, send parts, complete) by `UploadEngine`. Parts are written to
+their own files and sent by a background `URLSession` (`app.reelshelf.ios.uploads`, and
+`app.reelshelf.ios.uploads.share` for the extension), so uploads finish after either process is gone; iOS wakes the
+app to complete them. A passthrough trim the extension makes that comes out more than a second over the plan's limit
+is left as `needsReencode` for the app to re-encode on its next launch.

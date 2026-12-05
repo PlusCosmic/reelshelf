@@ -10,48 +10,13 @@ struct SignInView: View {
     @State private var legalPage: URL?
 
     var body: some View {
-        let layout = SignInLayout(lastUsed: model.preferences.lastProvider)
         ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                Spacer(minLength: 96)
-                Eyebrow(text: layout.isReturning ? L10n.signInReturningEyebrow : L10n.signInEyebrow)
-                    .padding(.bottom, 8)
-                Text(L10n.signInTitle)
-                    .font(Typography.display)
-                    .padding(.bottom, 32)
-
-                switch layout {
-                case let .firstVisit(providers):
-                    VStack(spacing: 8) {
-                        ForEach(providers) { provider in
-                            ProviderButton(provider: provider, busy: busy == provider) { signIn(provider) }
-                        }
-                    }
-                case let .returning(lastUsed, others):
-                    VStack(spacing: 8) {
-                        ProviderButton(provider: lastUsed, busy: busy == lastUsed, lastUsed: true) { signIn(lastUsed) }
-                        OrDivider(text: L10n.signInOtherProviders)
-                            .padding(.vertical, 8)
-                        HStack(spacing: 8) {
-                            ForEach(others) { provider in
-                                ProviderButton(provider: provider, busy: busy == provider, iconOnly: true) { signIn(provider) }
-                            }
-                        }
-                    }
-                }
-
-                if let error {
-                    InlineMessage(text: error).padding(.top, 16)
-                }
-
-                Text(legalText)
-                    .font(.footnote)
-                    .foregroundStyle(palette.fgSoft)
-                    .tint(palette.accent)
-                    .padding(.top, 32)
-            }
-            .padding(.horizontal, 24)
-            .disabled(busy != nil)
+            SignInPanel(
+                layout: SignInLayout(lastUsed: model.preferences.lastProvider),
+                busy: busy,
+                error: error,
+                onSignIn: signIn
+            )
         }
         .background(palette.bg.ignoresSafeArea())
         .environment(\.openURL, OpenURLAction { url in
@@ -61,10 +26,6 @@ struct SignInView: View {
         .sheet(item: $legalPage) { url in
             SafariView(url: url).ignoresSafeArea()
         }
-    }
-
-    private var legalText: AttributedString {
-        (try? AttributedString(markdown: L10n.signInLegal)) ?? AttributedString(L10n.signInLegal)
     }
 
     private func signIn(_ provider: SignInProvider) {
@@ -83,6 +44,62 @@ struct SignInView: View {
                 }
             }
         }
+    }
+}
+
+/// The sign-in screen's content: eyebrow, title, the providers in the layout's order, and the legal line.
+struct SignInPanel: View {
+    let layout: SignInLayout
+    let busy: SignInProvider?
+    let error: String?
+    let onSignIn: (SignInProvider) -> Void
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Spacer(minLength: 96)
+            Eyebrow(text: layout.isReturning ? L10n.signInReturningEyebrow : L10n.signInEyebrow)
+                .padding(.bottom, 8)
+            Text(L10n.signInTitle)
+                .font(Typography.display)
+                .padding(.bottom, 32)
+
+            switch layout {
+            case let .firstVisit(providers):
+                VStack(spacing: 8) {
+                    ForEach(providers) { provider in
+                        ProviderButton(provider: provider, busy: busy == provider) { onSignIn(provider) }
+                    }
+                }
+            case let .returning(lastUsed, others):
+                VStack(spacing: 8) {
+                    ProviderButton(provider: lastUsed, busy: busy == lastUsed, lastUsed: true) { onSignIn(lastUsed) }
+                    OrDivider(text: L10n.signInOtherProviders)
+                        .padding(.vertical, 8)
+                    HStack(spacing: 8) {
+                        ForEach(others) { provider in
+                            ProviderButton(provider: provider, busy: busy == provider, iconOnly: true) { onSignIn(provider) }
+                        }
+                    }
+                }
+            }
+
+            if let error {
+                InlineMessage(text: error).padding(.top, 16)
+            }
+
+            Text(legalText)
+                .font(.footnote)
+                .foregroundStyle(palette.fgSoft)
+                .tint(palette.accent)
+                .padding(.top, 32)
+        }
+        .padding(.horizontal, 24)
+        .disabled(busy != nil)
+    }
+
+    private var legalText: AttributedString {
+        (try? AttributedString(markdown: L10n.signInLegal)) ?? AttributedString(L10n.signInLegal)
     }
 }
 
