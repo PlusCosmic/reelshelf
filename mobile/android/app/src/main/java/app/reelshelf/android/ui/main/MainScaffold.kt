@@ -72,8 +72,9 @@ fun MainScaffold() {
     val messenger = remember(snackbar, scope) { Messenger(snackbar, scope) }
 
     val onPlayer = destination?.hasRoute<PlayerRoute>() == true
-    val bookId = entry?.takeIf { destination?.hasRoute<BookRoute>() == true }?.toRoute<BookRoute>()?.id
-    val showFab = destination?.hasRoute<ShelfRoute>() == true || bookId != null
+    val onBook = destination?.hasRoute<BookRoute>() == true
+    val bookId = entry?.takeIf { onBook }?.toRoute<BookRoute>()?.id
+    val showFab = destination?.hasRoute<ShelfRoute>() == true || onBook
 
     var preferredBook by rememberSaveable { mutableStateOf<String?>(null) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MAX_PICKED)) { uris: List<Uri> ->
@@ -109,7 +110,13 @@ fun MainScaffold() {
                 startDestination = ShelfRoute,
                 modifier = Modifier.padding(padding).consumeWindowInsets(padding),
             ) {
-                composable<ShelfRoute> { ShelfScreen(onOpenBook = { nav.navigate(BookRoute(it)) }) }
+                composable<ShelfRoute> {
+                    ShelfScreen(
+                        onOpenBook = { nav.navigate(BookRoute(it)) },
+                        onOpenAllClips = { nav.navigate(BookRoute(null)) },
+                        onOpenClip = { nav.navigate(PlayerRoute(it)) },
+                    )
+                }
                 composable<BookRoute> { backStack ->
                     BookScreen(
                         bookId = backStack.toRoute<BookRoute>().id,

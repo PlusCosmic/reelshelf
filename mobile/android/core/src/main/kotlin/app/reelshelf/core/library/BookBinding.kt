@@ -3,6 +3,8 @@ package app.reelshelf.core.library
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
+import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 /**
  * How a game's book is bound on the shelf: a port of the website's `frontend/src/shared/utils/bookStyle.ts`, so a
@@ -65,6 +67,15 @@ object BookStyle {
         }
     }
 
+    /** Standing spine size in dp on a phone shelf: busier games are thicker, heights vary like a real shelf. */
+    fun spineSize(id: String, clipCount: Int): ShelfSpineSize {
+        val clamped = min(max(clipCount, 0), 300).toDouble()
+        val fullness = sqrt(clamped / 300.0)
+        val widthDp = (46.0 + 18.0 * fullness).roundToInt()
+        val heightDp = 114 + (hashBookId(id) % 28L).toInt()
+        return ShelfSpineSize(widthDp = widthDp, heightDp = heightDp)
+    }
+
     internal fun relativeLuminance(hex: String): Double {
         fun channel(offset: Int): Double {
             val value = hex.substring(offset, offset + 2).toInt(16) / 255.0
@@ -78,6 +89,8 @@ object BookStyle {
 
 data class SpineTitle(val series: String?, val title: String)
 
+data class ShelfSpineSize(val widthDp: Int, val heightDp: Int)
+
 /** `m:ss`, or `h:mm:ss` from an hour, as the website shows clip lengths. */
 fun formatDuration(seconds: Double): String {
     val safe = max(0.0, seconds).toLong()
@@ -88,5 +101,19 @@ fun formatDuration(seconds: Double): String {
         "%d:%02d:%02d".format(hours, minutes, secs)
     } else {
         "%d:%02d".format(minutes, secs)
+    }
+}
+
+/** Short total duration for the shelf header ("48 min", "18 hr 40 min", "< 1 min"). */
+fun formatShelfDuration(seconds: Long): String {
+    if (seconds <= 0L) return "0 min"
+    if (seconds < 60L) return "< 1 min"
+    val totalMinutes = seconds / 60L
+    val hours = totalMinutes / 60L
+    val minutes = totalMinutes % 60L
+    return when {
+        hours == 0L -> "$totalMinutes min"
+        minutes == 0L -> "$hours hr"
+        else -> "$hours hr $minutes min"
     }
 }

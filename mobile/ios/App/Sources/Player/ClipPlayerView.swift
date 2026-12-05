@@ -43,12 +43,12 @@ struct ClipPlayerView: View {
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(clip.video.title).font(Typography.title)
-                    Text(clip.createdAt.formatted(date: .abbreviated, time: .shortened))
+                    Text(metadataLine)
                         .font(.footnote)
                         .foregroundStyle(palette.fgSoft)
                 }
                 Spacer()
-                HStack(spacing: 4) {
+                HStack(spacing: 8) {
                     iconButton(L10n.playerRename, systemImage: "pencil") {
                         newTitle = clip.video.title
                         renaming = true
@@ -56,7 +56,7 @@ struct ClipPlayerView: View {
                     iconButton(L10n.playerShare, systemImage: "square.and.arrow.up") {
                         Task { await share() }
                     }
-                    iconButton(L10n.playerMoveToBin, systemImage: "trash") {
+                    iconButton(L10n.playerMoveToBin, systemImage: "trash", destructive: true) {
                         Task { await moveToBin() }
                     }
                 }
@@ -67,6 +67,7 @@ struct ClipPlayerView: View {
         .padding(16)
         .background(palette.bg)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.visible, for: .navigationBar)
         .task { await start() }
         .onDisappear {
             player?.pause()
@@ -85,13 +86,29 @@ struct ClipPlayerView: View {
         .toast($toast)
     }
 
-    private func iconButton(_ label: String, systemImage: String, action: @escaping () -> Void) -> some View {
+    private var metadataLine: String {
+        var parts = [clip.createdAt.formatted(.relative(presentation: .named))]
+        if let legend = clip.legend, !legend.isEmpty {
+            parts.append(legend)
+        }
+        parts.append(BookStyle.formatDuration(Double(clip.video.durationSeconds)))
+        return parts.joined(separator: " · ")
+    }
+
+    private func iconButton(_ label: String, systemImage: String, destructive: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: systemImage)
-                .font(.system(size: 17, weight: .medium))
-                .frame(width: 40, height: 40)
-                .background(palette.surface, in: Circle())
-                .overlay(Circle().stroke(palette.line))
+                .font(.system(size: 16, weight: .medium))
+                .foregroundStyle(destructive ? palette.danger : palette.fg)
+                .frame(width: 38, height: 38)
+                .background(
+                    destructive ? palette.danger.opacity(0.08) : palette.surface,
+                    in: RoundedRectangle(cornerRadius: 8)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8)
+                        .stroke(destructive ? palette.danger.opacity(0.35) : palette.line, lineWidth: 1)
+                )
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
@@ -108,9 +125,13 @@ struct ClipPlayerView: View {
             return
         }
 
+        let client = model.client
+        let clipID = clip.clipId
         if let fallback = choice.fallback {
-            let client = model.client
             Task.detached { _ = try? await client.reportPlaybackFallback(body: .json(fallback)) }
+        }
+        if !clip.isViewed {
+            Task.detached { _ = try? await client.markVideoAsViewed(path: .init(clipId: clipID)) }
         }
 
         let player = AVPlayer(url: url)

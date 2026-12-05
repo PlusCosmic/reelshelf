@@ -26,9 +26,11 @@ filter:
     - GetUserGameCategories
     - SearchGames
     - AddGameCategoryFromIgdb
+    - GetClipLibrary
     - GetClips
     - GetVideoById
     - ShareVideo
+    - MarkVideoAsViewed
     - GetClipLegends
     - UpdateClipTitle
     - GetClipBin

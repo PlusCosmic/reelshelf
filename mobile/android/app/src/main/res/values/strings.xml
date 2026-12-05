@@ -18,6 +18,10 @@
         <item quantity="one">%1$s clip</item>
         <item quantity="other">%1$s clips</item>
     </plurals>
+    <plurals name="game_count">
+        <item quantity="one">%1$s game</item>
+        <item quantity="other">%1$s games</item>
+    </plurals>
 
     <!-- Sign-in -->
     <string name="sign_in_eyebrow">Sign in or create an account</string>
@@ -44,7 +48,6 @@
     <string name="onboarding_username_submit">Use this username</string>
     <string name="onboarding_email_eyebrow">One more thing</string>
     <string name="onboarding_email_title">Where should we reach you?</string>
-    <string name="onboarding_email_copy">Only for things about your account, like a new sign-in being linked or a warning before any clips are deleted. No newsletters.</string>
     <string name="onboarding_email_submit">Use this address</string>
     <string name="username_label">Username</string>
     <string name="username_invalid">2 to 32 letters, numbers, underscores or full stops.</string>
@@ -66,15 +69,23 @@
 
     <!-- Shelf -->
     <string name="shelf_title">Your shelf</string>
+    <string name="shelf_summary">%1$s · %2$s · %3$s</string>
     <string name="shelf_empty_title">Your shelf is empty</string>
-    <string name="shelf_empty_body">Add clips with the + button and their game joins the shelf.</string>
+    <string name="shelf_empty_body">Add a game, then add your clips with the + button.</string>
     <string name="shelf_load_failed">Your library didn\'t load.</string>
     <string name="shelf_igdb_credit">Game covers and data from IGDB</string>
+    <string name="shelf_recent_clips">Recent clips</string>
+    <string name="shelf_all_clips">All clips</string>
+    <string name="shelf_no_recent_clips">No clips on your shelf yet.</string>
+    <string name="shelf_book_empty">Empty</string>
 
     <!-- Book -->
+    <string name="all_clips_title">All clips</string>
     <string name="book_empty">No clips in this book yet</string>
     <string name="book_load_failed">Your clips didn\'t load.</string>
-    <string name="book_any_legend">Any legend</string>
+    <string name="book_any_legend">All</string>
+    <string name="book_all_legends_count">All (%1$s)</string>
+    <string name="book_legend_count">%1$s (%2$s)</string>
     <string name="clip_processing">Processing</string>
     <string name="clip_processing_percent">Processing %1$d%%</string>
     <string name="clip_failed">Didn\'t process</string>

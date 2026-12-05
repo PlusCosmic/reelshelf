@@ -6,7 +6,7 @@ import kotlinx.serialization.Serializable
 data object ShelfRoute
 
 @Serializable
-data class BookRoute(val id: String)
+data class BookRoute(val id: String? = null)
 
 @Serializable
 data object BinRoute

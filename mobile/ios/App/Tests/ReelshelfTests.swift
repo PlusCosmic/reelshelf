@@ -16,6 +16,9 @@ import Testing
             ("saveToPhotos.title", L10n.saveToPhotosTitle),
             ("signIn.continueWith", L10n.signInContinueWith("Apple")),
             ("common.clips.other", L10n.clipCount(3)),
+            ("shelf.summary", L10n.shelfSummary(games: 4, clips: 64, duration: "48 min")),
+            ("shelf.recentClips", L10n.shelfRecentClips),
+            ("shelf.allClips", L10n.shelfAllClips),
             ("bin.intro", L10n.binIntro(28)),
         ]
         for sample in samples {

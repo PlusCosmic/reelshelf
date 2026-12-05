@@ -12,6 +12,9 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `GET /api/auth/providers`.
     /// - Remark: Generated from `#/paths//api/auth/providers/get(GetAuthProviders)`.
     func getAuthProviders(_ input: Operations.GetAuthProviders.Input) async throws -> Operations.GetAuthProviders.Output
+    /// - Remark: HTTP `GET /api/clips/library`.
+    /// - Remark: Generated from `#/paths//api/clips/library/get(GetClipLibrary)`.
+    func getClipLibrary(_ input: Operations.GetClipLibrary.Input) async throws -> Operations.GetClipLibrary.Output
     /// - Remark: HTTP `GET /api/clips`.
     /// - Remark: Generated from `#/paths//api/clips/get(GetClips)`.
     func getClips(_ input: Operations.GetClips.Input) async throws -> Operations.GetClips.Output
@@ -27,6 +30,9 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `POST /api/clips/videos/{clipId}/share`.
     /// - Remark: Generated from `#/paths//api/clips/videos/{clipId}/share/post(ShareVideo)`.
     func shareVideo(_ input: Operations.ShareVideo.Input) async throws -> Operations.ShareVideo.Output
+    /// - Remark: HTTP `POST /api/clips/videos/{clipId}/view`.
+    /// - Remark: Generated from `#/paths//api/clips/videos/{clipId}/view/post(MarkVideoAsViewed)`.
+    func markVideoAsViewed(_ input: Operations.MarkVideoAsViewed.Input) async throws -> Operations.MarkVideoAsViewed.Output
     /// - Remark: HTTP `GET /api/clips/legends`.
     /// - Remark: Generated from `#/paths//api/clips/legends/get(GetClipLegends)`.
     func getClipLegends(_ input: Operations.GetClipLegends.Input) async throws -> Operations.GetClipLegends.Output
@@ -120,6 +126,11 @@ extension APIProtocol {
     public func getAuthProviders(headers: Operations.GetAuthProviders.Input.Headers = .init()) async throws -> Operations.GetAuthProviders.Output {
         try await getAuthProviders(Operations.GetAuthProviders.Input(headers: headers))
     }
+    /// - Remark: HTTP `GET /api/clips/library`.
+    /// - Remark: Generated from `#/paths//api/clips/library/get(GetClipLibrary)`.
+    public func getClipLibrary(headers: Operations.GetClipLibrary.Input.Headers = .init()) async throws -> Operations.GetClipLibrary.Output {
+        try await getClipLibrary(Operations.GetClipLibrary.Input(headers: headers))
+    }
     /// - Remark: HTTP `GET /api/clips`.
     /// - Remark: Generated from `#/paths//api/clips/get(GetClips)`.
     public func getClips(
@@ -170,6 +181,11 @@ extension APIProtocol {
             path: path,
             headers: headers
         ))
+    }
+    /// - Remark: HTTP `POST /api/clips/videos/{clipId}/view`.
+    /// - Remark: Generated from `#/paths//api/clips/videos/{clipId}/view/post(MarkVideoAsViewed)`.
+    public func markVideoAsViewed(path: Operations.MarkVideoAsViewed.Input.Path) async throws -> Operations.MarkVideoAsViewed.Output {
+        try await markVideoAsViewed(Operations.MarkVideoAsViewed.Input(path: path))
     }
     /// - Remark: HTTP `GET /api/clips/legends`.
     /// - Remark: Generated from `#/paths//api/clips/legends/get(GetClipLegends)`.

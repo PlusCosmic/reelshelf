@@ -124,7 +124,7 @@ private fun EmailStep(user: CurrentUserResponse) {
     Step(
         eyebrow = stringResource(R.string.onboarding_email_eyebrow),
         title = stringResource(R.string.onboarding_email_title),
-        copy = stringResource(R.string.onboarding_email_copy),
+        copy = null,
     ) {
         OutlinedTextField(
             value = email,

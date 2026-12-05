@@ -40,6 +40,7 @@
 		B81FEB3B9F887715ADC0208E /* Components.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2DAC4C87EE4DFC2ECC430FB /* Components.swift */; };
 		BDBD3CC7F5C08F18A665020E /* ReelshelfCore in Frameworks */ = {isa = PBXBuildFile; productRef = 2C9FFF78D2EC7C6C1CCE0BAF /* ReelshelfCore */; };
 		BDCD77A378318B451BADAC0F /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 6F409AD0A840082B683E66FB /* PrivacyInfo.xcprivacy */; };
+		BF03638E3D6340C1B4FCE764 /* BookcaseView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD8F702722E340097F074F6C /* BookcaseView.swift */; };
 		C1C0018B5EAC568BB3EA7C2E /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 2CBDF7A5098B64782E8FD6AE /* Localizable.xcstrings */; };
 		C4656D0A7D43C405EB84E9F3 /* ShareRootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E15346EF1AA128792A4058BC /* ShareRootView.swift */; };
 		D19D2C4DBD81D06DFAF0F02E /* AppEnvironment.swift in Sources */ = {isa = PBXBuildFile; fileRef = 98192F0DDC7A373CF83A1799 /* AppEnvironment.swift */; };
@@ -113,6 +114,7 @@
 		B51C7A3F52BEE1218AC17AC7 /* ReelshelfCore */ = {isa = PBXFileReference; lastKnownFileType = folder; name = ReelshelfCore; path = Packages/ReelshelfCore; sourceTree = SOURCE_ROOT; };
 		B7E2EBB835DF8E3897A6D20D /* UploadCenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UploadCenter.swift; sourceTree = "<group>"; };
 		C63DAA6786F44B0B5ACA012E /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		CD8F702722E340097F074F6C /* BookcaseView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BookcaseView.swift; sourceTree = "<group>"; };
 		CEBD38B6055ED987A53D3ED8 /* SignInCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SignInCoordinator.swift; sourceTree = "<group>"; };
 		DFF7657C96852894ABE12729 /* ReelshelfApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReelshelfApp.swift; sourceTree = "<group>"; };
 		E15346EF1AA128792A4058BC /* ShareRootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareRootView.swift; sourceTree = "<group>"; };
@@ -197,6 +199,7 @@
 			isa = PBXGroup;
 			children = (
 				322F60D7D6887E6BBD58C4F9 /* BinView.swift */,
+				CD8F702722E340097F074F6C /* BookcaseView.swift */,
 				0AD59A4C580496E138435C8E /* BookView.swift */,
 				2D58B085BC4DAC1555B23A91 /* MainTabView.swift */,
 				A8DB4B8B17DF147141562F20 /* ShelfView.swift */,
@@ -459,6 +462,7 @@
 				D58CF95930B26F5B5CC8E370 /* AppModel.swift in Sources */,
 				022CE99935C5ACA85D67D214 /* BinView.swift in Sources */,
 				F391352EAF0B081D7E03714D /* BookView.swift in Sources */,
+				BF03638E3D6340C1B4FCE764 /* BookcaseView.swift in Sources */,
 				E72987B2FF19E92BC6FBA9C1 /* ClipPlayerView.swift in Sources */,
 				B81FEB3B9F887715ADC0208E /* Components.swift in Sources */,
 				37400ABA44CEA2C44AC3F349 /* MainTabView.swift in Sources */,

@@ -20,6 +20,12 @@ enum L10n {
             : String(localized: "common.clips.other", defaultValue: "\(count.formatted()) clips")
     }
 
+    static func gameCount(_ count: Int) -> String {
+        count == 1
+            ? String(localized: "common.games.one", defaultValue: "1 game")
+            : String(localized: "common.games.other", defaultValue: "\(count.formatted()) games")
+    }
+
     // MARK: Update required
 
     static var updateTitle: String { String(localized: "update.title", defaultValue: "Update Reelshelf") }
@@ -75,19 +81,29 @@ enum L10n {
     // MARK: Shelf and books
 
     static var shelfTitle: String { String(localized: "shelf.title", defaultValue: "Your shelf") }
+    static func shelfSummary(games: Int, clips: Int, duration: String) -> String {
+        String(localized: "shelf.summary", defaultValue: "\(gameCount(games)) · \(clipCount(clips)) · \(duration)")
+    }
     static var shelfEmptyTitle: String { String(localized: "shelf.empty.title", defaultValue: "Nothing on the shelf yet.") }
     static var shelfEmptyBody: String { String(localized: "shelf.empty.body", defaultValue: "Add a game, then add your clips to it.") }
     static var shelfLoadFailed: String { String(localized: "shelf.loadFailed", defaultValue: "Your library didn't load. Try again.") }
     static var shelfIGDB: String { String(localized: "shelf.igdb", defaultValue: "Game covers and data from IGDB") }
+    static var shelfRecentClips: String { String(localized: "shelf.recentClips", defaultValue: "Recent clips") }
+    static var shelfAllClips: String { String(localized: "shelf.allClips", defaultValue: "All clips") }
+    static var shelfNoRecentClips: String { String(localized: "shelf.noRecentClips", defaultValue: "No clips on your shelf yet.") }
+    static var shelfBookEmpty: String { String(localized: "shelf.bookEmpty", defaultValue: "Empty") }
     static var addClips: String { String(localized: "shelf.addClips", defaultValue: "Add clips") }
     static var addGame: String { String(localized: "addGame.title", defaultValue: "Add a game") }
     static var addGameSearch: String { String(localized: "addGame.search", defaultValue: "Search games") }
     static var addGameNoResults: String { String(localized: "addGame.noResults", defaultValue: "No games match that.") }
     static var addGameSearchFailed: String { String(localized: "addGame.searchFailed", defaultValue: "Search didn't finish. Try again.") }
     static var addGameFailed: String { String(localized: "addGame.failed", defaultValue: "That game wasn't added. Try again.") }
+    static var allClipsTitle: String { String(localized: "allClips.title", defaultValue: "All clips") }
     static var bookEmpty: String { String(localized: "book.empty", defaultValue: "No clips in this book yet.") }
     static var bookLoadFailed: String { String(localized: "book.loadFailed", defaultValue: "These clips didn't load. Try again.") }
-    static var bookAllLegends: String { String(localized: "book.allLegends", defaultValue: "All legends") }
+    static var bookAllLegends: String { String(localized: "book.allLegends", defaultValue: "All") }
+    static func bookAllLegendsCount(_ count: Int) -> String { String(localized: "book.allLegendsCount", defaultValue: "All (\(count.formatted()))") }
+    static func bookLegendCount(_ legend: String, _ count: Int) -> String { String(localized: "book.legendCount", defaultValue: "\(legend) (\(count.formatted()))") }
     static var clipUploading: String { String(localized: "clip.uploading", defaultValue: "Uploading…") }
     static var clipGettingReady: String { String(localized: "clip.gettingReady", defaultValue: "Getting it ready…") }
     static func clipGettingReadyProgress(_ percent: Int) -> String { String(localized: "clip.gettingReadyProgress", defaultValue: "Getting it ready · \(percent.formatted())%") }

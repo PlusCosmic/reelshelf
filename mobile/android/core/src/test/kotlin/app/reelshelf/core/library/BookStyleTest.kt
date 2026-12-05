@@ -49,4 +49,19 @@ class BookStyleTest {
         assertEquals("1:02:05", formatDuration(3725.0))
         assertEquals("0:00", formatDuration(-4.0))
     }
+
+    @Test
+    fun `spine sizes scale with clip count and shelf durations stay compact`() {
+        val empty = BookStyle.spineSize("a", 0)
+        val full = BookStyle.spineSize("a", 300)
+        assertEquals(46, empty.widthDp)
+        assertEquals(64, full.widthDp)
+        assertEquals(empty.heightDp, full.heightDp)
+
+        assertEquals("0 min", formatShelfDuration(0))
+        assertEquals("< 1 min", formatShelfDuration(42))
+        assertEquals("48 min", formatShelfDuration(48 * 60))
+        assertEquals("1 hr", formatShelfDuration(3600))
+        assertEquals("18 hr 40 min", formatShelfDuration(18 * 3600 + 40 * 60))
+    }
 }

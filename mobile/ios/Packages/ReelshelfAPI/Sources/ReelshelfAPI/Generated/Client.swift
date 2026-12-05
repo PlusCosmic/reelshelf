@@ -93,6 +93,64 @@ public struct Client: APIProtocol {
             }
         )
     }
+    /// - Remark: HTTP `GET /api/clips/library`.
+    /// - Remark: Generated from `#/paths//api/clips/library/get(GetClipLibrary)`.
+    public func getClipLibrary(_ input: Operations.GetClipLibrary.Input) async throws -> Operations.GetClipLibrary.Output {
+        try await client.send(
+            input: input,
+            forOperation: Operations.GetClipLibrary.id,
+            serializer: { input in
+                let path = try converter.renderedPath(
+                    template: "/api/clips/library",
+                    parameters: []
+                )
+                var request: HTTPTypes.HTTPRequest = .init(
+                    soar_path: path,
+                    method: .get
+                )
+                suppressMutabilityWarning(&request)
+                converter.setAcceptHeader(
+                    in: &request.headerFields,
+                    contentTypes: input.headers.accept
+                )
+                return (request, nil)
+            },
+            deserializer: { response, responseBody in
+                switch response.status.code {
+                case 200:
+                    let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
+                    let body: Operations.GetClipLibrary.Output.Ok.Body
+                    let chosenContentType = try converter.bestContentType(
+                        received: contentType,
+                        options: [
+                            "application/json"
+                        ]
+                    )
+                    switch chosenContentType {
+                    case "application/json":
+                        body = try await converter.getResponseBodyAsJSON(
+                            Components.Schemas.ClipLibraryResponse.self,
+                            from: responseBody,
+                            transforming: { value in
+                                .json(value)
+                            }
+                        )
+                    default:
+                        preconditionFailure("bestContentType chose an invalid content type.")
+                    }
+                    return .ok(.init(body: body))
+                default:
+                    return .undocumented(
+                        statusCode: response.status.code,
+                        .init(
+                            headerFields: response.headerFields,
+                            body: responseBody
+                        )
+                    )
+                }
+            }
+        )
+    }
     /// - Remark: HTTP `GET /api/clips`.
     /// - Remark: Generated from `#/paths//api/clips/get(GetClips)`.
     public func getClips(_ input: Operations.GetClips.Input) async throws -> Operations.GetClips.Output {
@@ -530,6 +588,44 @@ public struct Client: APIProtocol {
                         preconditionFailure("bestContentType chose an invalid content type.")
                     }
                     return .ok(.init(body: body))
+                case 404:
+                    return .notFound(.init())
+                default:
+                    return .undocumented(
+                        statusCode: response.status.code,
+                        .init(
+                            headerFields: response.headerFields,
+                            body: responseBody
+                        )
+                    )
+                }
+            }
+        )
+    }
+    /// - Remark: HTTP `POST /api/clips/videos/{clipId}/view`.
+    /// - Remark: Generated from `#/paths//api/clips/videos/{clipId}/view/post(MarkVideoAsViewed)`.
+    public func markVideoAsViewed(_ input: Operations.MarkVideoAsViewed.Input) async throws -> Operations.MarkVideoAsViewed.Output {
+        try await client.send(
+            input: input,
+            forOperation: Operations.MarkVideoAsViewed.id,
+            serializer: { input in
+                let path = try converter.renderedPath(
+                    template: "/api/clips/videos/{}/view",
+                    parameters: [
+                        input.path.clipId
+                    ]
+                )
+                var request: HTTPTypes.HTTPRequest = .init(
+                    soar_path: path,
+                    method: .post
+                )
+                suppressMutabilityWarning(&request)
+                return (request, nil)
+            },
+            deserializer: { response, responseBody in
+                switch response.status.code {
+                case 200:
+                    return .ok(.init())
                 case 404:
                     return .notFound(.init())
                 default:
