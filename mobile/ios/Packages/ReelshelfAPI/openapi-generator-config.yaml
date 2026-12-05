@@ -1,0 +1,43 @@
+# The operations the iOS app and its Share Extension call. Generated with mobile/ios/scripts/generate-api-client.sh
+# from frontend/src/api-client/Reelshelf.json; CI regenerates and fails on any difference.
+generate:
+  - types
+  - client
+accessModifier: public
+namingStrategy: idiomatic
+filter:
+  operations:
+    - GetAuthProviders
+    - CreateAppSession
+    - CreateAppleAppSession
+    - SignOutCurrentAppSession
+    - LinkAppIdentity
+    - LinkAppleFromApp
+    - GetMe
+    - SetMyEmail
+    - SetMyUsername
+    - SetMyColorScheme
+    - GetMyPlan
+    - GetMyLinkedIdentities
+    - UnlinkMyIdentity
+    - DeleteMyAccount
+    - GetMyDevices
+    - RemoveMyDevice
+    - GetUserGameCategories
+    - SearchGames
+    - AddGameCategoryFromIgdb
+    - GetClips
+    - GetVideoById
+    - ShareVideo
+    - GetClipLegends
+    - UpdateClipTitle
+    - GetClipBin
+    - BinClips
+    - RestoreClips
+    - DeleteBinnedClips
+    - DeleteClip
+    - CreateVideo
+    - PresignUploadParts
+    - ListUploadParts
+    - CompleteUpload
+    - ReportPlaybackFallback
