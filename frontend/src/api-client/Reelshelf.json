@@ -1315,6 +1315,39 @@
         }
       }
     },
+    "/api/playback/fallback": {
+      "post": {
+        "tags": [
+          "PlaybackEndpoints"
+        ],
+        "operationId": "ReportPlaybackFallback",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlaybackFallbackRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/admin/reports": {
       "get": {
         "tags": [
@@ -2019,11 +2052,28 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
           "404": {
             "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
             "content": {
               "application/json": {
                 "schema": {
@@ -7113,6 +7163,51 @@
           }
         }
       },
+      "HttpValidationProblemDetails": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "title": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "status": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "detail": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "instance": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "errors": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
       "ImportedTwitchClipResponse": {
         "required": [
           "clip_id",
@@ -9625,6 +9720,41 @@
           }
         }
       },
+      "PlaybackFallbackRequest": {
+        "required": [
+          "platform",
+          "device_family",
+          "fps_bucket",
+          "reason"
+        ],
+        "type": "object",
+        "properties": {
+          "platform": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "device_family": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "fps_bucket": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "PlaybackSource": {
         "required": [
           "url",
@@ -9639,6 +9769,20 @@
             "type": "string"
           },
           "height": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "width": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "fps": {
             "type": [
               "null",
               "integer"
@@ -10691,6 +10835,9 @@
     },
     {
       "name": "OverLimitEndpoints"
+    },
+    {
+      "name": "PlaybackEndpoints"
     },
     {
       "name": "PlaylistEndpoints"

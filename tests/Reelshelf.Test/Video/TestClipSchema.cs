@@ -5,7 +5,7 @@ using Xunit;
 namespace Reelshelf.Test.Video;
 
 /// <summary>
-/// A minimal <c>clip</c> table with the columns the clip statements read, plus the video pipeline's migrations, the bin's and moving between books', for
+/// A minimal <c>clip</c> table with the columns the clip statements read, plus the video pipeline's migrations, the bin's, moving between books' and the playback metadata (V73), for
 /// <see cref="PostgresFactAttribute"/> tests that run in a schema of their own. <paramref name="beforeV67"/> stops
 /// before V67 drops the Bunny columns, for tests of migrations that ran while they were there.
 /// </summary>
@@ -43,6 +43,7 @@ internal static class TestClipSchema
         await connection.ExecuteAsync(await File.ReadAllTextAsync(MigrationPath("V62__bunny_removed.sql")));
         await connection.ExecuteAsync(await File.ReadAllTextAsync(MigrationPath("V66__transcode_run_audio.sql")));
         await connection.ExecuteAsync(await File.ReadAllTextAsync(MigrationPath("V70__transcode_run_stream_transcode.sql")));
+        await connection.ExecuteAsync(await File.ReadAllTextAsync(MigrationPath("V73__clip_video_width_and_fps.sql")));
         if (!beforeV67)
         {
             await connection.ExecuteAsync(

@@ -313,7 +313,7 @@ public class R2MultipartUploadTests
     }
 
     [PostgresFact]
-    public async Task Delete_AbortsTheOpenUpload()
+    public async Task Delete_AbortsTheOpenUpload_AndPurgesTheStreamCache_EvenWhenThatFails()
     {
         await using TestUploads test = await TestUploads.CreateAsync();
         (ClipsStatements.ClipRow clip, string uploadId) = await test.AddUploadedPartsAsync(8 * MiB);
@@ -322,6 +322,12 @@ public class R2MultipartUploadTests
 
         Assert.Equal([uploadId], test.R2.Aborted);
         Assert.Empty(test.R2.Uploads);
+        Assert.Equal([clip.Id], test.StreamCache.Purged);
+
+        // A stream service that is down doesn't stop the delete; its cache expires on its own.
+        test.StreamCache.Fail = true;
+        await test.Host.DeleteVideoAsync(clip.Id);
+        Assert.Equal([clip.Id, clip.Id], test.StreamCache.Purged);
     }
 
     [PostgresFact]
@@ -507,8 +513,10 @@ public class R2MultipartUploadTests
             Queue = new TranscodeQueue(transcodeStatements, updateHandler, _storage,
                 new FixedOptions<TranscodingOptions>(new TranscodingOptions()), NullLogger<TranscodeQueue>.Instance);
             Host = new R2VideoHost(_storage, clipsStatements, transcodeStatements, Queue, Probe,
-                TimeProvider.System, NullLogger<R2VideoHost>.Instance);
+                TimeProvider.System, NullLogger<R2VideoHost>.Instance, StreamCache);
         }
+
+        public Playback.RecordingStreamCachePurger StreamCache { get; } = new();
 
         public NpgsqlDataSource DataSource { get; }
         public FakeR2Client R2 { get; } = new();

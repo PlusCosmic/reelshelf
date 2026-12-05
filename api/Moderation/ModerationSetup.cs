@@ -1,3 +1,4 @@
+using Reelshelf.Playback;
 using Reelshelf.Plans;
 using Reelshelf.Video.R2;
 
@@ -10,7 +11,10 @@ public static class ModerationSetup
     /// reached through the media bucket's store and credentials, <c>Storage:*</c> or <c>R2:*</c>); without it the queue
     /// still works but clips can't be removed. Purging the media domain needs <c>Moderation:Cloudflare</c> (a zone) or
     /// <c>Moderation:CloudFront</c> (a distribution, invalidated with the store's own AWS credentials), whichever CDN
-    /// serves it; setting both fails startup. The evidence service never runs in <c>OpenApi</c>.
+    /// serves it; setting both fails startup. With the stream service's purge configured (<c>Stream:InternalUrl</c> and
+    /// <c>Stream:InternalSecret</c>), every CDN purge also purges its cached H.264 segments
+    /// (<see cref="StreamPurgingCdnPurger"/>, which needs <see cref="PlaybackSetup.AddPlayback"/>). The evidence service
+    /// never runs in <c>OpenApi</c>.
     /// </summary>
     public static void AddModeration(this WebApplicationBuilder builder)
     {
@@ -46,9 +50,16 @@ public static class ModerationSetup
         builder.Services.AddSingleton<IEvidenceQuarantine>(provider =>
             provider.GetService<R2Storage>() is { } media ? new R2EvidenceQuarantine(media) : new NoEvidenceQuarantine());
 
+        bool purgeStream = (builder.Configuration.GetSection(StreamOptions.SectionName).Get<StreamOptions>() ??
+                            new StreamOptions()).IsPurgeConfigured;
+        void AddCdnPurger(Func<IServiceProvider, ICdnPurger> create) =>
+            builder.Services.AddSingleton<ICdnPurger>(provider => purgeStream
+                ? new StreamPurgingCdnPurger(create(provider), provider.GetRequiredService<IStreamCachePurger>())
+                : create(provider));
+
         if (r2 is null)
         {
-            builder.Services.AddSingleton<ICdnPurger>(new NoCdnPurger(CdnPurgeResults.NotNeeded));
+            AddCdnPurger(_ => new NoCdnPurger(CdnPurgeResults.NotNeeded));
         }
         else if (options.CloudFront.IsConfigured)
         {
@@ -62,18 +73,18 @@ public static class ModerationSetup
             }
 
             string distributionId = options.CloudFront.DistributionId.Trim();
-            builder.Services.AddSingleton<ICdnPurger>(_ => new CloudFrontCdnPurger(r2, distributionId));
+            AddCdnPurger(_ => new CloudFrontCdnPurger(r2, distributionId));
         }
         else if (options.Cloudflare.IsConfigured)
         {
             builder.Services.AddHttpClient(CloudflareCdnPurger.HttpClientName,
                 client => client.Timeout = TimeSpan.FromSeconds(30));
-            builder.Services.AddSingleton<ICdnPurger>(provider => new CloudflareCdnPurger(
+            AddCdnPurger(provider => new CloudflareCdnPurger(
                 provider.GetRequiredService<IHttpClientFactory>(), r2, options.Cloudflare));
         }
         else
         {
-            builder.Services.AddSingleton<ICdnPurger>(new NoCdnPurger(CdnPurgeResults.NotConfigured));
+            AddCdnPurger(_ => new NoCdnPurger(CdnPurgeResults.NotConfigured));
         }
 
         if (!builder.Environment.IsEnvironment("OpenApi"))

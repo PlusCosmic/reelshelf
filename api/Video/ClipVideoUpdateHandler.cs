@@ -2,6 +2,7 @@ using Reelshelf.ApexLegends.LegendDetection;
 using Reelshelf.ClipTranscription;
 using Reelshelf.Core;
 using Reelshelf.Plans;
+using Reelshelf.Video.Transcoding;
 
 namespace Reelshelf.Video;
 
@@ -34,12 +35,11 @@ public class ClipVideoUpdateHandler(
         int videoVersion,
         int lengthSeconds,
         long storageSize,
-        string? codecs,
-        int? height,
+        TranscodeOutputs outputs,
         bool isInitialTranscode = false)
     {
         int? previousVersion = await clipsStatements.SetTranscodeReady(clipId, videoVersion, lengthSeconds, storageSize,
-            codecs, height);
+            outputs);
         if (previousVersion is not null && isInitialTranscode)
         {
             await clipsStatements.UpdateClipCreationLength(clipId, TierLimits.BillableSeconds(lengthSeconds));

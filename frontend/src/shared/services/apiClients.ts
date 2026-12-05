@@ -18,6 +18,7 @@ import {
   MultipartUploadEndpointsApi,
   OverLimitEndpointsApi,
   PlanEndpointsApi,
+  PlaybackEndpointsApi,
   PlaylistEndpointsApi,
   SharedClipsEndpointsApi,
   TwitchClipsEndpointsApi,
@@ -121,4 +122,8 @@ export function createDiscordActivityApi(roomToken?: string) {
 
 export function createDeviceApi() {
   return new DeviceEndpointsApi(new ClipsConfiguration(clientOptions));
+}
+
+export function createPlaybackApi() {
+  return new PlaybackEndpointsApi(new ClipsConfiguration(clientOptions));
 }

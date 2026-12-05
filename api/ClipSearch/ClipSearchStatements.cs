@@ -106,6 +106,8 @@ public class ClipSearchStatements(NpgsqlConnection connection)
                     c.video_version,
                     c.video_codecs,
                     c.video_height,
+                    c.video_width,
+                    c.video_fps,
                     c.encode_progress,
                     c.binned_at,
                     {ClipVideoColumns.ThumbnailsReadySql("c")},

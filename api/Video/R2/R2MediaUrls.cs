@@ -1,4 +1,5 @@
 using Reelshelf.Core.Models;
+using Reelshelf.Playback;
 
 namespace Reelshelf.Video.R2;
 
@@ -8,18 +9,27 @@ namespace Reelshelf.Video.R2;
 /// (<see cref="ClipVideoRef.ThumbnailsReady"/>): the worker uploads them before it encodes, and a request made before
 /// that would get a 404 the browser never retries and Cloudflare may cache.
 /// </summary>
-public class R2MediaUrls(R2Options options) : IClipVideoMediaUrls
+public class R2MediaUrls(R2Options options, StreamUrls? streamUrls = null) : IClipVideoMediaUrls
 {
     public const string Mp4Type = "video/mp4";
 
     /// <summary>
     /// The one AV1 MP4, typed with its codecs so a player can ask the browser whether it decodes them before
-    /// trying, and with its height. Without codecs (a worker that didn't report them) it is plain <c>video/mp4</c>.
+    /// trying, and with its size and frame rate. Without codecs (a worker that didn't report them) it is plain
+    /// <c>video/mp4</c>. Then, when the stream service is configured, its signed H.264 HLS playlist for devices that
+    /// can't decode AV1.
     /// </summary>
     public List<PlaybackSource> Sources(ClipVideoRef video)
     {
         string type = video.Codecs is null ? Mp4Type : $"{Mp4Type}; codecs=\"{video.Codecs}\"";
-        return [new PlaybackSource(File(video, R2ObjectKeys.Av1), type, video.Height)];
+        List<PlaybackSource> sources =
+            [new PlaybackSource(File(video, R2ObjectKeys.Av1), type, video.Height, video.Width, video.Fps)];
+        if (streamUrls?.Playlist(video) is { } playlist)
+        {
+            sources.Add(new PlaybackSource(playlist, StreamUrls.HlsType));
+        }
+
+        return sources;
     }
 
     /// <summary>ffmpeg reads the progressive MP4 directly.</summary>

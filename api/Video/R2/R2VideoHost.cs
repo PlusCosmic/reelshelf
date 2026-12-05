@@ -2,6 +2,7 @@ using Amazon.S3;
 using Reelshelf.Core;
 using Reelshelf.Exceptions;
 using Reelshelf.Games;
+using Reelshelf.Playback;
 using Reelshelf.Video.Transcoding;
 
 namespace Reelshelf.Video.R2;
@@ -19,7 +20,8 @@ public sealed class R2VideoHost(
     TranscodeQueue queue,
     IUploadProbe probe,
     TimeProvider timeProvider,
-    ILogger<R2VideoHost> logger) : IClipVideoHost, IMultipartUploadHost
+    ILogger<R2VideoHost> logger,
+    IStreamCachePurger? streamCache = null) : IClipVideoHost, IMultipartUploadHost
 {
     public const string SourceContentType = "application/octet-stream";
 
@@ -288,13 +290,27 @@ public sealed class R2VideoHost(
 
     /// <summary>
     /// Aborts a browser upload still open on the clip (cancel, and the abandoned-upload purge), then removes the
-    /// source upload and every version under <c>clips/{clipId}/</c>. Idempotent.
+    /// source upload and every version under <c>clips/{clipId}/</c>, then the stream service's cached H.264 segments.
+    /// Idempotent. Every delete for good goes through here (deleting a clip, the bin and over-limit sweeps, account
+    /// deletion). The stream purge is best effort: a service that is down mustn't stop a clip being deleted, and what it
+    /// keeps can't be played once the signatures handed out (6 hours) expire, and goes with its cache's TTL.
     /// </summary>
     public async Task DeleteVideoAsync(Guid videoId)
     {
         await storage.AbortMultipartUploadsAsync(R2ObjectKeys.Upload(videoId));
         await storage.DeleteObjectsAsync([R2ObjectKeys.Upload(videoId)]);
         await storage.DeletePrefixAsync(R2ObjectKeys.ClipPrefix(videoId));
+        if (streamCache is not null)
+        {
+            try
+            {
+                await streamCache.PurgeClipAsync(videoId, CancellationToken.None);
+            }
+            catch (Exception error)
+            {
+                logger.LogWarning(error, "Could not purge clip {ClipId} from the stream service's cache", videoId);
+            }
+        }
     }
 
     /// <summary>

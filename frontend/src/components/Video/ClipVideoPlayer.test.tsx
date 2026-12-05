@@ -13,6 +13,16 @@ const stream = vi.hoisted(() => ({
   }[],
 }));
 
+const fallback = vi.hoisted(() => ({
+  reported: [] as { url: string; type: string }[],
+}));
+
+vi.mock("@/shared/services/playbackFallback", () => ({
+  reportPlaybackFallback: (skipped: { url: string; type: string }) => {
+    fallback.reported.push(skipped);
+  },
+}));
+
 vi.mock("@/shared/utils/videoStream", () => ({
   attachStream: (
     _video: HTMLVideoElement,
@@ -30,6 +40,7 @@ vi.mock("@/shared/utils/videoStream", () => ({
 afterEach(() => {
   cleanup();
   stream.attached.length = 0;
+  fallback.reported.length = 0;
   window.localStorage.clear();
 });
 
@@ -109,5 +120,31 @@ describe("ClipVideoPlayer", () => {
     const nextVideo = next.container.querySelector("video")!;
     expect(nextVideo.volume).toBe(0.3);
     expect(nextVideo.muted).toBe(true);
+  });
+
+  it("reports a fallback to the stream service, and keeps playing when only the stream's signature changes", () => {
+    const withStream = (signature: string): PlaybackSource[] => [
+      { url: first, type: 'video/mp4; codecs="av01.0.08M.08"', fps: 60 },
+      {
+        url: `https://stream.example/clips/a/v1/index.m3u8?exp=1&sig=${signature}`,
+        type: "application/vnd.apple.mpegurl",
+      },
+    ];
+    const view = render(
+      <ClipVideoPlayer sources={withStream("one")} title="A" />,
+    );
+
+    act(() =>
+      stream.attached[0].callbacks.onFallback?.(
+        stream.attached[0].sources[0],
+        stream.attached[0].sources[1],
+      ),
+    );
+    expect(fallback.reported).toEqual([withStream("one")[0]]);
+
+    // A re-fetched clip has a fresh signature on the same playlist; the stream stays attached.
+    view.rerender(<ClipVideoPlayer sources={withStream("two")} title="A" />);
+    expect(stream.attached).toHaveLength(1);
+    expect(stream.attached[0].detached).toBe(false);
   });
 });

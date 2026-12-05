@@ -2,11 +2,20 @@ export type StreamSource = {
   readonly url: string;
   readonly type: string;
   readonly height?: number | null | undefined;
+  readonly width?: number | null | undefined;
+  readonly fps?: number | null | undefined;
 };
 
+/** An HLS playlist: the H.264 stream made on demand for devices that can't decode the AV1 file. */
+export const hlsType = "application/vnd.apple.mpegurl";
+
+export function isHls(source: StreamSource): boolean {
+  return source.type.split(";")[0].trim().toLowerCase() === hlsType;
+}
+
 /**
- * The size a progressive source is checked at when the API gives no height: the 1080p the pipeline encodes, at
- * the 60 fps game clips are usually recorded at, so a device that says yes can play the real thing.
+ * The size and rate a progressive source is checked at when the API doesn't give them: the 1080p the pipeline
+ * encodes, at the 60 fps game clips are usually recorded at, so a device that says yes can play the real thing.
  */
 const assumedHeight = 1080;
 const assumedFramerate = 60;
@@ -30,10 +39,10 @@ export async function canPlayProgressive(
         type: "file",
         video: {
           contentType: videoType,
-          width: Math.round((height * 16) / 9),
+          width: source.width ?? Math.round((height * 16) / 9),
           height,
           bitrate: assumedBitrate,
-          framerate: assumedFramerate,
+          framerate: source.fps ?? assumedFramerate,
         },
         ...(audioType ? { audio: { contentType: audioType } } : {}),
       });
@@ -76,25 +85,43 @@ export function splitCodecs(type: string): { video: string; audio?: string } {
   };
 }
 
+/**
+ * Whether this browser plays a source: an HLS playlist only where the browser plays HLS itself (Safari, which is
+ * also where AV1 is missing on older iPhones and Macs before M3; there is no HLS library on the site, so Chrome
+ * and Firefox skip it), anything else as a progressive file.
+ */
+export async function canPlaySource(
+  video: HTMLVideoElement,
+  source: StreamSource,
+): Promise<boolean> {
+  if (isHls(source)) return video.canPlayType(hlsType) !== "";
+  return canPlayProgressive(video, source);
+}
+
 export type StreamCallbacks = {
   /** The chosen source failed while loading or playing. */
   onFatal: () => void;
   /** No source can play on this device, so nothing was attached. */
   onUnsupported: () => void;
+  /**
+   * The device couldn't play the progressive file (`skipped`), so the HLS stream (`attached`) was attached
+   * instead. Called once, as it is attached.
+   */
+  onFallback?: (skipped: StreamSource, attached: StreamSource) => void;
 };
 
 /**
  * Attaches the first of a clip's sources this device can play to a `<video>`, in the order given, and returns
- * the detach function, which stops loading and frees whatever was attached. A progressive file (MP4) is the
- * video's own `src`.
+ * the detach function, which stops loading and frees whatever was attached. A progressive file (MP4), or an HLS
+ * playlist the browser plays natively, is the video's own `src`.
  *
  * Checking a source is asynchronous, so detaching before the answer arrives leaves the video untouched and calls
- * neither callback.
+ * no callback.
  */
 export function attachStream(
   video: HTMLVideoElement,
   sources: readonly StreamSource[],
-  { onFatal, onUnsupported }: StreamCallbacks,
+  { onFatal, onUnsupported, onFallback }: StreamCallbacks,
 ): () => void {
   let detached = false;
   let detachSource: (() => void) | undefined;
@@ -107,9 +134,13 @@ export function attachStream(
       return;
     }
 
-    void canPlayProgressive(video, source).then((playable) => {
+    void canPlaySource(video, source).then((playable) => {
       if (detached) return;
       if (playable) {
+        const skipped = sources
+          .slice(0, index)
+          .find((earlier) => !isHls(earlier));
+        if (skipped && isHls(source)) onFallback?.(skipped, source);
         detachSource = attachSrc(video, source.url, onFatal);
       } else {
         tryFrom(index + 1);
@@ -126,7 +157,7 @@ export function attachStream(
   };
 }
 
-/** Plays a progressive file as the video's own `src`. */
+/** Plays a progressive file, or a natively played HLS playlist, as the video's own `src`. */
 function attachSrc(
   video: HTMLVideoElement,
   url: string,

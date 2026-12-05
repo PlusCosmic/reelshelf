@@ -156,12 +156,15 @@ public sealed class WorkerApiException(string message, Exception? inner = null) 
 public sealed record JobResult(double LengthSeconds, long SizeBytes, JobOutputs Outputs);
 
 /// <summary>
-/// The <c>outputs</c> object of a completion: the RFC 6381 codecs of <c>av1.mp4</c>, its size in pixels, and the files
-/// uploaded. The API builds the clip's playback source from <see cref="Codecs"/> and <see cref="Height"/>.
+/// The <c>outputs</c> object of a completion: the RFC 6381 codecs of <c>av1.mp4</c>, its size in pixels, its frame
+/// rate rounded to whole frames a second (<see cref="FrameRate.KeyframeInterval"/> of its <c>avg_frame_rate</c>), and
+/// the files uploaded. The API builds the clip's playback source from <see cref="Codecs"/>, <see cref="Width"/>,
+/// <see cref="Height"/> and <see cref="Fps"/>.
 /// </summary>
 public sealed record JobOutputs(
     string Codecs,
     int Width,
     int Height,
+    int Fps,
     IReadOnlyList<string> Files,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? ToneMapped = null);

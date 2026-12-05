@@ -253,7 +253,8 @@ public sealed class JobRunner(
         TrimRange whole = new(0, media.DurationSeconds, false);
         List<string> files = await FramesAsync(job, source, whole, toneMap: false, reporter, workDirectory, cancellationToken);
         return new JobResult(media.DurationSeconds, sourceBytes,
-            new JobOutputs(Codecs.For(media), media.Video!.Width, media.Video.Height, files));
+            new JobOutputs(Codecs.For(media), media.Video!.Width, media.Video.Height,
+                media.Video.TargetFrameRate.KeyframeInterval, files));
     }
 
     /// <summary>
@@ -349,7 +350,8 @@ public sealed class JobRunner(
         logger.LogInformation("Job {RunId}: produced {Width}x{Height} {Codecs}, {Duration:0.##}s, {Size} bytes",
             job.RunId, output.Video.Width, output.Video.Height, codecs, output.DurationSeconds, size);
         return new JobResult(output.DurationSeconds, size,
-            new JobOutputs(codecs, output.Video.Width, output.Video.Height, files, toneMapped));
+            new JobOutputs(codecs, output.Video.Width, output.Video.Height,
+                output.Video.TargetFrameRate.KeyframeInterval, files, toneMapped));
     }
 
     /// <summary>
