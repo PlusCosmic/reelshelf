@@ -1,6 +1,9 @@
 using System.Net;
+using System.Net.Http.Headers;
+using System.Text;
 using Amazon.CloudWatch;
 using Amazon.CloudWatch.Model;
+using Amazon.Runtime;
 using Microsoft.Extensions.Logging.Abstractions;
 using Reelshelf.Ops;
 using Reelshelf.Ops.Metrics;
@@ -298,6 +301,103 @@ public class OpsStorageMetricsTests
         Assert.Null(OpsStorageMetrics.Gap([], 1_000, new Dictionary<DateOnly, long>()));
     }
 
+    [Fact]
+    public async Task AwsCloudWatchMetricsClient_UnmarshalsCborResponseThroughTheRealSdk()
+    {
+        // Exercises the real AmazonCloudWatchClient CBOR wire path so binary mismatches between AWSSDK.Core and
+        // AWSSDK.Extensions.CborProtocol fail in tests instead of at runtime.
+        Uri? requestedUri = null;
+        string? protocolHeader = null;
+        using FakeCborHttp handler = new(request =>
+        {
+            requestedUri = request.RequestUri;
+            protocolHeader = request.Headers.TryGetValues("smithy-protocol", out IEnumerable<string>? values)
+                ? string.Join(",", values)
+                : null;
+            return CborGetMetricDataResponse("objects", Day(11), 42d);
+        });
+        using AwsCloudWatchMetricsClient client = new(AwsStore, new FakeAwsHttpClientFactory(handler));
+
+        GetMetricDataResponse response = await client.GetMetricDataAsync("eu-north-1", new GetMetricDataRequest
+        {
+            StartTime = Day(10).UtcDateTime,
+            EndTime = Now.UtcDateTime,
+            MetricDataQueries =
+            [
+                new MetricDataQuery
+                {
+                    Id = "objects",
+                    ReturnData = true,
+                    MetricStat = new MetricStat
+                    {
+                        Period = 86_400,
+                        Stat = "Average",
+                        Metric = new Amazon.CloudWatch.Model.Metric
+                        {
+                            Namespace = "AWS/S3",
+                            MetricName = "NumberOfObjects",
+                            Dimensions =
+                            [
+                                new Dimension { Name = "BucketName", Value = AwsStore.Bucket },
+                                new Dimension { Name = "StorageType", Value = "AllStorageTypes" }
+                            ]
+                        }
+                    }
+                }
+            ]
+        }, CancellationToken.None);
+
+        Assert.Equal("monitoring.eu-north-1.amazonaws.com", requestedUri?.Host);
+        Assert.Equal("rpc-v2-cbor", protocolHeader);
+        MetricDataResult metric = Assert.Single(response.MetricDataResults);
+        Assert.Equal("objects", metric.Id);
+        Assert.Equal(StatusCode.Complete, metric.StatusCode);
+        Assert.Equal(Day(11).UtcDateTime, Assert.Single(metric.Timestamps));
+        Assert.Equal(42d, Assert.Single(metric.Values));
+    }
+
+    private static byte[] CborGetMetricDataResponse(string id, DateTimeOffset timestamp, double value)
+    {
+        using MemoryStream ms = new();
+        // { "MetricDataResults": [ { "Id": id, "StatusCode": "Complete", "Timestamps": [tag(1, epoch)], "Values": [value] } ] }
+        ms.WriteByte(0xA1);
+        WriteCborText(ms, "MetricDataResults");
+        ms.WriteByte(0x81);
+        ms.WriteByte(0xA4);
+        WriteCborText(ms, "Id");
+        WriteCborText(ms, id);
+        WriteCborText(ms, "StatusCode");
+        WriteCborText(ms, "Complete");
+        WriteCborText(ms, "Timestamps");
+        ms.WriteByte(0x81);
+        ms.WriteByte(0xC1); // CBOR tag 1: epoch-based date/time
+        WriteCborDouble(ms, timestamp.ToUnixTimeSeconds());
+        WriteCborText(ms, "Values");
+        ms.WriteByte(0x81);
+        WriteCborDouble(ms, value);
+        return ms.ToArray();
+    }
+
+    private static void WriteCborText(Stream stream, string text)
+    {
+        byte[] bytes = Encoding.UTF8.GetBytes(text);
+        if (bytes.Length >= 24)
+        {
+            throw new ArgumentOutOfRangeException(nameof(text), "Helper supports short strings only.");
+        }
+
+        stream.WriteByte((byte)(0x60 | bytes.Length));
+        stream.Write(bytes);
+    }
+
+    private static void WriteCborDouble(Stream stream, double value)
+    {
+        stream.WriteByte(0xFB);
+        Span<byte> buf = stackalloc byte[8];
+        System.Buffers.Binary.BinaryPrimitives.WriteDoubleBigEndian(buf, value);
+        stream.Write(buf);
+    }
+
     private static OpsMetricPoint Point(int day, double value) => new(Day(day), value);
 
     private static DateTimeOffset Day(int day) => new(2026, 11, day, 0, 0, 0, TimeSpan.Zero);
@@ -370,5 +470,28 @@ public class OpsStorageMetricsTests
         private DateTimeOffset _now = now;
         public override DateTimeOffset GetUtcNow() => _now;
         public void Advance(TimeSpan by) => _now += by;
+    }
+
+    private sealed class FakeCborHttp(Func<HttpRequestMessage, byte[]> answer) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,
+            CancellationToken cancellationToken)
+        {
+            HttpResponseMessage response = new(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent(answer(request)),
+                RequestMessage = request
+            };
+            response.Content.Headers.ContentType = new MediaTypeHeaderValue("application/cbor");
+            response.Headers.Add("smithy-protocol", "rpc-v2-cbor");
+            return Task.FromResult(response);
+        }
+    }
+
+    private sealed class FakeAwsHttpClientFactory(HttpMessageHandler handler) : HttpClientFactory
+    {
+        public override HttpClient CreateHttpClient(IClientConfig clientConfig) => new(handler, disposeHandler: false);
+        public override bool UseSDKHttpClientCaching(IClientConfig clientConfig) => false;
+        public override bool DisposeHttpClientsAfterUse(IClientConfig clientConfig) => false;
     }
 }
