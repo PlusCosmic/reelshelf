@@ -48,7 +48,7 @@ Required GitHub Actions secrets:
 
 - `APPLE_TEAM_ID`: 10-character Apple Developer Team ID.
 - `APP_STORE_CONNECT_ISSUER_ID`: App Store Connect API Issuer ID.
-- `APP_STORE_CONNECT_KEY_ID`: App Store Connect API Key ID (App Manager role).
+- `APP_STORE_CONNECT_KEY_ID`: App Store Connect API Key ID (Admin role).
 - `APP_STORE_CONNECT_PRIVATE_KEY`: `.p8` private key contents.
 
 Optional (reuses a single Apple Distribution certificate across CI runs instead of relying solely on cloud signing):
