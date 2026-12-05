@@ -1,3 +1,4 @@
+import { createAuthApi } from "./apiClients";
 import { HttpError } from "./http";
 
 export type AuthProvider = "discord" | "twitch" | "google" | "apple";
@@ -11,6 +12,19 @@ export const authProviders: ReadonlyArray<{
   { id: "google", label: "Google" },
   { id: "apple", label: "Apple" },
 ];
+
+/** Always-on providers shown while the API's provider list loads or if it fails, so flagged providers never flash. */
+export const defaultAuthProviders: readonly AuthProvider[] = [
+  "discord",
+  "twitch",
+  "google",
+];
+
+/** Sign-in providers offered on the anonymous sign-in page (Apple appears only when configured and flagged on). */
+export async function fetchAuthProviders(): Promise<AuthProvider[]> {
+  const response = await createAuthApi().getAuthProviders();
+  return response.providers.filter(isAuthProvider);
+}
 
 /** Remembers which provider this browser last signed in with, so the sign-in page can offer it first. */
 export const lastProviderStorageKey = "reelshelf-last-provider";

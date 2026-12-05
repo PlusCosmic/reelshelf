@@ -16,6 +16,7 @@ vi.mock("@/shared/services/auth", async (importOriginal) => ({
 }));
 
 const returnUrl = "https://reelshelf.example/sign-in";
+const allProviders = ["discord", "twitch", "google", "apple"] as const;
 
 afterEach(() => {
   cleanup();
@@ -25,7 +26,7 @@ afterEach(() => {
 
 describe("SignInOptions", () => {
   it("offers every provider as a full-width button on a first visit, Apple last", () => {
-    render(<SignInOptions returnUrl={returnUrl} />);
+    render(<SignInOptions returnUrl={returnUrl} providers={allProviders} />);
 
     expect(screen.getByText("Sign in or create an account")).toBeTruthy();
     expect(screen.queryByText("Welcome back")).toBeNull();
@@ -47,7 +48,7 @@ describe("SignInOptions", () => {
 
   it("welcomes a returning visitor with their last provider first and the others as labelled logos", () => {
     window.localStorage.setItem(lastProviderStorageKey, "google");
-    render(<SignInOptions returnUrl={returnUrl} />);
+    render(<SignInOptions returnUrl={returnUrl} providers={allProviders} />);
 
     expect(screen.getByText("Welcome back")).toBeTruthy();
     const last = screen.getByRole("button", { name: /Continue with Google/ });
@@ -79,10 +80,38 @@ describe("SignInOptions", () => {
 
   it("treats an unknown stored provider as a first visit", () => {
     window.localStorage.setItem(lastProviderStorageKey, "myspace");
-    render(<SignInOptions returnUrl={returnUrl} />);
+    render(<SignInOptions returnUrl={returnUrl} providers={allProviders} />);
 
     expect(screen.getByText("Sign in or create an account")).toBeTruthy();
     expect(screen.getAllByRole("button")).toHaveLength(4);
+  });
+
+  it("hides Apple by default and falls back to first-visit mode if Apple was last used", () => {
+    window.localStorage.setItem(lastProviderStorageKey, "apple");
+    render(<SignInOptions returnUrl={returnUrl} />);
+
+    expect(screen.getByText("Sign in or create an account")).toBeTruthy();
+    expect(
+      screen.getAllByRole("button").map((button) => button.textContent),
+    ).toEqual([
+      "Continue with Discord",
+      "Continue with Twitch",
+      "Continue with Google",
+    ]);
+  });
+
+  it("shows the remaining two providers as logos when Apple is hidden for a returning visitor", () => {
+    window.localStorage.setItem(lastProviderStorageKey, "google");
+    render(<SignInOptions returnUrl={returnUrl} />);
+
+    const last = screen.getByRole("button", { name: /Continue with Google/ });
+    const others = screen
+      .getAllByRole("button")
+      .filter((button) => button !== last);
+    expect(others.map((button) => button.getAttribute("aria-label"))).toEqual([
+      "Continue with Discord",
+      "Continue with Twitch",
+    ]);
   });
 });
 

@@ -14,7 +14,10 @@ type Identity = {
   isPrimary: boolean;
 };
 
-const mocks = vi.hoisted(() => ({ identities: [] as Identity[] }));
+const mocks = vi.hoisted(() => ({
+  identities: [] as Identity[],
+  features: new Set<string>(),
+}));
 
 vi.mock("@/hooks/queries", () => ({
   useLinkedIdentities: () => ({
@@ -25,9 +28,14 @@ vi.mock("@/hooks/queries", () => ({
   useUnlinkIdentity: () => ({ mutate: vi.fn(), isPending: false }),
 }));
 
+vi.mock("@/hooks/featureFlags.queries", () => ({
+  useFeature: (key: string) => mocks.features.has(key),
+}));
+
 afterEach(() => {
   cleanup();
   mocks.identities = [];
+  mocks.features.clear();
 });
 
 function identity(overrides: Partial<Identity>): Identity {
@@ -89,5 +97,24 @@ describe("LinkedAccounts", () => {
     expect(screen.getAllByText("Apple")).toHaveLength(2);
     expect(screen.queryByText("001234.abc")).toBeNull();
     expect(screen.queryByRole("button", { name: "Link Apple" })).toBeNull();
+  });
+
+  it("hides Link Apple until apple-sign-in is enabled, while still showing linked Apple accounts", () => {
+    mocks.identities = [identity({ isPrimary: true })];
+
+    const { rerender } = render(<LinkedAccounts notice={null} />);
+    expect(
+      screen
+        .getAllByRole("button", { name: /^Link / })
+        .map((button) => button.textContent),
+    ).toEqual(["Link Twitch", "Link Google"]);
+
+    mocks.features.add("apple-sign-in");
+    rerender(<LinkedAccounts notice={null} />);
+    expect(
+      screen
+        .getAllByRole("button", { name: /^Link / })
+        .map((button) => button.textContent),
+    ).toEqual(["Link Twitch", "Link Google", "Link Apple"]);
   });
 });

@@ -6,7 +6,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { ApiError } from "@/shared/services/apiError";
-import { logout } from "@/shared/services/auth";
+import { fetchAuthProviders, logout } from "@/shared/services/auth";
 import {
   changePlan,
   keepPlan,
@@ -37,6 +37,7 @@ export const planOffersQueryKey = ["plans"] as const;
 export const overLimitQueryKey = ["user", "me", "over-limit"] as const;
 export const exportsQueryKey = ["user", "me", "exports"] as const;
 export const linkedIdentitiesQueryKey = ["user", "me", "identities"] as const;
+export const authProvidersQueryKey = ["auth", "providers"] as const;
 
 /**
  * Forgets the signed-in account. `clear()` alone removes the queries without telling their
@@ -57,6 +58,16 @@ export function useCurrentUser() {
     queryFn: fetchMe,
     retry: false,
     staleTime: 5 * 60_000,
+  });
+}
+
+/** Providers offered on the anonymous sign-in page; defaults to the always-on providers while loading. */
+export function useAuthProviders() {
+  return useQuery({
+    queryKey: authProvidersQueryKey,
+    queryFn: fetchAuthProviders,
+    retry: false,
+    staleTime: 60_000,
   });
 }
 

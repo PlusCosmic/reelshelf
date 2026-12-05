@@ -13,7 +13,8 @@ export const landingCopy = {
     ),
     copy: "Your gameplay clips, sorted by game and by night. Share one with a link, or watch them back with friends on Discord.",
     cta: "Start your shelf",
-    fineprint: `Free for up to ${formatCount(planLimits.free.minutes)} min of clips. Sign in with Discord, Twitch, Google or Apple.`,
+    fineprint: (includeApple: boolean) =>
+      `Free for up to ${formatCount(planLimits.free.minutes)} min of clips. Sign in with ${includeApple ? "Discord, Twitch, Google or Apple" : "Discord, Twitch or Google"}.`,
   },
   /** Tags on the example clips floating over the hero, by the example game's slug. */
   previewTags: {
@@ -73,10 +74,10 @@ export const landingCopy = {
         Three steps, <em>no setup</em>.
       </>
     ),
-    items: [
+    items: (includeApple: boolean) => [
       {
         title: "Sign in",
-        copy: "With Discord, Twitch, Google or Apple. No card needed.",
+        copy: `With ${includeApple ? "Discord, Twitch, Google or Apple" : "Discord, Twitch or Google"}. No card needed.`,
       },
       {
         title: "Drop your clips",

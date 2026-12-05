@@ -109,6 +109,7 @@ internal static class ReelshelfApiConfiguration
         app.MapAuthEndpoints(app.Configuration);
 
         RouteGroupBuilder apiGroup = app.MapGroup("/api");
+        apiGroup.MapAuthApiEndpoints();
         apiGroup.MapClipsEndpoints();
         apiGroup.MapClipSearchEndpoints();
         apiGroup.MapClipBinEndpoints();

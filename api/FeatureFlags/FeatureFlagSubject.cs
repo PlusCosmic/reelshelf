@@ -8,13 +8,30 @@ namespace Reelshelf.FeatureFlags;
 /// Nothing else about the account is sent (ADR-0009), and these are worked out from the database on every check, so a
 /// role or granted tier changed at <c>/admin/accounts</c> applies on the account's next request.
 /// </summary>
-public sealed record FeatureFlagSubject(Guid AccountId, UserRole Role, AccountTier Tier, AccountTier? GrantedTier)
+public sealed record FeatureFlagSubject(
+    Guid AccountId,
+    UserRole Role,
+    AccountTier Tier,
+    AccountTier? GrantedTier,
+    bool IsAnonymous = false)
 {
-    public string DistinctId => AccountId.ToString();
+    /// <summary>
+    /// Subject for flags evaluated before sign-in (such as showing a new sign-in provider). Carries no person
+    /// properties, so per-user or role-targeted PostHog flags evaluate to false while a global rollout evaluates true.
+    /// </summary>
+    public static readonly FeatureFlagSubject Anonymous =
+        new(Guid.Empty, UserRole.Viewer, AccountTier.Free, GrantedTier: null, IsAnonymous: true);
+
+    public string DistinctId => IsAnonymous ? "anonymous" : AccountId.ToString();
 
     /// <summary>The person properties PostHog evaluates conditions against, in lower case like the rest of the API.</summary>
     public Dictionary<string, object?> PersonProperties()
     {
+        if (IsAnonymous)
+        {
+            return new Dictionary<string, object?>(StringComparer.Ordinal);
+        }
+
         return new Dictionary<string, object?>(StringComparer.Ordinal)
         {
             ["role"] = Role.ToString().ToLowerInvariant(),

@@ -3,19 +3,30 @@ import { ProviderIcon } from "@/components/Reelshelf/ProviderIcon";
 import { signInCopy } from "@/copy/signIn";
 import {
   authProviders,
+  defaultAuthProviders,
   readLastProvider,
   startLogin,
   type AuthProvider,
 } from "@/shared/services/auth";
 
 /**
- * The sign-in page's heading and provider buttons. A first visit lists every provider as a full-width button; a
- * browser that has signed in before offers its last provider first and the others as a row of logos.
+ * The sign-in page's heading and provider buttons. A first visit lists every offered provider as a full-width button;
+ * a browser that has signed in before offers its last provider first (while still offered) and the others as a row of
+ * logos.
  */
-export function SignInOptions({ returnUrl }: { returnUrl: string }) {
+export function SignInOptions({
+  returnUrl,
+  providers = defaultAuthProviders,
+}: {
+  returnUrl: string;
+  providers?: readonly AuthProvider[];
+}) {
   const [lastProvider] = useState(readLastProvider);
-  const last = authProviders.find((provider) => provider.id === lastProvider);
-  const others = authProviders.filter((provider) => provider !== last);
+  const offered = authProviders.filter((provider) =>
+    providers.includes(provider.id),
+  );
+  const last = offered.find((provider) => provider.id === lastProvider);
+  const others = offered.filter((provider) => provider !== last);
   const signIn = (provider: AuthProvider) => startLogin(provider, returnUrl);
 
   return (
@@ -64,7 +75,7 @@ export function SignInOptions({ returnUrl }: { returnUrl: string }) {
         </div>
       ) : (
         <div className="rs-signin-providers">
-          {authProviders.map((provider) => (
+          {offered.map((provider) => (
             <button
               key={provider.id}
               className="rs-provider-login rs-signin-provider"

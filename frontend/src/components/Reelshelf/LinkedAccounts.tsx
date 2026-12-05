@@ -1,6 +1,7 @@
 import { Notice } from "@pluscosmic/ui";
 import { useState } from "react";
 import { ProviderIcon } from "@/components/Reelshelf/ProviderIcon";
+import { useFeature } from "@/hooks/featureFlags.queries";
 import { useLinkedIdentities, useUnlinkIdentity } from "@/hooks/queries";
 import {
   authProviders,
@@ -57,11 +58,14 @@ function identityName(identity: {
 export function LinkedAccounts({ notice }: { notice: LinkNotice | null }) {
   const identities = useLinkedIdentities();
   const unlink = useUnlinkIdentity();
+  const appleSignIn = useFeature("apple-sign-in");
   const [unlinkError, setUnlinkError] = useState<string | null>(null);
 
   const linked = identities.data ?? [];
   const unlinked = authProviders.filter(
-    (provider) => !linked.some((identity) => identity.provider === provider.id),
+    (provider) =>
+      (provider.id !== "apple" || appleSignIn) &&
+      !linked.some((identity) => identity.provider === provider.id),
   );
   const canUnlink = linked.length > 1;
 

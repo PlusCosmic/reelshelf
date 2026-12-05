@@ -30,6 +30,13 @@ public sealed class FeatureFlagService(
         return (await GetEnabledAsync([key], () => SubjectFor(accountId), cancellationToken)).Contains(key);
     }
 
+    /// <summary>For anonymous flows before sign-in: true only under an override or a global (untargeted) rollout.</summary>
+    public async Task<bool> IsEnabledForAnonymousAsync(string key, CancellationToken cancellationToken = default)
+    {
+        return (await GetEnabledAsync([key], () => Task.FromResult<FeatureFlagSubject?>(FeatureFlagSubject.Anonymous),
+            cancellationToken)).Contains(key);
+    }
+
     /// <summary>Every known flag that is on for the user, in <see cref="FeatureFlagKeys.All"/> order.</summary>
     public async Task<List<string>> GetEnabledAsync(AuthenticatedUser user, CancellationToken cancellationToken = default)
     {
