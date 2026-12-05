@@ -25,6 +25,18 @@ public static class LegendHudCropper
 
     private static readonly string[] SheetHalfFilters = ["crop=iw/2:ih:0:0", "crop=iw/2:ih:iw/2:0"];
 
+    /// <summary>Legend cards per row on <c>Resources/reference-sheet.png</c>.</summary>
+    public const int SheetColumns = 14;
+
+    /// <summary>Pixel size of one legend card (portrait and name label) on the reference sheet.</summary>
+    public const int SheetCardWidth = 210;
+
+    public const int SheetCardHeight = 206;
+
+    private const int SheetMargin = 16;
+    private const int SheetColumnPitch = 216;
+    private const int SheetRowPitch = 212;
+
     /// <summary>The bottom-left panel from <paramref name="frame"/> as a JPEG. Throws when ffmpeg cannot read the frame.</summary>
     public static Task<LegendFrame> CropOwnerPanelAsync(LegendFrame frame, CancellationToken cancellationToken)
     {
@@ -75,6 +87,35 @@ public static class LegendHudCropper
         LegendFrame frame = new(sheet, "image/png");
         return await Task.WhenAll(SheetHalfFilters.Select(filter =>
             FilterAsync(frame, filter, cancellationToken, png: true)));
+    }
+
+    /// <summary>
+    /// The reference sheet's legend cards, <paramref name="cardsPerImage"/> neighbouring cards from one row to each
+    /// PNG, in <see cref="ApexLegendNames.All"/> order. Each card holds a legend's portrait and name label. Sending a
+    /// few cards at a time beside their names as text means the model never has to work out which label belongs to
+    /// which portrait across the wide sheet, where it confused neighbouring cards.
+    /// </summary>
+    public static async Task<IReadOnlyList<LegendFrame>> SplitReferenceCardsAsync(
+        byte[] sheet,
+        int cardsPerImage,
+        CancellationToken cancellationToken)
+    {
+        if (cardsPerImage < 1 || SheetColumns % cardsPerImage != 0)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(cardsPerImage), cardsPerImage, $"Must divide the sheet's {SheetColumns} columns");
+        }
+
+        LegendFrame frame = new(sheet, "image/png");
+        int width = SheetCardWidth + SheetColumnPitch * (cardsPerImage - 1);
+        return await Task.WhenAll(Enumerable.Range(0, ApexLegendNames.All.Count / cardsPerImage).Select(group =>
+        {
+            int first = group * cardsPerImage;
+            int x = SheetMargin + SheetColumnPitch * (first % SheetColumns);
+            int y = SheetMargin + SheetRowPitch * (first / SheetColumns);
+            string filter = FormattableString.Invariant($"crop={width}:{SheetCardHeight}:{x}:{y}");
+            return FilterAsync(frame, filter, cancellationToken, png: true);
+        }));
     }
 
     /// <remarks>

@@ -70,7 +70,7 @@ static async Task<int> HandleRunAsync(string[] args)
         Limit: ParseOptionalInt(flags, "limit"),
         Concurrency: ParseOptionalInt(flags, "concurrency") ?? 6,
         MaxCostUsd: ParseOptionalDecimal(flags, "max-cost-usd") ?? 1.00m,
-        VideoMode: flags.GetValueOrDefault("video-mode") ?? EvalRunner.DirectVideoMode,
+        VideoMode: flags.GetValueOrDefault("video-mode") ?? EvalRunner.ProxyVideoMode,
         VideoResolution: flags.GetValueOrDefault("video-resolution") ?? GeminiDecisionsLegendRecognizer.DefaultVideoResolution,
         VideoFps: ParseOptionalDouble(flags, "video-fps") ?? GeminiDecisionsLegendRecognizer.DefaultVideoFps,
         IncludeContextQuestions: !flags.ContainsKey("no-context-questions"),
@@ -78,7 +78,8 @@ static async Task<int> HandleRunAsync(string[] args)
         OutputPricePerMtok: ParseOptionalDecimal(flags, "output-price"),
         AllowHoldoutMisses: flags.ContainsKey("allow-holdout-misses"),
         JsonOutput: flags.ContainsKey("json"),
-        Note: flags.GetValueOrDefault("note") ?? "");
+        Note: flags.GetValueOrDefault("note") ?? "",
+        ClipIdPrefixes: flags.GetValueOrDefault("clips")?.Split(',', StringSplitOptions.RemoveEmptyEntries));
 
     EvalSummaryReport report = await EvalRunner.RunAsync(config, CancellationToken.None);
     if (config.JsonOutput)
@@ -134,7 +135,7 @@ static void PrintReport(EvalSummaryReport report, string cacheDir)
     Console.WriteLine();
     Console.WriteLine($"Run:       {report.RunId} (git {report.GitSha}, prompt {report.PromptVersion})");
     Console.WriteLine($"Model:     {report.Provider} / {report.Model} (split={report.Split}, video={report.VideoMode}, res={report.VideoResolution}, fps={report.VideoFps:0.##})");
-    Console.WriteLine($"Accuracy:  {report.Accuracy * 100:0.1}% ±{half:0.1}% ({report.Correct}/{report.Scored}; failed={report.Failed}, confident_mistakes={report.ConfidentMistakes})");
+    Console.WriteLine($"Accuracy:  {report.Accuracy * 100:0.0}% ±{half:0.0}% ({report.Correct}/{report.Scored}; failed={report.Failed}, confident_mistakes={report.ConfidentMistakes})");
     if (report.StoppedByBudget)
     {
         Console.WriteLine($"Budget:    STOPPED EARLY after {report.Scored}/{report.PlannedClips} clips due to --max-cost-usd cap");
@@ -170,7 +171,7 @@ static void PrintReport(EvalSummaryReport report, string cacheDir)
     Console.WriteLine($"Log:       {Path.Combine(cacheDir, "results.tsv")}");
 }
 
-static string FormatMs(int? ms) => ms is null ? "-" : $"{ms / 1000.0:0.1}s";
+static string FormatMs(int? ms) => ms is null ? "-" : $"{ms / 1000.0:0.0}s";
 
 static Dictionary<string, string?> ParseFlags(string[] args)
 {
@@ -265,11 +266,12 @@ static void PrintUsage()
                    --effort <level>                   (optional reasoning effort for chat models)
                    --split <quick|dev|holdout|all>    (default: quick; holdout withholds per-clip misses)
                    --limit <n>                        (optional cap for smoke tests)
+                   --clips <id-prefix,...>            (optional: only these clips within the split, to re-check misses)
                    --concurrency <n>                  (default: 6)
                    --max-cost-usd <usd>               (default: 1.00 spend guardrail)
-                   --video-mode <direct|proxy>        (default: direct; proxy caches 1fps 480p H.264 inline MP4s)
+                   --video-mode <direct|proxy>        (default: proxy, as production sends; direct sends the clip URL)
                    --video-resolution <low|medium|high> (default: medium)
-                   --video-fps <fps>                  (default: 1.0)
+                   --video-fps <fps>                  (default: 0.5)
                    --no-context-questions             (disable experimental extra context questions)
                    --note <text>                      (recorded in .eval-cache/results.tsv)
                    --json                             (emit JSON summary to stdout)

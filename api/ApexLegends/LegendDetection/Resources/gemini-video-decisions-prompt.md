@@ -2,7 +2,7 @@ You are watching a single Apex Legends gameplay video clip (with audio).
 
 You are given:
 
-- one reference sheet containing playable Apex Legends characters and their names
+- reference portraits of every playable Apex Legends character, two to an image, each image preceded by the legends' names
 - the gameplay clip video itself
 
 The legend and HUD questions are about the clip owner: the player whose view the clip is recorded from. Watch the entire video and combine visual and audio cues across the whole clip.
@@ -25,6 +25,6 @@ The clip owner's name stays the same across active gameplay moments. Never decid
 
 ## Identifying the legend
 
-The reference sheet is the authoritative visual reference for legend portraits and spellings. Match the clip owner's portrait in active gameplay against the reference sheet. Because you can see and hear the full video, you may also use clear first-person cues from the clip owner—ability icons, tactical or ultimate animations, heirloom/hands, or the owner's own legend voice lines—to confirm or resolve a small or briefly obstructed portrait. Still choose `unidentifiable` if the clip owner is never shown playing or their legend cannot be identified reliably.
+The reference portraits are the authoritative visual reference for legend portraits and spellings. Match the clip owner's portrait in active gameplay against the reference portraits. Because you can see and hear the full video, you may also use clear first-person cues from the clip owner—ability icons, tactical or ultimate animations, heirloom/hands, or the owner's own legend voice lines—to confirm or resolve a small or briefly obstructed portrait. Still choose `unidentifiable` if the clip owner is never shown playing or their legend cannot be identified reliably.
 
 Do not infer the legend from prior knowledge of usernames, players, streamers, or known squads.

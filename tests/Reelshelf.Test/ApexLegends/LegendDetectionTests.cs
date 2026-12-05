@@ -148,6 +148,9 @@ public class LegendDetectionTests
         ILegendRecognizer geminiVideoHighRes = new GeminiDecisionsLegendRecognizer(
             new HttpClient(), new HttpClient(), "key", "gemini-decision-1", resources, includeHudPanels: false,
             videoResolution: "high");
+        ILegendRecognizer geminiHybridWithoutProxy = new GeminiDecisionsLegendRecognizer(
+            new HttpClient(), new HttpClient(), "key", "gemini-decision-1", resources, includeHudPanels: true,
+            useVideoProxy: false);
 
         Assert.Equal(resources.PromptVersion, chat.PromptVersion);
         Assert.Equal(resources.DecisionsPromptVersion, decisions.PromptVersion);
@@ -159,19 +162,20 @@ public class LegendDetectionTests
         Assert.Equal(resources.AnthropicPromptVersion, reloaded.AnthropicPromptVersion);
         Assert.Equal(resources.OpenRouterDecisionsPromptVersion, reloaded.OpenRouterDecisionsPromptVersion);
         Assert.Equal(
-            reloaded.GeminiDecisionsPromptVersion(false, "medium", 1.0, true),
+            reloaded.GeminiDecisionsPromptVersion(false, "medium", 0.5, true, true),
             geminiVideo.PromptVersion);
         Assert.Equal(
-            reloaded.GeminiDecisionsPromptVersion(true, "medium", 1.0, true),
+            reloaded.GeminiDecisionsPromptVersion(true, "medium", 0.5, true, true),
             geminiHybrid.PromptVersion);
 
         string[] versions =
         [
             chat.PromptVersion, decisions.PromptVersion, anthropic.PromptVersion, openRouter.PromptVersion,
-            geminiVideo.PromptVersion, geminiHybrid.PromptVersion, geminiVideoHighRes.PromptVersion
+            geminiVideo.PromptVersion, geminiHybrid.PromptVersion, geminiVideoHighRes.PromptVersion,
+            geminiHybridWithoutProxy.PromptVersion
         ];
         Assert.All(versions, version => Assert.Matches("^[0-9a-f]{12}$", version));
-        Assert.Equal(7, versions.Distinct().Count());
+        Assert.Equal(8, versions.Distinct().Count());
     }
 
     [Fact]

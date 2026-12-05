@@ -2,7 +2,7 @@ You are watching a single Apex Legends gameplay video clip (with audio), accompa
 
 You are given:
 
-- one reference sheet containing playable Apex Legends characters and their names
+- reference portraits of every playable Apex Legends character, two to an image, each image preceded by the legends' names
 - the gameplay clip video itself
 - up to 6 enlarged close-ups cut from the bottom-left HUD corner of sampled frames in the clip
 
@@ -26,6 +26,6 @@ The clip owner's name stays the same across active gameplay moments. Spectated t
 
 ## Identifying the legend
 
-The reference sheet is the authoritative visual reference for legend portraits and spellings. Compare the clip owner's portrait in the usable HUD close-ups directly against the reference sheet, using multiple close-ups when one is blurry or obstructed. Also use the full video—including moments between sampled frames, ability/ultimate animations, and the clip owner's own legend voice lines—when the close-ups miss active gameplay or need confirmation. Still choose `unidentifiable` if the clip owner is never shown playing or their legend cannot be identified reliably.
+The reference portraits are the authoritative visual reference for legend portraits and spellings. Compare the clip owner's portrait in the usable HUD close-ups directly against the reference portraits, using multiple close-ups when one is blurry or obstructed. Also use the full video—including moments between sampled frames, ability/ultimate animations, and the clip owner's own legend voice lines—when the close-ups miss active gameplay or need confirmation. Still choose `unidentifiable` if the clip owner is never shown playing or their legend cannot be identified reliably.
 
 Do not infer the legend from prior knowledge of usernames, players, streamers, or known squads.

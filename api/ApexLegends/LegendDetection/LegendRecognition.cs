@@ -82,9 +82,15 @@ public sealed class LegendDetectionProviderOptions
     public string VideoResolution { get; set; } = GeminiDecisionsLegendRecognizer.DefaultVideoResolution;
 
     /// <summary>
-    /// Gemini Decisions only: static video frame sampling rate in frames per second (default 1.0).
+    /// Gemini Decisions only: static video frame sampling rate in frames per second (default 0.5).
     /// </summary>
     public double? VideoFps { get; set; }
+
+    /// <summary>
+    /// Gemini Decisions only: download each clip and send a small <see cref="LegendVideoProxy"/> inline (the default),
+    /// rather than the clip's own URL or a Files API upload of the full clip.
+    /// </summary>
+    public bool VideoProxy { get; set; } = true;
 
     /// <summary>
     /// Gemini Decisions only: include experimental clip-context questions (map, mode, outcome, moods, highlight signals)
@@ -445,7 +451,8 @@ public sealed class LegendRecognizerFactory(
                 includeHudPanels,
                 providerOptions.VideoResolution,
                 providerOptions.VideoFps,
-                providerOptions.IncludeContextQuestions);
+                providerOptions.IncludeContextQuestions,
+                providerOptions.VideoProxy);
         }
 
         if (string.Equals(provider, Anthropic, StringComparison.OrdinalIgnoreCase))

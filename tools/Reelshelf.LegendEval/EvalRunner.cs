@@ -1,8 +1,10 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
+using System.Net;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Microsoft.Extensions.Options;
 using Reelshelf.ApexLegends.LegendDetection;
 
@@ -25,7 +27,8 @@ public sealed record EvalRunConfig(
     decimal? OutputPricePerMtok,
     bool AllowHoldoutMisses,
     bool JsonOutput,
-    string Note);
+    string Note,
+    IReadOnlyList<string>? ClipIdPrefixes = null);
 
 public sealed record ClipEvalOutcome(
     Guid ClipId,
@@ -88,7 +91,7 @@ public sealed record EvalSummaryReport(
 
 public sealed record ConfusionPair(string? Label, string? Predicted, int Count);
 
-public static class EvalRunner
+public static partial class EvalRunner
 {
     public const double ConfidentAt = 0.8;
     public const string DirectVideoMode = "direct";
@@ -98,6 +101,11 @@ public static class EvalRunner
     {
         PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
         WriteIndented = true
+    };
+
+    private static readonly JsonSerializerOptions LineJsonOptions = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower
     };
 
     private static readonly Dictionary<string, (decimal InputPerMtok, decimal OutputPerMtok)> DefaultPrices =
@@ -111,6 +119,15 @@ public static class EvalRunner
         ValidateVideoMode(config.VideoMode);
         EvalDataset dataset = await DatasetStore.LoadAsync(config.CacheDir, cancellationToken);
         List<DatasetClip> clips = DatasetStore.SelectSplit(dataset, config.Split, config.Limit);
+        if (config.ClipIdPrefixes is { Count: > 0 } prefixes)
+        {
+            // Narrows within the chosen split only, so a holdout clip can never be picked out from another split.
+            clips = clips
+                .Where(clip => prefixes.Any(prefix =>
+                    clip.ClipId.ToString("D").StartsWith(prefix.Trim(), StringComparison.OrdinalIgnoreCase)))
+                .ToList();
+        }
+
         if (clips.Count == 0)
         {
             throw new InvalidOperationException($"Split '{config.Split}' matched 0 clips in '{config.CacheDir}'");
@@ -242,10 +259,12 @@ public static class EvalRunner
             panels = input.HudPanels ?? input.Screenshots.Select(s => s.Panel).ToList();
             prepWatch.Stop();
 
-            Stopwatch callWatch = Stopwatch.StartNew();
-            LegendRecognition recognition = await recognizer.RecognizeAsync(input, cancellationToken);
-            callWatch.Stop();
+            (LegendRecognition recognition, int callMs) = await RecognizeWithRateLimitRetryAsync(
+                recognizer, input, cancellationToken);
             totalWatch.Stop();
+            // Rate-limit backoff is a property of the eval account's quota, not of the recognizer, so latency
+            // counts only preparation plus the attempt that succeeded.
+            int totalMs = (int)prepWatch.ElapsedMilliseconds + callMs;
 
             string? predicted = recognition.Result.Player.Legend;
             double confidence = recognition.Result.Player.LegendConfidence;
@@ -274,8 +293,8 @@ public static class EvalRunner
                 cost,
                 (int)prepWatch.ElapsedMilliseconds,
                 recognition.StageDurationMs,
-                recognition.ApiDurationMs ?? (int)callWatch.ElapsedMilliseconds,
-                (int)totalWatch.ElapsedMilliseconds,
+                recognition.ApiDurationMs ?? callMs,
+                totalMs,
                 null,
                 recognition.RawResponse), panels);
         }
@@ -305,6 +324,38 @@ public static class EvalRunner
                 ex.Data["RawResponse"] as string), panels);
         }
     }
+
+    /// <summary>
+    /// Retries a call the provider rejected with 429 (per-minute token quota), waiting as long as the error asks.
+    /// Returns the recognition and how long the successful attempt took.
+    /// </summary>
+    private static async Task<(LegendRecognition Recognition, int CallMs)> RecognizeWithRateLimitRetryAsync(
+        ILegendRecognizer recognizer,
+        LegendClipInput input,
+        CancellationToken cancellationToken)
+    {
+        for (int attempt = 1; ; attempt++)
+        {
+            Stopwatch callWatch = Stopwatch.StartNew();
+            try
+            {
+                LegendRecognition recognition = await recognizer.RecognizeAsync(input, cancellationToken);
+                return (recognition, (int)callWatch.ElapsedMilliseconds);
+            }
+            catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.TooManyRequests
+                                                  && attempt < MaxRateLimitAttempts)
+            {
+                Match match = RetryInPattern().Match(ex.Message);
+                int seconds = match.Success ? int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture) : 30;
+                await Task.Delay(TimeSpan.FromSeconds(seconds + Random.Shared.Next(1, 6)), cancellationToken);
+            }
+        }
+    }
+
+    private const int MaxRateLimitAttempts = 6;
+
+    [GeneratedRegex(@"retry in (\d+)", RegexOptions.IgnoreCase)]
+    private static partial Regex RetryInPattern();
 
     private static async Task<LegendClipInput> PrepareInputAsync(
         DatasetClip clip,
@@ -465,6 +516,12 @@ public static class EvalRunner
 
         if (exposeMisses)
         {
+            // Every clip's outcome (not just misses) so calibration and decision rules can be studied offline.
+            await File.WriteAllLinesAsync(
+                Path.Combine(runDir, "outcomes.jsonl"),
+                outcomes.Select(o => JsonSerializer.Serialize(o, LineJsonOptions)),
+                cancellationToken);
+
             string missesDir = Path.Combine(runDir, "misses");
             foreach (ClipEvalOutcome miss in outcomes.Where(o => !o.Correct))
             {
@@ -604,6 +661,9 @@ public static class EvalRunner
                 p.VideoResolution = config.VideoResolution;
                 p.VideoFps = config.VideoFps;
                 p.IncludeContextQuestions = config.IncludeContextQuestions;
+                // Proxy mode hands the recognizer a cached proxy; direct mode sends the clip's URL as production
+                // did before proxies, so the two can still be compared.
+                p.VideoProxy = string.Equals(config.VideoMode, ProxyVideoMode, StringComparison.OrdinalIgnoreCase);
             });
         SetProvider(options, LegendRecognizerFactory.OpenAI,
             FirstEnv("OPENAI_API_KEY", "LegendDetection__Providers__openai__ApiKey"));

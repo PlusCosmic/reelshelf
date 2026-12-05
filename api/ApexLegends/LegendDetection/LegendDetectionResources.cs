@@ -30,6 +30,8 @@ public sealed class LegendDetectionResources
     private readonly byte[] geminiHybridDecisionsPromptBytes;
     private readonly Lock sheetHalvesLock = new();
     private Task<IReadOnlyList<LegendFrame>>? sheetHalves;
+    private readonly Lock cardsLock = new();
+    private Task<IReadOnlyList<LegendFrame>>? cards;
 
     public LegendDetectionResources()
     {
@@ -77,19 +79,21 @@ public sealed class LegendDetectionResources
 
     /// <summary>
     /// Prompt version for a Gemini Decisions video or hybrid configuration, hashing the prompt, reference sheet,
-    /// request layout and video sampling settings so runs at different resolutions or frame rates stay apart.
+    /// request layout and video sampling settings so runs at different resolutions or frame rates, or with and without
+    /// a <see cref="LegendVideoProxy"/>, stay apart.
     /// </summary>
     public string GeminiDecisionsPromptVersion(
         bool includeHudPanels,
         string videoResolution,
         double videoFps,
-        bool includeContextQuestions)
+        bool includeContextQuestions,
+        bool videoProxy)
     {
         using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         hash.AppendData(includeHudPanels ? geminiHybridDecisionsPromptBytes : geminiVideoDecisionsPromptBytes);
         hash.AppendData(ReferenceSheet);
         string descriptor = FormattableString.Invariant(
-            $"gemini-decisions:{(includeHudPanels ? "hybrid" : "video")}:{GeminiDecisionsLegendRecognizer.RequestLayoutVersion}:{videoResolution}:{videoFps:0.###}:ctx={(includeContextQuestions ? 1 : 0)}");
+            $"gemini-decisions:{(includeHudPanels ? "hybrid" : "video")}:{GeminiDecisionsLegendRecognizer.RequestLayoutVersion}:{videoResolution}:{videoFps:0.###}:ctx={(includeContextQuestions ? 1 : 0)}:proxy={(videoProxy ? 1 : 0)}");
         hash.AppendData(Encoding.UTF8.GetBytes(descriptor));
         return Convert.ToHexStringLower(hash.GetHashAndReset())[..12];
     }
@@ -108,6 +112,28 @@ public sealed class LegendDetectionResources
             }
 
             return sheetHalves.WaitAsync(cancellationToken);
+        }
+    }
+
+    /// <summary>The number of neighbouring legend cards in each image of <see cref="ReferenceCardsAsync"/>.</summary>
+    public const int ReferenceCardsPerImage = 2;
+
+    /// <summary>
+    /// <see cref="ReferenceSheet"/> cut by <see cref="LegendHudCropper.SplitReferenceCardsAsync"/> into images of
+    /// <see cref="ReferenceCardsPerImage"/> legend cards each, in <see cref="ApexLegendNames.All"/> order, made once
+    /// with ffmpeg and kept; a failed attempt is retried on the next call.
+    /// </summary>
+    public Task<IReadOnlyList<LegendFrame>> ReferenceCardsAsync(CancellationToken cancellationToken)
+    {
+        lock (cardsLock)
+        {
+            if (cards is null || cards.IsFaulted || cards.IsCanceled)
+            {
+                cards = LegendHudCropper.SplitReferenceCardsAsync(
+                    ReferenceSheet, ReferenceCardsPerImage, CancellationToken.None);
+            }
+
+            return cards.WaitAsync(cancellationToken);
         }
     }
 
