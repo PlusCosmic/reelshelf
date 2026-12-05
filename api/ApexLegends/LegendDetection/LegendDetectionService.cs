@@ -466,21 +466,60 @@ public class LegendDetectionService(
             return true;
         }
 
-        List<LegendFrame> frames = await DownloadFramesAsync(run.ToVideoRef(), cancellationToken);
-        if (frames.Count == 0)
+        ILegendRecognizer recognizer;
+        try
         {
-            await FailAsync(run, "No thumbnails could be downloaded", null, null, canRetry);
+            recognizer = recognizerFactory.Create(run.Provider, run.Model, run.ReasoningEffort);
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            logger.LogWarning(ex, "Legend detection recognizer setup failed for clip {ClipId} with {Provider}/{Model}",
+                run.ClipId, run.Provider, run.Model);
+            await FailAsync(run, ex.Message, null, null, retry: false);
             return true;
         }
 
+        ClipVideoRef video = run.ToVideoRef();
+        Uri? videoUri = null;
+        if (recognizer.InputKind is LegendInputKind.Video or LegendInputKind.VideoAndPanels)
+        {
+            if (!video.Status.IsPlayable())
+            {
+                await FailAsync(run, $"Clip video is not ready ({video.Status})", null, null, canRetry);
+                return true;
+            }
+
+            videoUri = mediaUrls.ServerStream(video);
+        }
+
+        List<LegendFrame> frames = [];
+        if (recognizer.InputKind is LegendInputKind.Screenshots or LegendInputKind.VideoAndPanels)
+        {
+            frames = await DownloadFramesAsync(video, cancellationToken);
+            if (frames.Count == 0)
+            {
+                await FailAsync(run, "No thumbnails could be downloaded", null, null, canRetry);
+                return true;
+            }
+        }
+
         LegendDetectionResult? completed = null;
-        ILegendRecognizer recognizer = recognizerFactory.Create(run.Provider, run.Model, run.ReasoningEffort);
         try
         {
-            LegendScreenshot[] screenshots = await Task.WhenAll(
-                frames.Select(frame => LegendHudCropper.PrepareAsync(frame, cancellationToken)));
+            LegendClipInput input = recognizer.InputKind switch
+            {
+                LegendInputKind.Video => new LegendClipInput([], VideoUri: videoUri),
+                LegendInputKind.VideoAndPanels => new LegendClipInput(
+                    [],
+                    VideoUri: videoUri,
+                    HudPanels: await Task.WhenAll(
+                        frames.Select(frame => LegendHudCropper.CropOwnerPanelAsync(frame, cancellationToken)))),
+                _ => new LegendClipInput(
+                    await Task.WhenAll(
+                        frames.Select(frame => LegendHudCropper.PrepareAsync(frame, cancellationToken))))
+            };
             Stopwatch stopwatch = Stopwatch.StartNew();
-            LegendRecognition recognition = await recognizer.RecognizeAsync(screenshots, cancellationToken);
+            LegendRecognition recognition = await recognizer.RecognizeAsync(input, cancellationToken);
             (bool written, bool archived) = await statements.CompleteRunAsync(run.Id, run.ClaimId,
                 recognizer.PromptVersion, frames.Count, recognition, (int)stopwatch.ElapsedMilliseconds);
             if (!written)

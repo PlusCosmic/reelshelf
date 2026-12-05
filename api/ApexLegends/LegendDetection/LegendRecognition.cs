@@ -51,7 +51,7 @@ public sealed class LegendDetectionOptions
 
     /// <summary>
     /// Credentials per provider, e.g. <c>LegendDetection:Providers:openai:ApiKey</c>. The Decisions providers use
-    /// the key of the API they call: <c>openai</c> or <c>openrouter</c>.
+    /// the key of the API they call: <c>openai</c>, <c>openrouter</c>, or <c>gemini</c>.
     /// </summary>
     public Dictionary<string, LegendDetectionProviderOptions> Providers { get; set; } =
         new(StringComparer.OrdinalIgnoreCase);
@@ -68,6 +68,23 @@ public sealed class LegendDetectionProviderOptions
     /// where it is never reused. Empty sends no caching options.
     /// </summary>
     public string PromptCacheMode { get; set; } = "explicit";
+
+    /// <summary>
+    /// Gemini Decisions only: video media resolution tier (<c>low</c>, <c>medium</c>, or <c>high</c>).
+    /// <c>low</c> and <c>medium</c> use 70 tokens/frame; <c>high</c> uses 280 tokens/frame.
+    /// </summary>
+    public string VideoResolution { get; set; } = GeminiDecisionsLegendRecognizer.DefaultVideoResolution;
+
+    /// <summary>
+    /// Gemini Decisions only: static video frame sampling rate in frames per second (default 1.0).
+    /// </summary>
+    public double? VideoFps { get; set; }
+
+    /// <summary>
+    /// Gemini Decisions only: include experimental clip-context questions (map, mode, outcome, moods, highlight signals)
+    /// alongside legend detection so their answers are captured in <c>raw_response</c>.
+    /// </summary>
+    public bool IncludeContextQuestions { get; set; } = true;
 }
 
 /// <summary>
@@ -195,7 +212,21 @@ public sealed record LegendRecognition(
     long? CacheWriteInputTokens = null,
     decimal? CostUsd = null);
 
-/// <summary>Identifies the clip owner's legend from a clip's frames using one particular model.</summary>
+/// <summary>What clip media an <see cref="ILegendRecognizer"/> needs prepared before it runs.</summary>
+public enum LegendInputKind
+{
+    Screenshots,
+    Video,
+    VideoAndPanels
+}
+
+/// <summary>The clip media handed to an <see cref="ILegendRecognizer"/>.</summary>
+public sealed record LegendClipInput(
+    IReadOnlyList<LegendScreenshot> Screenshots,
+    Uri? VideoUri = null,
+    IReadOnlyList<LegendFrame>? HudPanels = null);
+
+/// <summary>Identifies the clip owner's legend from a clip's media using one particular model.</summary>
 public interface ILegendRecognizer
 {
     /// <summary>
@@ -204,7 +235,10 @@ public interface ILegendRecognizer
     /// </summary>
     string PromptVersion { get; }
 
-    Task<LegendRecognition> RecognizeAsync(IReadOnlyList<LegendScreenshot> screenshots, CancellationToken cancellationToken);
+    /// <summary>What clip media to download and prepare for <see cref="RecognizeAsync"/>.</summary>
+    LegendInputKind InputKind => LegendInputKind.Screenshots;
+
+    Task<LegendRecognition> RecognizeAsync(LegendClipInput input, CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -224,6 +258,13 @@ public sealed class ChatClientLegendRecognizer(IChatClient chatClient, LegendDet
     public const string RequestLayoutVersion = "4";
 
     public string PromptVersion => resources.PromptVersion;
+
+    Task<LegendRecognition> ILegendRecognizer.RecognizeAsync(
+        LegendClipInput input,
+        CancellationToken cancellationToken)
+    {
+        return RecognizeAsync(input.Screenshots, cancellationToken);
+    }
 
     public async Task<LegendRecognition> RecognizeAsync(
         IReadOnlyList<LegendScreenshot> screenshots,
@@ -301,7 +342,9 @@ public interface ILegendRecognizerFactory
 /// <remarks>
 /// <see cref="OpenAIDecisions"/> is OpenAI's Decisions API, which uses the <see cref="OpenAI"/> provider's key.
 /// <see cref="OpenRouterDecisions"/> is OpenRouter's Decisions API, for decisions models such as TypeSafe's Jev, with
-/// the <see cref="OpenRouter"/> key. <see cref="Anthropic"/> is Claude on Anthropic's own API.
+/// the <see cref="OpenRouter"/> key. <see cref="GeminiDecisionsVideo"/> and <see cref="GeminiDecisionsHybrid"/> call
+/// Google's Gemini Decisions API with clip video (alone or alongside cropped HUD panels), using the <see cref="Gemini"/>
+/// key. <see cref="Anthropic"/> is Claude on Anthropic's own API.
 /// </remarks>
 public sealed class LegendRecognizerFactory(
     IOptionsMonitor<LegendDetectionOptions> options,
@@ -312,11 +355,17 @@ public sealed class LegendRecognizerFactory(
     public const string OpenAIDecisions = "openai-decisions";
     public const string OpenRouter = "openrouter";
     public const string OpenRouterDecisions = "openrouter-decisions";
+    public const string Gemini = "gemini";
+    public const string GeminiDecisionsVideo = "gemini-decisions-video";
+    public const string GeminiDecisionsHybrid = "gemini-decisions-hybrid";
     public const string Anthropic = "anthropic";
 
     public const string AnthropicHttpClientName = "LegendDetection.Anthropic";
 
-    private static readonly string[] SupportedProviders = [OpenAI, OpenAIDecisions, OpenRouterDecisions, Anthropic];
+    private static readonly string[] SupportedProviders =
+    [
+        OpenAI, OpenAIDecisions, OpenRouterDecisions, GeminiDecisionsVideo, GeminiDecisionsHybrid, Anthropic
+    ];
 
     public bool IsConfigured(string provider)
     {
@@ -331,7 +380,7 @@ public sealed class LegendRecognizerFactory(
 
     public bool SupportsReasoningEffort(string provider)
     {
-        return !IsDecisions(provider) && !IsOpenRouterDecisions(provider);
+        return !IsDecisions(provider) && !IsOpenRouterDecisions(provider) && !IsGeminiDecisions(provider);
     }
 
     public string? DefaultModel(string provider)
@@ -341,7 +390,12 @@ public sealed class LegendRecognizerFactory(
             return DecisionsLegendRecognizer.DefaultModel;
         }
 
-        return IsOpenRouterDecisions(provider) ? OpenRouterDecisionsLegendRecognizer.DefaultModel : null;
+        if (IsOpenRouterDecisions(provider))
+        {
+            return OpenRouterDecisionsLegendRecognizer.DefaultModel;
+        }
+
+        return IsGeminiDecisions(provider) ? GeminiDecisionsLegendRecognizer.DefaultModel : null;
     }
 
     public ILegendRecognizer Create(string provider, string model, string? reasoningEffort)
@@ -368,6 +422,21 @@ public sealed class LegendRecognizerFactory(
                 providerOptions.ApiKey,
                 model,
                 resources);
+        }
+
+        if (IsGeminiDecisions(provider))
+        {
+            bool includeHudPanels = string.Equals(provider, GeminiDecisionsHybrid, StringComparison.OrdinalIgnoreCase);
+            return new GeminiDecisionsLegendRecognizer(
+                httpClientFactory.CreateClient(GeminiDecisionsLegendRecognizer.HttpClientName),
+                httpClientFactory.CreateClient(GeminiDecisionsLegendRecognizer.MediaHttpClientName),
+                providerOptions.ApiKey,
+                model,
+                resources,
+                includeHudPanels,
+                providerOptions.VideoResolution,
+                providerOptions.VideoFps,
+                providerOptions.IncludeContextQuestions);
         }
 
         if (string.Equals(provider, Anthropic, StringComparison.OrdinalIgnoreCase))
@@ -505,9 +574,18 @@ public sealed class LegendRecognizerFactory(
         return string.Equals(provider, OpenRouterDecisions, StringComparison.OrdinalIgnoreCase);
     }
 
+    private static bool IsGeminiDecisions(string provider)
+    {
+        return string.Equals(provider, GeminiDecisionsVideo, StringComparison.OrdinalIgnoreCase)
+               || string.Equals(provider, GeminiDecisionsHybrid, StringComparison.OrdinalIgnoreCase);
+    }
+
     private LegendDetectionProviderOptions? ProviderOptions(string provider)
     {
-        string credentials = IsDecisions(provider) ? OpenAI : IsOpenRouterDecisions(provider) ? OpenRouter : provider;
+        string credentials = IsDecisions(provider) ? OpenAI
+            : IsOpenRouterDecisions(provider) ? OpenRouter
+            : IsGeminiDecisions(provider) ? Gemini
+            : provider;
         return options.CurrentValue.Providers.TryGetValue(credentials, out LegendDetectionProviderOptions? providerOptions)
             ? providerOptions
             : null;

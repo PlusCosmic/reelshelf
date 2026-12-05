@@ -180,17 +180,30 @@ public class DecisionsRequestTests
             Providers =
             {
                 ["openrouter"] = new LegendDetectionProviderOptions { ApiKey = "or-key" },
+                ["gemini"] = new LegendDetectionProviderOptions { ApiKey = "gem-key" },
                 ["anthropic"] = new LegendDetectionProviderOptions { ApiKey = "ant-key" }
             }
         });
-        Assert.Equal(["openrouter-decisions", "anthropic"], others.ConfiguredProviders());
+        Assert.Equal(["openrouter-decisions", "gemini-decisions-video", "gemini-decisions-hybrid", "anthropic"],
+            others.ConfiguredProviders());
         Assert.IsType<OpenRouterDecisionsLegendRecognizer>(others.Create("openrouter-decisions", "typesafe/jev-1.14", null));
+        ILegendRecognizer geminiVideo = Assert.IsType<GeminiDecisionsLegendRecognizer>(
+            others.Create("gemini-decisions-video", "gemini-decision-1", null));
+        ILegendRecognizer geminiHybrid = Assert.IsType<GeminiDecisionsLegendRecognizer>(
+            others.Create("Gemini-Decisions-Hybrid", "gemini-decision-1", null));
+        Assert.Equal(LegendInputKind.Video, geminiVideo.InputKind);
+        Assert.Equal(LegendInputKind.VideoAndPanels, geminiHybrid.InputKind);
         Assert.IsType<AnthropicLegendRecognizer>(others.Create("Anthropic", "claude-haiku-5-5", "low"));
         Assert.False(others.SupportsReasoningEffort("openrouter-decisions"));
+        Assert.False(others.SupportsReasoningEffort("gemini-decisions-video"));
+        Assert.False(others.SupportsReasoningEffort("gemini-decisions-hybrid"));
         Assert.True(others.SupportsReasoningEffort("anthropic"));
         Assert.Equal("typesafe/jev-1.14", others.DefaultModel("openrouter-decisions"));
+        Assert.Equal("gemini-decision-1", others.DefaultModel("gemini-decisions-video"));
+        Assert.Equal("gemini-decision-1", others.DefaultModel("gemini-decisions-hybrid"));
         Assert.Null(others.DefaultModel("anthropic"));
         Assert.False(others.IsConfigured("openrouter"));
+        Assert.False(others.IsConfigured("gemini"));
     }
 
     private static LegendRecognizerFactory Factory(LegendDetectionOptions options)

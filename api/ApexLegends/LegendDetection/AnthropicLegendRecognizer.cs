@@ -30,6 +30,13 @@ public sealed class AnthropicLegendRecognizer(
 
     public string PromptVersion => resources.AnthropicPromptVersion;
 
+    Task<LegendRecognition> ILegendRecognizer.RecognizeAsync(
+        LegendClipInput input,
+        CancellationToken cancellationToken)
+    {
+        return RecognizeAsync(input.Screenshots, cancellationToken);
+    }
+
     public async Task<LegendRecognition> RecognizeAsync(
         IReadOnlyList<LegendScreenshot> screenshots,
         CancellationToken cancellationToken)
