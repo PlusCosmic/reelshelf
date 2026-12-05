@@ -39,6 +39,7 @@
 		B450776FC3DB367714B1F1A4 /* AccountViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7310E74E58397818DC4788B0 /* AccountViews.swift */; };
 		B81FEB3B9F887715ADC0208E /* Components.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2DAC4C87EE4DFC2ECC430FB /* Components.swift */; };
 		BDBD3CC7F5C08F18A665020E /* ReelshelfCore in Frameworks */ = {isa = PBXBuildFile; productRef = 2C9FFF78D2EC7C6C1CCE0BAF /* ReelshelfCore */; };
+		BDCD77A378318B451BADAC0F /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 6F409AD0A840082B683E66FB /* PrivacyInfo.xcprivacy */; };
 		C1C0018B5EAC568BB3EA7C2E /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 2CBDF7A5098B64782E8FD6AE /* Localizable.xcstrings */; };
 		C4656D0A7D43C405EB84E9F3 /* ShareRootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E15346EF1AA128792A4058BC /* ShareRootView.swift */; };
 		D19D2C4DBD81D06DFAF0F02E /* AppEnvironment.swift in Sources */ = {isa = PBXBuildFile; fileRef = 98192F0DDC7A373CF83A1799 /* AppEnvironment.swift */; };
@@ -51,6 +52,7 @@
 		EC964C5114923D9EAF695433 /* AddGameView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 83D6DFE73FE960CC0D330308 /* AddGameView.swift */; };
 		F2EA5C8692FEEB0B5734A8C6 /* UploadSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 921B8594955A9FAA571C8F7C /* UploadSheet.swift */; };
 		F391352EAF0B081D7E03714D /* BookView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0AD59A4C580496E138435C8E /* BookView.swift */; };
+		F798B3395DDC7E709ECE8670 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 6F409AD0A840082B683E66FB /* PrivacyInfo.xcprivacy */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -100,6 +102,7 @@
 		60C2C9510D6C0543ED80DFA3 /* SignInView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SignInView.swift; sourceTree = "<group>"; };
 		6325F9914850357B1F49427D /* ReelshelfTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = ReelshelfTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		634953737688DF931AE0796C /* Reelshelf.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Reelshelf.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		6F409AD0A840082B683E66FB /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		7310E74E58397818DC4788B0 /* AccountViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountViews.swift; sourceTree = "<group>"; };
 		83D6DFE73FE960CC0D330308 /* AddGameView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddGameView.swift; sourceTree = "<group>"; };
 		921B8594955A9FAA571C8F7C /* UploadSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UploadSheet.swift; sourceTree = "<group>"; };
@@ -253,6 +256,7 @@
 				98192F0DDC7A373CF83A1799 /* AppEnvironment.swift */,
 				A2DAC4C87EE4DFC2ECC430FB /* Components.swift */,
 				2CBDF7A5098B64782E8FD6AE /* Localizable.xcstrings */,
+				6F409AD0A840082B683E66FB /* PrivacyInfo.xcprivacy */,
 				37A69CCD80069B6B53A91F36 /* Strings.swift */,
 				E1B54DFCC7BB62B4D64090B0 /* Theme.swift */,
 				072D7BA4FE5D4A0F74865828 /* Trimmer.swift */,
@@ -426,6 +430,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				C1C0018B5EAC568BB3EA7C2E /* Localizable.xcstrings in Resources */,
+				F798B3395DDC7E709ECE8670 /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -435,6 +440,7 @@
 			files = (
 				5522E2298E6718CC3E09CF44 /* Assets.xcassets in Resources */,
 				1F7BE6794BCEDBCDB76C55E7 /* Localizable.xcstrings in Resources */,
+				BDCD77A378318B451BADAC0F /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

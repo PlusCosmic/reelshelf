@@ -38,3 +38,20 @@ their own files and sent by a background `URLSession` (`app.reelshelf.ios.upload
 `app.reelshelf.ios.uploads.share` for the extension), so uploads finish after either process is gone; iOS wakes the
 app to complete them. A passthrough trim the extension makes that comes out more than a second over the plan's limit
 is left as `needsReencode` for the app to re-encode on its next launch.
+
+## TestFlight and releases
+
+`.github/workflows/publish-ios.yml` archives, signs and uploads Reelshelf (including the Share Extension) to TestFlight
+on manual dispatch (`workflow_dispatch`) or when an `ios-v*` tag is pushed.
+
+Required GitHub Actions secrets:
+
+- `APPLE_TEAM_ID`: 10-character Apple Developer Team ID.
+- `APP_STORE_CONNECT_ISSUER_ID`: App Store Connect API Issuer ID.
+- `APP_STORE_CONNECT_KEY_ID`: App Store Connect API Key ID (App Manager role).
+- `APP_STORE_CONNECT_PRIVATE_KEY`: `.p8` private key contents.
+
+Optional (reuses a single Apple Distribution certificate across CI runs instead of relying solely on cloud signing):
+
+- `IOS_DISTRIBUTION_CERTIFICATE_P12`: base64-encoded Apple Distribution `.p12`.
+- `IOS_DISTRIBUTION_CERTIFICATE_PASSWORD`: password for the `.p12`.
