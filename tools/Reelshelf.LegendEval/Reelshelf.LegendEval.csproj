@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <!--
+    Offline legend detection eval harness (README.md): runs the API's own ILegendRecognizer implementations against
+    a cached local snapshot of labelled clips with deterministic dev/holdout splits, 1 fps proxy video caching,
+    spend caps, and miss inspection, plus scoped remote commands for triggering confirmatory evals.
+    Never published or shipped in an image; run with `dotnet run` (see README.md).
+    -->
+    <PropertyGroup>
+        <OutputType>Exe</OutputType>
+        <TargetFramework>net10.0</TargetFramework>
+        <Nullable>enable</Nullable>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <LangVersion>13</LangVersion>
+        <RootNamespace>Reelshelf.LegendEvalCli</RootNamespace>
+        <IsPackable>false</IsPackable>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <InternalsVisibleTo Include="Reelshelf.Test" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\..\api\Reelshelf.csproj" />
+    </ItemGroup>
+
+</Project>

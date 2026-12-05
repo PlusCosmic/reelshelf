@@ -101,6 +101,7 @@ export * from "./LegendDetectionRun";
 export * from "./LegendDetectionUsage";
 export * from "./LegendEval";
 export * from "./LegendEvalCreatedResponse";
+export * from "./LegendEvalDatasetClip";
 export * from "./LegendEvalMiss";
 export * from "./LegendModelPrice";
 export * from "./LegendPlayerLabel";

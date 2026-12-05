@@ -85,3 +85,6 @@ desktop/package/out/
 
 # The desktop uploader's Rust build (desktop/Cargo.toml).
 desktop/target/
+
+# Local legend detection eval dataset, media cache, and run logs (tools/Reelshelf.LegendEval).
+.eval-cache/

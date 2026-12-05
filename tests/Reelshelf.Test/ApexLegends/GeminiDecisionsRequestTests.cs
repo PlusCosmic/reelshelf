@@ -175,6 +175,45 @@ public class GeminiDecisionsRequestTests
     }
 
     [Fact]
+    public async Task InlineProxyVideo_SendsBase64DataDirectly_WithZeroMediaCallsAndTiming()
+    {
+        LegendDetectionResources resources = new();
+        RecordingApiHandler apiHandler = new(Response(0.96, "Octane", 0.92));
+        RecordingMediaHandler mediaHandler = new(contentLength: 99_000_000);
+        byte[] proxyBytes = [0x00, 0x00, 0x00, 0x20, 0x66, 0x74, 0x79, 0x70];
+
+        GeminiDecisionsLegendRecognizer recognizer = new(
+            new HttpClient(apiHandler),
+            new HttpClient(mediaHandler),
+            "gem-key",
+            GeminiDecisionsLegendRecognizer.DefaultModel,
+            resources,
+            includeHudPanels: true,
+            videoResolution: "medium",
+            videoFps: 1.0,
+            includeContextQuestions: true);
+
+        LegendRecognition recognition = await recognizer.RecognizeAsync(
+            new LegendClipInput(
+                [],
+                VideoUri: null,
+                HudPanels: [new LegendFrame([9, 8, 7], "image/jpeg")],
+                InlineVideo: new LegendFrame(proxyBytes, "video/mp4")),
+            CancellationToken.None);
+
+        Assert.Empty(mediaHandler.Methods);
+        JsonElement body = apiHandler.Requests[0].Body!.Value;
+        JsonElement video = body.GetProperty("input").EnumerateArray()
+            .Single(item => item.GetProperty("type").GetString() == "video");
+        Assert.Equal(Convert.ToBase64String(proxyBytes), video.GetProperty("data").GetString());
+        Assert.False(video.TryGetProperty("uri", out _));
+        Assert.Equal("video/mp4", video.GetProperty("mime_type").GetString());
+        Assert.Equal("Octane", recognition.Result.Player.Legend);
+        Assert.NotNull(recognition.StageDurationMs);
+        Assert.NotNull(recognition.ApiDurationMs);
+    }
+
+    [Fact]
     public async Task LargeClip_StagesViaResumableFilesApi_PollsUntilActive_AndDeletesFileAfterwards()
     {
         LegendDetectionResources resources = new();

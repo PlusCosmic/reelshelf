@@ -19,6 +19,7 @@
     <ItemGroup>
         <ProjectReference Include="..\..\api\Reelshelf.csproj" />
         <ProjectReference Include="..\..\tools\Reelshelf.StorageCheck\Reelshelf.StorageCheck.csproj" />
+        <ProjectReference Include="..\..\tools\Reelshelf.LegendEval\Reelshelf.LegendEval.csproj" />
     </ItemGroup>
 
 </Project>

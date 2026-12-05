@@ -111,7 +111,7 @@ public class LegendDetectionStatements(NpgsqlConnection connection)
         string provider,
         string model,
         string? reasoningEffort,
-        Guid createdBy)
+        Guid? createdBy)
     {
         // Dapper opens the connection for each query on its own, but a transaction needs it open throughout.
         bool openedConnection = false;
@@ -138,7 +138,7 @@ public class LegendDetectionStatements(NpgsqlConnection connection)
         string provider,
         string model,
         string? reasoningEffort,
-        Guid createdBy)
+        Guid? createdBy)
     {
         await using NpgsqlTransaction transaction = await connection.BeginTransactionAsync();
         int labelled = await connection.ExecuteScalarAsync<int>(
@@ -692,6 +692,23 @@ public class LegendDetectionStatements(NpgsqlConnection connection)
         await connection.ExecuteAsync(sql, price);
     }
 
+    /// <summary>
+    /// Every labelled clip with its video metadata and ground-truth labels, for exporting an offline eval dataset
+    /// without exposing clip owners or account fields.
+    /// </summary>
+    public async Task<List<EvalDatasetRow>> GetEvalDatasetAsync()
+    {
+        string sql = $"""
+            SELECT clip.id AS clip_id, clip.video_id, clip.video_host, clip.video_version, clip.video_codecs,
+                   clip.video_height, clip.video_state, {ClipVideoColumns.ThumbnailsReadySql("clip")},
+                   clip.title, clip.length, label.player_legend, label.teammate_legends, label.labelled_at
+            FROM legend_detection_label label
+            JOIN clip ON clip.id = label.clip_id
+            ORDER BY clip.id
+            """;
+        return (await connection.QueryAsync<EvalDatasetRow>(sql)).ToList();
+    }
+
     public async Task<List<LabelRow>> GetLabelsAsync(List<Guid> clipIds)
     {
         if (clipIds.Count == 0)
@@ -705,6 +722,24 @@ public class LegendDetectionStatements(NpgsqlConnection connection)
             WHERE clip_id = ANY(@ClipIds)
             """;
         return (await connection.QueryAsync<LabelRow>(sql, new { ClipIds = clipIds })).ToList();
+    }
+
+    public class EvalDatasetRow : IClipVideoColumns
+    {
+        public Guid ClipId { get; set; }
+        public Guid VideoId { get; set; }
+        public string VideoHost { get; set; } = "";
+        public int VideoVersion { get; set; } = 1;
+        public string? VideoCodecs { get; set; }
+        public int? VideoHeight { get; set; }
+        public string VideoState { get; set; } = ClipVideoStatus.AwaitingUpload.ToDatabase();
+        public ClipVideoStatus VideoStatus => ClipVideoStatuses.FromDatabase(VideoState);
+        public bool ThumbnailsReady { get; set; }
+        public string? Title { get; set; }
+        public int? Length { get; set; }
+        public string? PlayerLegend { get; set; }
+        public string[] TeammateLegends { get; set; } = [];
+        public DateTimeOffset LabelledAt { get; set; }
     }
 
     public class LabelRow

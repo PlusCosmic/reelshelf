@@ -281,6 +281,7 @@ internal static class ReelshelfApiConfiguration
         builder.AddReelshelfAuthentication();
         builder.AddDiscordActivity();
         builder.AddTranscodeWorkers();
+        builder.AddLegendEvalAuthentication();
         // The desktop uploader's device tokens (ADR-0010), accepted only where CookieOrDevice is required.
         builder.AddDevices();
         builder.AddReelshelfRateLimiting();

@@ -50,6 +50,12 @@ public sealed class LegendDetectionOptions
     public int Concurrency { get; set; } = 4;
 
     /// <summary>
+    /// Optional scoped bearer token (at least 32 characters) allowing read-only dataset/eval inspection and
+    /// triggering confirmatory evals without full admin credentials. Empty disables token access.
+    /// </summary>
+    public string EvalApiToken { get; set; } = "";
+
+    /// <summary>
     /// Credentials per provider, e.g. <c>LegendDetection:Providers:openai:ApiKey</c>. The Decisions providers use
     /// the key of the API they call: <c>openai</c>, <c>openrouter</c>, or <c>gemini</c>.
     /// </summary>
@@ -210,7 +216,9 @@ public sealed record LegendRecognition(
     long? CachedInputTokens,
     long? OutputTokens,
     long? CacheWriteInputTokens = null,
-    decimal? CostUsd = null);
+    decimal? CostUsd = null,
+    int? StageDurationMs = null,
+    int? ApiDurationMs = null);
 
 /// <summary>What clip media an <see cref="ILegendRecognizer"/> needs prepared before it runs.</summary>
 public enum LegendInputKind
@@ -224,7 +232,8 @@ public enum LegendInputKind
 public sealed record LegendClipInput(
     IReadOnlyList<LegendScreenshot> Screenshots,
     Uri? VideoUri = null,
-    IReadOnlyList<LegendFrame>? HudPanels = null);
+    IReadOnlyList<LegendFrame>? HudPanels = null,
+    LegendFrame? InlineVideo = null);
 
 /// <summary>Identifies the clip owner's legend from a clip's media using one particular model.</summary>
 public interface ILegendRecognizer

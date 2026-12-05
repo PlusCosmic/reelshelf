@@ -18,6 +18,8 @@
         <InternalsVisibleTo Include="Reelshelf.Test" />
         <!-- The storage preflight builds R2Storage on its own client and reads its config (tools/Reelshelf.StorageCheck). -->
         <InternalsVisibleTo Include="Reelshelf.StorageCheck" />
+        <!-- The offline legend eval harness invokes the API's recognizers directly (tools/Reelshelf.LegendEval). -->
+        <InternalsVisibleTo Include="Reelshelf.LegendEval" />
     </ItemGroup>
 
     <ItemGroup>

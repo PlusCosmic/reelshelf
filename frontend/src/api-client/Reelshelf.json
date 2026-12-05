@@ -2492,57 +2492,6 @@
         }
       }
     },
-    "/api/legend-detection/evals": {
-      "get": {
-        "tags": [
-          "LegendDetectionEndpoints"
-        ],
-        "operationId": "GetLegendEvals",
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/LegendEval"
-                  }
-                }
-              }
-            }
-          }
-        }
-      },
-      "post": {
-        "tags": [
-          "LegendDetectionEndpoints"
-        ],
-        "operationId": "CreateLegendEval",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/QueueLegendDetectionRunRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegendEvalCreatedResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/legend-detection/evals/{evalId}": {
       "delete": {
         "tags": [
@@ -2567,102 +2516,7 @@
         }
       }
     },
-    "/api/legend-detection/evals/{evalId}/misses": {
-      "get": {
-        "tags": [
-          "LegendDetectionEndpoints"
-        ],
-        "operationId": "GetLegendEvalMisses",
-        "parameters": [
-          {
-            "name": "evalId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/LegendEvalMiss"
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/legend-detection/evals/cascade": {
-      "get": {
-        "tags": [
-          "LegendDetectionEndpoints"
-        ],
-        "operationId": "GetLegendEvalCascade",
-        "parameters": [
-          {
-            "name": "first",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "escalation",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegendCascade"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/legend-detection/prices": {
-      "get": {
-        "tags": [
-          "LegendDetectionEndpoints"
-        ],
-        "operationId": "GetLegendModelPrices",
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/LegendModelPrice"
-                  }
-                }
-              }
-            }
-          }
-        }
-      },
       "put": {
         "tags": [
           "LegendDetectionEndpoints"
@@ -2681,6 +2535,27 @@
         "responses": {
           "204": {
             "description": "No Content"
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "LegendDetectionEndpoints"
+        ],
+        "operationId": "GetLegendModelPrices",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/LegendModelPrice"
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -2817,6 +2692,154 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/LegendDetectionLabelsClearedResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/legend-detection/evals": {
+      "get": {
+        "tags": [
+          "LegendDetectionEndpoints"
+        ],
+        "operationId": "GetLegendEvals",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/LegendEval"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "LegendDetectionEndpoints"
+        ],
+        "operationId": "CreateLegendEval",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QueueLegendDetectionRunRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegendEvalCreatedResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/legend-detection/evals/{evalId}/misses": {
+      "get": {
+        "tags": [
+          "LegendDetectionEndpoints"
+        ],
+        "operationId": "GetLegendEvalMisses",
+        "parameters": [
+          {
+            "name": "evalId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/LegendEvalMiss"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/legend-detection/evals/cascade": {
+      "get": {
+        "tags": [
+          "LegendDetectionEndpoints"
+        ],
+        "operationId": "GetLegendEvalCascade",
+        "parameters": [
+          {
+            "name": "first",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "escalation",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegendCascade"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/legend-detection/eval-dataset": {
+      "get": {
+        "tags": [
+          "LegendDetectionEndpoints"
+        ],
+        "operationId": "GetLegendEvalDataset",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/LegendEvalDatasetClip"
+                  }
                 }
               }
             }
@@ -8109,6 +8132,67 @@
           "queued": {
             "type": "integer",
             "format": "int32"
+          }
+        }
+      },
+      "LegendEvalDatasetClip": {
+        "required": [
+          "clip_id",
+          "title",
+          "length_seconds",
+          "video_status",
+          "video_url",
+          "frame_urls",
+          "player_legend",
+          "teammate_legends",
+          "labelled_at"
+        ],
+        "type": "object",
+        "properties": {
+          "clip_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "length_seconds": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "video_status": {
+            "$ref": "#/components/schemas/ClipVideoStatus"
+          },
+          "video_url": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "frame_urls": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "player_legend": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "teammate_legends": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "labelled_at": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },

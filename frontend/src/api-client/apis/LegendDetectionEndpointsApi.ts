@@ -27,6 +27,7 @@ import type {
   LegendDetectionUsage,
   LegendEval,
   LegendEvalCreatedResponse,
+  LegendEvalDatasetClip,
   LegendEvalMiss,
   LegendModelPrice,
   QueueLegendDetectionRunRequest,
@@ -60,6 +61,8 @@ import {
   LegendEvalToJSON,
   LegendEvalCreatedResponseFromJSON,
   LegendEvalCreatedResponseToJSON,
+  LegendEvalDatasetClipFromJSON,
+  LegendEvalDatasetClipToJSON,
   LegendEvalMissFromJSON,
   LegendEvalMissToJSON,
   LegendModelPriceFromJSON,
@@ -755,6 +758,41 @@ export class LegendDetectionEndpointsApi extends runtime.BaseAPI {
       requestParameters,
       initOverrides,
     );
+    return await response.value();
+  }
+
+  /**
+   */
+  async getLegendEvalDatasetRaw(
+    initOverrides?: RequestInit | runtime.InitOverrideFunction,
+  ): Promise<runtime.ApiResponse<Array<LegendEvalDatasetClip>>> {
+    const queryParameters: any = {};
+
+    const headerParameters: runtime.HTTPHeaders = {};
+
+    let urlPath = `/api/legend-detection/eval-dataset`;
+
+    const response = await this.request(
+      {
+        path: urlPath,
+        method: "GET",
+        headers: headerParameters,
+        query: queryParameters,
+      },
+      initOverrides,
+    );
+
+    return new runtime.JSONApiResponse(response, (jsonValue) =>
+      jsonValue.map(LegendEvalDatasetClipFromJSON),
+    );
+  }
+
+  /**
+   */
+  async getLegendEvalDataset(
+    initOverrides?: RequestInit | runtime.InitOverrideFunction,
+  ): Promise<Array<LegendEvalDatasetClip>> {
+    const response = await this.getLegendEvalDatasetRaw(initOverrides);
     return await response.value();
   }
 
