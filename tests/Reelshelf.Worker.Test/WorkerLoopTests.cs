@@ -126,6 +126,8 @@ public sealed partial class WorkerLoopTests : IAsyncLifetime
         Assert.Matches(Av1WithAac(), outputs.GetProperty("codecs").GetString());
         Assert.Equal(1280, outputs.GetProperty("width").GetInt32());
         Assert.Equal(720, outputs.GetProperty("height").GetInt32());
+        // A 120 fps source is capped at 60, and the reported rate is the output's, rounded.
+        Assert.Equal(60, outputs.GetProperty("fps").GetInt32());
         Assert.Equal(TranscodeOutputs.Order(), outputs.GetProperty("files").EnumerateArray().Select(file => file.GetString()).Order());
 
         AssertUploadHeaders(TranscodeOutputs);

@@ -250,7 +250,7 @@ public class TranscodeQueue(
 
     /// <summary>
     /// Records a finished job. A transcode's or trim's clip becomes ready on the job's video version, with the
-    /// output's length, size, codecs and height (<see cref="TranscodeOutputs"/>), in the same transaction. After it
+    /// output's length, size, codecs, size in pixels and frame rate (<see cref="TranscodeOutputs"/>), in the same transaction. After it
     /// commits, a transcode's uploaded source is deleted, as is any version the clip moved off, and a transcode's
     /// clip gets its legend detection and transcription queued. A repeat of the report (the worker retrying after a
     /// lost response) is accepted and changes nothing, beyond retrying the source delete and re-queueing the
@@ -306,7 +306,7 @@ public class TranscodeQueue(
             if (completed is not null && TranscodeRunTypes.MovesClip(completed.Type))
             {
                 int? previousVersion = await updateHandler.ApplyTranscodeCompletedAsync(completed.ClipId,
-                    completed.VideoVersion, clipLength, sizeBytes, reported.Codecs, reported.Height,
+                    completed.VideoVersion, clipLength, sizeBytes, reported,
                     isInitialTranscode: TranscodeRunTypes.IsInitialTranscode(completed.Type));
                 superseded = previousVersion is null;
                 replacedVersion = previousVersion is { } previous && previous != completed.VideoVersion ? previous : null;

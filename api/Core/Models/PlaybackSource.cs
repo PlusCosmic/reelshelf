@@ -10,4 +10,9 @@ namespace Reelshelf.Core.Models;
 /// <c>application/vnd.apple.mpegurl</c>.
 /// </param>
 /// <param name="Height">The video's height in pixels, when known; an HLS playlist leaves it to the player.</param>
-public record PlaybackSource(string Url, string Type, int? Height = null);
+/// <param name="Width">The video's width in pixels, when known; null on an HLS playlist.</param>
+/// <param name="Fps">
+/// The video's frame rate rounded to whole frames a second, when known, so a player can ask the device whether it
+/// decodes it in real time; null on an HLS playlist.
+/// </param>
+public record PlaybackSource(string Url, string Type, int? Height = null, int? Width = null, int? Fps = null);

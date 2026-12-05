@@ -31,6 +31,7 @@ using Reelshelf.Moderation;
 using Reelshelf.Ops;
 using Reelshelf.Ops.Costs;
 using Reelshelf.Ops.Metrics;
+using Reelshelf.Playback;
 using Reelshelf.Playlists;
 using Reelshelf.QueueMetrics;
 using Reelshelf.Plans;
@@ -133,6 +134,7 @@ internal static class ReelshelfApiConfiguration
         apiGroup.MapDiscordActivityEndpoints();
         apiGroup.MapWorkerEndpoints();
         apiGroup.MapDeviceEndpoints();
+        apiGroup.MapPlaybackEndpoints();
 
         // OpenAPI is useful during development and explicit client-generation jobs, but should not be public by default.
         if (app.Environment.IsDevelopment() ||
@@ -326,6 +328,9 @@ internal static class ReelshelfApiConfiguration
         builder.Services.AddScoped<GameCategoryStatements>();
 
         builder.Services.AddScoped<ClipsStatements>();
+        // The H.264 stream service's signed URLs and cache purge, and the fallback counter; before moderation, whose
+        // CDN purge also purges the stream cache.
+        builder.AddPlayback();
         builder.AddModeration();
         builder.Services.AddScoped<PlaylistStatements>();
         builder.Services.AddScoped<PlaylistAccess>();
@@ -480,6 +485,7 @@ internal static class ReelshelfApiConfiguration
             builder.Services.AddHostedService<PendingTokenRevocationBackgroundService>();
             builder.Services.AddHostedService<ClipBinSweepService>();
             builder.Services.AddHostedService<AacBackfillService>();
+            builder.Services.AddHostedService<ClipMetadataBackfillService>();
             builder.Services.AddHostedService<OpsCostsBackgroundService>();
         }
     }

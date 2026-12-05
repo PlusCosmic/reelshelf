@@ -45,7 +45,15 @@ public static class RateLimitPolicies
     /// <summary>Searching clips by description, each search a paid model call and an embedding.</summary>
     public const string ClipSearch = "clip-search";
 
+    /// <summary>
+    /// Reporting a play that fell back to the stream service. Anyone watching a share link can, so it partitions per
+    /// account when signed in and per address otherwise; a player reports once per clip it falls back on.
+    /// </summary>
+    public const string PlaybackFallback = "playback-fallback";
+
     private const int DefaultIgdbRequestsPerMinute = 30;
+
+    private const int DefaultPlaybackFallbacksPerMinute = 30;
 
     private const int DefaultDeviceAuthorizationsPerMinute = 10;
 
@@ -100,6 +108,8 @@ public static class RateLimitPolicies
                 builder.Configuration.GetValue<int?>("ClipSearch:RequestsPerMinute") ?? new global::Reelshelf.ClipSearch.ClipSearchOptions().RequestsPerMinute);
             options.AddPerUserSlidingWindow(DeviceAuthorize,
                 builder.Configuration.GetValue<int?>("Devices:AuthorizationsPerMinute") ?? DefaultDeviceAuthorizationsPerMinute);
+            options.AddPerUserSlidingWindow(PlaybackFallback,
+                builder.Configuration.GetValue<int?>("Playback:FallbacksPerMinute") ?? DefaultPlaybackFallbacksPerMinute);
             options.AddPerUserSlidingWindow(DeviceToken,
                 builder.Configuration.GetValue<int?>("Devices:TokenPollsPerMinute") ?? DefaultDeviceTokenPollsPerMinute);
         });

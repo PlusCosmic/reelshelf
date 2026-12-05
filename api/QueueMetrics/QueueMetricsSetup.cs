@@ -134,7 +134,7 @@ public static class QueueMetricsSetup
                 .AddService("reelshelf")
                 .AddAttributes([new("deployment.environment.name", builder.Environment.EnvironmentName)]))
             .WithMetrics(metrics => metrics
-                .AddMeter(RunQueueMetrics.MeterName, OverflowMetrics.MeterName)
+                .AddMeter(RunQueueMetrics.MeterName, OverflowMetrics.MeterName, Playback.PlaybackMetrics.MeterName)
                 .AddMeter(PlatformMeters)
                 .AddOtlpExporter((exporterOptions, readerOptions) =>
                 {

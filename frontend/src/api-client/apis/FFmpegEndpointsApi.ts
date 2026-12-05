@@ -16,6 +16,7 @@ import * as runtime from "../runtime";
 
 export interface DownloadVideoRequest {
   videoId: string;
+  format?: string;
 }
 
 /**
@@ -36,6 +37,10 @@ export class FFmpegEndpointsApi extends runtime.BaseAPI {
     }
 
     const queryParameters: any = {};
+
+    if (requestParameters["format"] != null) {
+      queryParameters["format"] = requestParameters["format"];
+    }
 
     const headerParameters: runtime.HTTPHeaders = {};
 

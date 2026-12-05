@@ -49,7 +49,7 @@ public class TranscodeQueueTests
             "SELECT thumbnails_ready_at IS NOT NULL FROM transcode_run WHERE id = @RunId", new { job.RunId }));
 
         using JsonDocument outputs = JsonDocument.Parse("""
-            {"codecs": "av01.0.08M.08, opus", "width": 1920, "height": 1080,
+            {"codecs": "av01.0.08M.08, opus", "width": 1920, "height": 1080, "fps": 60,
              "files": ["av1.mp4", "thumbnail.jpg", "thumbnail_1.jpg", "thumbnail_2.jpg", "thumbnail_3.jpg",
                        "thumbnail_4.jpg", "thumbnail_5.jpg", "preview.mp4"]}
             """);
@@ -59,9 +59,9 @@ public class TranscodeQueueTests
         ClipAfter clip = await test.ClipAsync(clipId);
         Assert.Equal(("ready", 100, 32, 12_345_678L),
             (clip.VideoState, clip.EncodeProgress, clip.Length, clip.StorageSize));
-        // The quota counts the AV1 output alone, and the clip's sources are typed with its codecs and height.
-        Assert.Equal((1, "av01.0.08M.08,opus", 1080, (long?)null),
-            (clip.VideoVersion, clip.VideoCodecs, clip.VideoHeight, clip.FileSize));
+        // The quota counts the AV1 output alone, and the clip's sources are typed with its codecs, size and frame rate.
+        Assert.Equal((1, "av01.0.08M.08,opus", 1080, 1920, 60, (long?)null),
+            (clip.VideoVersion, clip.VideoCodecs, clip.VideoHeight, clip.VideoWidth, clip.VideoFps, clip.FileSize));
         Assert.Equal([clipId], test.Storage.DeletedSources);
         Assert.Empty(test.Storage.DeletedVersions);
 
@@ -86,12 +86,14 @@ public class TranscodeQueueTests
         Guid unusableOutputsClip = await test.AddClipAsync("uploaded");
         await test.Queue.EnqueueAsync(unusableOutputsClip, TranscodeRunTypes.Transcode, new TranscodeRunInput("a"));
         ClaimedTranscodeRun unusableJob = Assert.IsType<ClaimedTranscodeRun>(await test.Queue.ClaimAsync());
-        using JsonDocument badOutputs = JsonDocument.Parse("""{"codecs": "av01\" onerror=\"x", "height": -5}""");
+        using JsonDocument badOutputs = JsonDocument.Parse(
+            """{"codecs": "av01\" onerror=\"x", "height": -5, "width": "1920", "fps": 0}""");
         await test.Queue.CompleteAsync(unusableJob.RunId, unusableJob.LeaseId, badOutputs.RootElement, 5, 50);
 
         ClipAfter unusableAfter = await test.ClipAsync(unusableOutputsClip);
-        Assert.Equal(("ready", 1, (string?)null, (int?)null),
-            (unusableAfter.VideoState, unusableAfter.VideoVersion, unusableAfter.VideoCodecs, unusableAfter.VideoHeight));
+        Assert.Equal(("ready", 1, (string?)null, (int?)null, (int?)null, (int?)null),
+            (unusableAfter.VideoState, unusableAfter.VideoVersion, unusableAfter.VideoCodecs, unusableAfter.VideoHeight,
+                unusableAfter.VideoWidth, unusableAfter.VideoFps));
         Assert.Contains(unusableOutputsClip, test.Storage.DeletedSources);
     }
 
@@ -665,6 +667,8 @@ public class TranscodeQueueTests
         public int VideoVersion { get; set; }
         public string? VideoCodecs { get; set; }
         public int? VideoHeight { get; set; }
+        public int? VideoWidth { get; set; }
+        public int? VideoFps { get; set; }
         public long? FileSize { get; set; }
     }
 
@@ -795,7 +799,7 @@ public class TranscodeQueueTests
         public async Task<ClipAfter> ClipAsync(Guid clipId) =>
             await Connection.QuerySingleAsync<ClipAfter>("""
                 SELECT video_state, encode_progress, length, storage_size, video_version, video_codecs, video_height,
-                       file_size
+                       video_width, video_fps, file_size
                 FROM clip WHERE id = @ClipId
                 """, new { ClipId = clipId });
 

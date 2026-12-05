@@ -56,6 +56,18 @@ public sealed class TranscodingOptions
     public TimeSpan AacBackfillInterval { get; set; } = TimeSpan.FromMinutes(1);
 
     /// <summary>
+    /// Probe ready clips missing <c>video_width</c> or <c>video_fps</c> over the media domain and save them
+    /// (<see cref="ClipMetadataBackfillService"/>), once. Off by default.
+    /// </summary>
+    public bool MetadataBackfill { get; set; }
+
+    /// <summary>How many clips the metadata backfill probes in a batch.</summary>
+    public int MetadataBackfillBatchSize { get; set; } = 20;
+
+    /// <summary>The pause between metadata backfill batches.</summary>
+    public TimeSpan MetadataBackfillInterval { get; set; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>
     /// The job types a pool of workers may claim, by the name of its worker secret
     /// (<c>Transcoding:WorkerJobTypes:aws=transcode,trim,thumbnails</c>; <see cref="WorkerOptions.DefaultSecretName"/>
     /// for <c>Worker:Secret</c>), comma-separated. A pool with no entry, or an empty one, claims every type. It keeps

@@ -3,6 +3,7 @@ using Dapper;
 using Npgsql;
 using Reelshelf.Moderation;
 using Reelshelf.Video;
+using Reelshelf.Video.Transcoding;
 
 namespace Reelshelf.Core;
 
@@ -97,6 +98,8 @@ public class ClipsStatements(NpgsqlConnection connection)
                     c.video_version,
                     c.video_codecs,
                     c.video_height,
+                    c.video_width,
+                    c.video_fps,
                     c.encode_progress,
                     c.binned_at,
                     {ClipVideoColumns.ThumbnailsReadySql("c")},
@@ -441,7 +444,7 @@ public class ClipsStatements(NpgsqlConnection connection)
         const string sql = """
             INSERT INTO clip (owner_id, video_host, video_id, game_category_id, md5_hash, created_at, title, length, thumbnail_file_name, date_uploaded, storage_size, encode_progress, file_size, source_provider, source_clip_id)
             VALUES (@ownerId, @videoHost, @videoId, @gameCategoryId, @md5Hash, @createdAt, @title, @length, @thumbnailFileName, @dateUploaded, @storageSize, @encodeProgress, @fileSize, @sourceProvider, @sourceClipId)
-            RETURNING id, owner_id, video_id, game_category_id, md5_hash, created_at, title, length, thumbnail_file_name, date_uploaded, storage_size, video_state, video_host, video_version, video_codecs, video_height, encode_progress, file_size
+            RETURNING id, owner_id, video_id, game_category_id, md5_hash, created_at, title, length, thumbnail_file_name, date_uploaded, storage_size, video_state, video_host, video_version, video_codecs, video_height, video_width, video_fps, encode_progress, file_size
             """;
 
         return await connection.QuerySingleAsync<ClipRow>(sql, new
@@ -654,7 +657,7 @@ public class ClipsStatements(NpgsqlConnection connection)
     public async Task<List<ClipRow>> GetAbandonedClips(DateTimeOffset reservedBefore)
     {
         const string sql = """
-            SELECT id, owner_id, video_id, game_category_id, md5_hash, created_at, title, length, thumbnail_file_name, date_uploaded, storage_size, video_state, video_host, video_version, video_codecs, video_height, encode_progress, file_size
+            SELECT id, owner_id, video_id, game_category_id, md5_hash, created_at, title, length, thumbnail_file_name, date_uploaded, storage_size, video_state, video_host, video_version, video_codecs, video_height, video_width, video_fps, encode_progress, file_size
             FROM clip
             WHERE reserved_at < @reservedBefore
               AND COALESCE(storage_size, 0) = 0
@@ -689,6 +692,8 @@ public class ClipsStatements(NpgsqlConnection connection)
                 c.video_version,
                 c.video_codecs,
                 c.video_height,
+                c.video_width,
+                c.video_fps,
                 c.encode_progress,
                 {ClipVideoColumns.ThumbnailsReadySql("c")},
                 {ClipVideoColumns.CoverReadySql("c")},
@@ -699,7 +704,7 @@ public class ClipsStatements(NpgsqlConnection connection)
             LEFT JOIN clip_tag ct ON c.id = ct.clip_id
             LEFT JOIN tag t ON ct.tag_id = t.id
             WHERE c.id = @clipId
-            GROUP BY c.id, c.owner_id, c.video_id, c.game_category_id, c.md5_hash, c.created_at, c.title, c.length, c.thumbnail_file_name, c.date_uploaded, c.storage_size, c.video_state, c.video_host, c.video_version, c.video_codecs, c.video_height, c.encode_progress, c.binned_at
+            GROUP BY c.id, c.owner_id, c.video_id, c.game_category_id, c.md5_hash, c.created_at, c.title, c.length, c.thumbnail_file_name, c.date_uploaded, c.storage_size, c.video_state, c.video_host, c.video_version, c.video_codecs, c.video_height, c.video_width, c.video_fps, c.encode_progress, c.binned_at
             """;
 
         return await connection.QuerySingleOrDefaultAsync<ClipWithTagsRow>(sql, new { clipId });
@@ -826,14 +831,14 @@ public class ClipsStatements(NpgsqlConnection connection)
     public async Task<ClipRow?> GetClipById(Guid clipId)
     {
         const string sql =
-            "SELECT id, owner_id, video_id, game_category_id, md5_hash, created_at, title, length, thumbnail_file_name, date_uploaded, storage_size, video_state, video_host, video_version, video_codecs, video_height, encode_progress, file_size FROM clip WHERE id = @clipId LIMIT 1";
+            "SELECT id, owner_id, video_id, game_category_id, md5_hash, created_at, title, length, thumbnail_file_name, date_uploaded, storage_size, video_state, video_host, video_version, video_codecs, video_height, video_width, video_fps, encode_progress, file_size FROM clip WHERE id = @clipId LIMIT 1";
         return await connection.QuerySingleOrDefaultAsync<ClipRow>(sql, new { clipId });
     }
 
     public async Task<ClipRow?> GetClipByVideoId(Guid videoId)
     {
         const string sql =
-            "SELECT id, owner_id, video_id, game_category_id, md5_hash, created_at, title, length, thumbnail_file_name, date_uploaded, storage_size, video_state, video_host, video_version, video_codecs, video_height, encode_progress FROM clip WHERE video_id = @videoId LIMIT 1";
+            "SELECT id, owner_id, video_id, game_category_id, md5_hash, created_at, title, length, thumbnail_file_name, date_uploaded, storage_size, video_state, video_host, video_version, video_codecs, video_height, video_width, video_fps, encode_progress FROM clip WHERE video_id = @videoId LIMIT 1";
         return await connection.QuerySingleOrDefaultAsync<ClipRow>(sql, new { videoId });
     }
 
@@ -909,6 +914,8 @@ public class ClipsStatements(NpgsqlConnection connection)
                 c.video_version,
                 c.video_codecs,
                 c.video_height,
+                c.video_width,
+                c.video_fps,
                 {ClipVideoColumns.ThumbnailsReadySql("c")},
                 {ClipVideoColumns.CoverReadySql("c")},
                 gc.name as game_name
@@ -952,6 +959,8 @@ public class ClipsStatements(NpgsqlConnection connection)
                 c.video_version,
                 c.video_codecs,
                 c.video_height,
+                c.video_width,
+                c.video_fps,
                 c.encode_progress,
                 {ClipVideoColumns.ThumbnailsReadySql("c")},
                 {ClipVideoColumns.CoverReadySql("c")},
@@ -962,7 +971,7 @@ public class ClipsStatements(NpgsqlConnection connection)
             LEFT JOIN clip_tag ct ON c.id = ct.clip_id
             LEFT JOIN tag t ON ct.tag_id = t.id
             WHERE c.id = @clipId AND c.owner_id = @ownerId
-            GROUP BY c.id, c.owner_id, c.video_id, c.game_category_id, c.md5_hash, c.created_at, c.title, c.length, c.thumbnail_file_name, c.date_uploaded, c.storage_size, c.video_state, c.video_host, c.video_version, c.video_codecs, c.video_height, c.encode_progress, c.binned_at
+            GROUP BY c.id, c.owner_id, c.video_id, c.game_category_id, c.md5_hash, c.created_at, c.title, c.length, c.thumbnail_file_name, c.date_uploaded, c.storage_size, c.video_state, c.video_host, c.video_version, c.video_codecs, c.video_height, c.video_width, c.video_fps, c.encode_progress, c.binned_at
             """;
 
         return await connection.QuerySingleOrDefaultAsync<ClipWithTagsRow>(sql, new { clipId, ownerId });
@@ -1014,7 +1023,7 @@ public class ClipsStatements(NpgsqlConnection connection)
 
     public async Task<List<ClipRow>> GetAllClipsForCategory(Guid gameCategoryId)
     {
-        const string sql = "SELECT id, owner_id, video_id, game_category_id, md5_hash, created_at, title, length, thumbnail_file_name, date_uploaded, storage_size, video_state, video_host, video_version, video_codecs, video_height, encode_progress FROM clip WHERE game_category_id = @gameCategoryId";
+        const string sql = "SELECT id, owner_id, video_id, game_category_id, md5_hash, created_at, title, length, thumbnail_file_name, date_uploaded, storage_size, video_state, video_host, video_version, video_codecs, video_height, video_width, video_fps, encode_progress FROM clip WHERE game_category_id = @gameCategoryId";
         return (await connection.QueryAsync<ClipRow>(sql, new { gameCategoryId })).ToList();
     }
 
@@ -1036,7 +1045,7 @@ public class ClipsStatements(NpgsqlConnection connection)
                 video_state = @videoState,
                 encode_progress = @encodeProgress
             WHERE id = @clipId AND video_state = ANY(@fromStates)
-            RETURNING id, owner_id, video_id, game_category_id, md5_hash, created_at, title, length, thumbnail_file_name, date_uploaded, storage_size, video_state, video_host, video_version, video_codecs, video_height, encode_progress, file_size
+            RETURNING id, owner_id, video_id, game_category_id, md5_hash, created_at, title, length, thumbnail_file_name, date_uploaded, storage_size, video_state, video_host, video_version, video_codecs, video_height, video_width, video_fps, encode_progress, file_size
             """;
 
         HostedVideoInfo info = video.Info;
@@ -1086,7 +1095,7 @@ public class ClipsStatements(NpgsqlConnection connection)
 
     /// <summary>
     /// A transcode worker finished a new video version for the clip (a first encode, or a trim): it is ready on that
-    /// version, with the output's length, size, codecs and height. The source upload is gone by now, so the AV1 size
+    /// version, with the output's length, size, codecs, width, height and frame rate. The source upload is gone by now, so the AV1 size
     /// alone counts toward the quota (<see cref="StorageBytesExpression"/>) and the declared upload size is cleared.
     /// Only a clip whose version is not newer than <paramref name="videoVersion"/> moves, so a job finishing after a
     /// later version replaced the job's (two trims finishing out of order) changes nothing.
@@ -1098,8 +1107,7 @@ public class ClipsStatements(NpgsqlConnection connection)
         int videoVersion,
         int lengthSeconds,
         long storageSize,
-        string? codecs,
-        int? height)
+        TranscodeOutputs outputs)
     {
         // The locked subquery reads the row as it was, for the version being replaced.
         const string sql = """
@@ -1112,7 +1120,9 @@ public class ClipsStatements(NpgsqlConnection connection)
                 file_size = NULL,
                 video_version = @videoVersion,
                 video_codecs = @codecs,
-                video_height = @height
+                video_height = @height,
+                video_width = @width,
+                video_fps = @fps
             FROM (SELECT id, video_version FROM clip WHERE id = @clipId FOR UPDATE) old_clip
             WHERE clip.id = old_clip.id
               AND clip.video_host = 'r2'
@@ -1121,7 +1131,11 @@ public class ClipsStatements(NpgsqlConnection connection)
             RETURNING old_clip.video_version
             """;
         return await connection.QuerySingleOrDefaultAsync<int?>(sql,
-            new { clipId, videoVersion, lengthSeconds, storageSize, codecs, height });
+            new
+            {
+                clipId, videoVersion, lengthSeconds, storageSize, codecs = outputs.Codecs, height = outputs.Height,
+                width = outputs.Width, fps = outputs.Fps
+            });
     }
 
     /// <summary>
@@ -1221,6 +1235,8 @@ public class ClipsStatements(NpgsqlConnection connection)
         public int VideoVersion { get; set; } = 1;
         public string? VideoCodecs { get; set; }
         public int? VideoHeight { get; set; }
+        public int? VideoWidth { get; set; }
+        public int? VideoFps { get; set; }
 
         /// <summary>
         /// <see cref="ClipVideoColumns.ThumbnailsReadySql"/>. Only the queries that hand out media select it; the
@@ -1292,6 +1308,8 @@ public class ClipsStatements(NpgsqlConnection connection)
         public int VideoVersion { get; set; } = 1;
         public string? VideoCodecs { get; set; }
         public int? VideoHeight { get; set; }
+        public int? VideoWidth { get; set; }
+        public int? VideoFps { get; set; }
         public bool ThumbnailsReady { get; set; }
         public bool CoverReady { get; set; }
         public string GameName { get; set; } = string.Empty;
@@ -1322,6 +1340,8 @@ public class ClipsStatements(NpgsqlConnection connection)
         public int VideoVersion { get; set; } = 1;
         public string? VideoCodecs { get; set; }
         public int? VideoHeight { get; set; }
+        public int? VideoWidth { get; set; }
+        public int? VideoFps { get; set; }
         public bool ThumbnailsReady { get; set; }
         public bool CoverReady { get; set; }
         public int? EncodeProgress { get; set; }

@@ -37,6 +37,18 @@ export interface PlaybackSource {
    * @memberof PlaybackSource
    */
   height?: number | null;
+  /**
+   *
+   * @type {number}
+   * @memberof PlaybackSource
+   */
+  width?: number | null;
+  /**
+   *
+   * @type {number}
+   * @memberof PlaybackSource
+   */
+  fps?: number | null;
 }
 
 /**
@@ -65,6 +77,8 @@ export function PlaybackSourceFromJSONTyped(
     url: json["url"],
     type: json["type"],
     height: json["height"] == null ? undefined : json["height"],
+    width: json["width"] == null ? undefined : json["width"],
+    fps: json["fps"] == null ? undefined : json["fps"],
   };
 }
 
@@ -84,5 +98,7 @@ export function PlaybackSourceToJSONTyped(
     url: value["url"],
     type: value["type"],
     height: value["height"],
+    width: value["width"],
+    fps: value["fps"],
   };
 }

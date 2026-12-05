@@ -27,6 +27,7 @@ on:
           - clips
           - migrations
           - worker
+          - stream
 
 permissions:
   contents: read
@@ -45,6 +46,7 @@ jobs:
       clips: ${{ steps.filter.outputs.clips }}
       migrations: ${{ steps.filter.outputs.migrations }}
       worker: ${{ steps.filter.outputs.worker }}
+      stream: ${{ steps.filter.outputs.stream }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -63,21 +65,31 @@ jobs:
                 echo "clips=true" >> "$GITHUB_OUTPUT"
                 echo "migrations=true" >> "$GITHUB_OUTPUT"
                 echo "worker=false" >> "$GITHUB_OUTPUT"
+                echo "stream=false" >> "$GITHUB_OUTPUT"
                 ;;
               clips)
                 echo "clips=true" >> "$GITHUB_OUTPUT"
                 echo "migrations=true" >> "$GITHUB_OUTPUT"
                 echo "worker=false" >> "$GITHUB_OUTPUT"
+                echo "stream=false" >> "$GITHUB_OUTPUT"
                 ;;
               migrations)
                 echo "clips=false" >> "$GITHUB_OUTPUT"
                 echo "migrations=true" >> "$GITHUB_OUTPUT"
                 echo "worker=false" >> "$GITHUB_OUTPUT"
+                echo "stream=false" >> "$GITHUB_OUTPUT"
                 ;;
               worker)
                 echo "clips=false" >> "$GITHUB_OUTPUT"
                 echo "migrations=false" >> "$GITHUB_OUTPUT"
                 echo "worker=true" >> "$GITHUB_OUTPUT"
+                echo "stream=false" >> "$GITHUB_OUTPUT"
+                ;;
+              stream)
+                echo "clips=false" >> "$GITHUB_OUTPUT"
+                echo "migrations=false" >> "$GITHUB_OUTPUT"
+                echo "worker=false" >> "$GITHUB_OUTPUT"
+                echo "stream=true" >> "$GITHUB_OUTPUT"
                 ;;
             esac
             exit 0
@@ -117,8 +129,8 @@ jobs:
           # environment as they are added): every services/*.yml whose image is the worker's, or that hands it to the
           # overflow pools as Overflow__Batch__WorkerImage, Overflow__Ecs__WorkerImage or Overflow__Ec2__WorkerImage
           # (services/clips.yml). It needs building
-          # when workers/ changed since any of the commits they deploy, or when one can't be found. The bump job
-          # rewrites the same set of files.
+          # when workers/Reelshelf.Worker/ changed since any of the commits they deploy, or when one can't be found.
+          # The bump job rewrites the same set of files.
           worker_needs_build() {
             local files path text found=false result=false
             files="$(gh api repos/PlusCosmic/infrastructure/contents/services \
@@ -129,7 +141,7 @@ jobs:
               grep -qE "(image:[[:space:]]*|Overflow__(Batch|Ecs|Ec2)__WorkerImage=)['\"]?ghcr\.io/pluscosmic/reelshelf-worker:" <<< "$text" || continue
               found=true
               echo "::notice::reelshelf-worker: deployed by ${path}" >&2
-              if [[ "$(needs_build reelshelf-worker '^(workers/|\.dockerignore|\.github/workflows/publish-app-images\.yml)' "$text")" == "true" ]]; then
+              if [[ "$(needs_build reelshelf-worker '^(workers/Reelshelf\.Worker/|\.dockerignore|\.github/workflows/publish-app-images\.yml)' "$text")" == "true" ]]; then
                 result=true
               fi
             done <<< "$files"
@@ -142,10 +154,37 @@ jobs:
 
           worker="$(worker_needs_build)"
 
+          # The stream service (workers/Reelshelf.Stream) is deployed by its own compose files too: every
+          # services/*.yml whose image is reelshelf-stream. It needs building when workers/Reelshelf.Stream/ changed
+          # since any of the commits they deploy, or when one can't be found (or none deploys it yet).
+          stream_needs_build() {
+            local files path text found=false result=false
+            files="$(gh api repos/PlusCosmic/infrastructure/contents/services \
+              --jq '.[] | select(.type == "file" and (.name | endswith(".yml"))) | .path')" || return 1
+            while read -r path; do
+              [[ -n "$path" ]] || continue
+              text="$(gh api "repos/PlusCosmic/infrastructure/contents/${path}" -H 'Accept: application/vnd.github.raw')" || return 1
+              grep -qE "image:[[:space:]]*['\"]?ghcr\.io/pluscosmic/reelshelf-stream:" <<< "$text" || continue
+              found=true
+              echo "::notice::reelshelf-stream: deployed by ${path}" >&2
+              if [[ "$(needs_build reelshelf-stream '^(workers/Reelshelf\.Stream/|\.dockerignore|\.github/workflows/publish-app-images\.yml)' "$text")" == "true" ]]; then
+                result=true
+              fi
+            done <<< "$files"
+            if [[ "$found" != "true" ]]; then
+              echo "::notice::reelshelf-stream: no services/*.yml deploys it; building" >&2
+              result=true
+            fi
+            echo "$result"
+          }
+
+          stream="$(stream_needs_build)"
+
           {
             echo "clips=${clips}"
             echo "migrations=${migrations}"
             echo "worker=${worker}"
+            echo "stream=${stream}"
           } >> "$GITHUB_OUTPUT"
 
   build:
@@ -247,19 +286,56 @@ jobs:
           cache-from: type=gha,scope=worker
           cache-to: type=gha,mode=max,scope=worker
 
+  # The stream service's image (workers/Reelshelf.Stream), when detect found it changed since the commit the
+  # infrastructure repo's stream compose files deploy.
+  stream:
+    name: Stream image
+    needs: detect
+    if: needs.detect.outputs.stream == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout app repo
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # The Dockerfile fails the build when the image's ffmpeg lacks libx264, aac or the hls muxer.
+      - name: Build and push image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: workers/Reelshelf.Stream/Dockerfile
+          push: true
+          tags: |
+            ghcr.io/pluscosmic/reelshelf-stream:sha-${{ github.sha }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha,scope=stream
+          cache-to: type=gha,mode=max,scope=stream
+
   # One bump PR for every image this run built. As before, the app images are bumped only when build succeeded,
-  # and a failed build opens no PR at all. The worker job is skipped when it has nothing to do; it joins the PR
-  # when it succeeded, and a failed worker build leaves the worker out without holding back the app images.
+  # and a failed build opens no PR at all. The worker and stream jobs are skipped when they have nothing to do; each
+  # joins the PR when it succeeded, and a failed build leaves its image out without holding back the others.
   bump-infrastructure:
     needs:
       - detect
       - build
       - worker
+      - stream
     if: >-
       !cancelled()
       && needs.detect.result == 'success'
       && contains(fromJSON('["success", "skipped"]'), needs.build.result)
-      && (needs.detect.outputs.clips == 'true' || needs.detect.outputs.migrations == 'true' || needs.worker.result == 'success')
+      && (needs.detect.outputs.clips == 'true' || needs.detect.outputs.migrations == 'true' || needs.worker.result == 'success' || needs.stream.result == 'success')
     runs-on: ubuntu-latest
     steps:
       - name: Checkout infrastructure repo
@@ -278,6 +354,7 @@ jobs:
           BUMP_CLIPS: ${{ needs.detect.outputs.clips }}
           BUMP_MIGRATIONS: ${{ needs.detect.outputs.migrations }}
           BUMP_WORKER: ${{ needs.detect.outputs.worker == 'true' && needs.worker.result == 'success' }}
+          BUMP_STREAM: ${{ needs.detect.outputs.stream == 'true' && needs.stream.result == 'success' }}
         run: |
           python3 - <<'PY'
           from pathlib import Path
@@ -331,6 +408,25 @@ jobs:
                   bumped = True
               if worker_files == 0:
                   print("::notice::No services/*.yml deploys reelshelf-worker; nothing to bump for it")
+
+          # The stream service: every services/*.yml that deploys it.
+          if os.environ["BUMP_STREAM"] == "true":
+              image = f"ghcr.io/pluscosmic/reelshelf-stream:sha-{sha}"
+              pattern = re.compile(r"(image:\s*['\"]?)ghcr\.io/pluscosmic/reelshelf-stream:[^'\"\s]+(['\"]?)")
+              stream_files = 0
+              for compose_file in sorted(Path("services").glob("*.yml")):
+                  if not compose_file.is_file():
+                      continue
+                  text = compose_file.read_text()
+                  updated, count = pattern.subn(rf"\1{image}\2", text)
+                  if count == 0:
+                      continue
+                  print(f"Bumping reelshelf-stream in {compose_file} ({count} image line(s))")
+                  compose_file.write_text(updated)
+                  stream_files += 1
+                  bumped = True
+              if stream_files == 0:
+                  print("::notice::No services/*.yml deploys reelshelf-stream; nothing to bump for it")
 
           with open(os.environ["GITHUB_OUTPUT"], "a") as output:
               output.write(f"bumped={'true' if bumped else 'false'}\n")

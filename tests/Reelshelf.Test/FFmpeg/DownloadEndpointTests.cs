@@ -17,6 +17,7 @@ using Npgsql;
 using Reelshelf.Auth;
 using Reelshelf.Core;
 using Reelshelf.FFmpeg;
+using Reelshelf.Playback;
 using Reelshelf.Test.Video;
 using Reelshelf.Video;
 using Reelshelf.Video.R2;
@@ -125,6 +126,45 @@ public class DownloadEndpointTests
         Assert.Equal(HttpStatusCode.NotFound, unregisteredHost.StatusCode);
     }
 
+    [PostgresFact]
+    public async Task H264_RedirectsWithTheSameAccessToASignedStreamDownload_Or503WithoutTheService()
+    {
+        await using DownloadApi api = await DownloadApi.StartAsync();
+        Guid owner = Guid.NewGuid();
+        Guid clip = await api.AddClipAsync(owner, VideoHostNames.R2, "ready", "Ace: 1v3", version: 4);
+        Guid processing = await api.AddClipAsync(owner, VideoHostNames.R2, "processing", "Encoding");
+
+        using HttpResponseMessage h264 = await api.GetAsync(clip, owner, "h264");
+        using HttpResponseMessage av1 = await api.GetAsync(clip, owner, "av1");
+        using HttpResponseMessage stranger = await api.GetAsync(clip, Guid.NewGuid(), "h264");
+        using HttpResponseMessage notReady = await api.GetAsync(processing, owner, "h264");
+        using HttpResponseMessage unknownFormat = await api.GetAsync(clip, owner, "hevc");
+
+        Assert.Equal(HttpStatusCode.Redirect, h264.StatusCode);
+        Assert.Contains("no-store", h264.Headers.CacheControl?.ToString());
+        Uri location = h264.Headers.Location!;
+        Assert.Equal($"https://stream.example/clips/{clip}/v4/download.mp4", location.GetLeftPart(UriPartial.Path));
+        var query = HttpUtility.ParseQueryString(location.Query);
+        long expires = long.Parse(query["exp"]!);
+        Assert.InRange(expires - DateTimeOffset.UtcNow.ToUnixTimeSeconds(), 3500, 3600);
+        Assert.Equal(StreamSignature.Compute(StreamKey, StreamSignature.DownloadPurpose, clip, 4, expires), query["sig"]);
+        Assert.Equal("Ace 1v3.mp4", query["filename"]);
+
+        Assert.Equal(HttpStatusCode.Redirect, av1.StatusCode);
+        AssertDownloadUrl(av1.Headers.Location!, clip, 4, "Ace 1v3.mp4");
+        Assert.Equal(HttpStatusCode.NotFound, stranger.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, notReady.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, unknownFormat.StatusCode);
+
+        await using DownloadApi noStream = await DownloadApi.StartAsync(streamConfigured: false);
+        Guid elsewhere = await noStream.AddClipAsync(owner, VideoHostNames.R2, "ready", "Mine");
+        using HttpResponseMessage unavailable = await noStream.GetAsync(elsewhere, owner, "h264");
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, unavailable.StatusCode);
+        Assert.Null(unavailable.Headers.Location);
+    }
+
+    private const string StreamKey = "stream-signing-key-0123456789abcdef";
+
     private static void AssertDownloadUrl(Uri url, Guid clipId, int version, string fileName)
     {
         Assert.Equal("https", url.Scheme);
@@ -163,7 +203,7 @@ public class DownloadEndpointTests
             _storage = storage;
         }
 
-        public static async Task<DownloadApi> StartAsync(bool registerDownloads = true)
+        public static async Task<DownloadApi> StartAsync(bool registerDownloads = true, bool streamConfigured = true)
         {
             DefaultTypeMap.MatchNamesWithUnderscores = true;
             string schema = $"download_test_{Guid.NewGuid():N}";
@@ -196,6 +236,9 @@ public class DownloadEndpointTests
             builder.Services.AddScoped(_ => dataSource.CreateConnection());
             builder.Services.AddScoped<ClipsStatements>();
             builder.Services.AddScoped<ClipVideoHosts>();
+            builder.Services.AddSingleton(new StreamUrls(Microsoft.Extensions.Options.Options.Create(streamConfigured
+                ? new StreamOptions { BaseUrl = "https://stream.example", SigningKey = StreamKey }
+                : new StreamOptions()), TimeProvider.System));
             if (registerDownloads)
             {
                 builder.Services.AddKeyedSingleton<IClipVideoDownloads>(VideoHostNames.R2, new R2Downloads(storage));
@@ -252,9 +295,10 @@ public class DownloadEndpointTests
                 """, new { PlaylistId = playlistId, Creator = creator, Collaborator = collaborator, ClipId = clipId });
         }
 
-        public async Task<HttpResponseMessage> GetAsync(Guid videoId, Guid? user)
+        public async Task<HttpResponseMessage> GetAsync(Guid videoId, Guid? user, string? format = null)
         {
-            HttpRequestMessage request = new(HttpMethod.Get, $"/api/ffmpeg/download/{videoId}");
+            HttpRequestMessage request = new(HttpMethod.Get,
+                $"/api/ffmpeg/download/{videoId}{(format is null ? "" : $"?format={format}")}");
             if (user is not null)
             {
                 request.Headers.Add(TestUserScheme.Header, user.ToString());

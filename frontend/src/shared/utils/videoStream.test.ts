@@ -9,6 +9,10 @@ const av1Source: PlaybackSource = {
   type: av1Type,
   height: 1080,
 };
+const hlsSource: PlaybackSource = {
+  url: "https://stream.example/clips/a/v1/index.m3u8?exp=1&sig=s",
+  type: "application/vnd.apple.mpegurl",
+};
 const h264Type = 'video/mp4; codecs="avc1.640028"';
 const h264Source: PlaybackSource = {
   url: "https://media.example/video-h264.mp4",
@@ -40,7 +44,7 @@ function mockMediaCapabilities(
 }
 
 function callbacks() {
-  return { onFatal: vi.fn(), onUnsupported: vi.fn() };
+  return { onFatal: vi.fn(), onUnsupported: vi.fn(), onFallback: vi.fn() };
 }
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -97,6 +101,22 @@ describe("canPlayProgressive", () => {
       type: "file",
       video: expect.objectContaining({ contentType: av1Type }) as unknown,
       audio: { contentType: 'audio/mp4; codecs="opus"' },
+    });
+
+    // The source's own size and frame rate, when the API gives them.
+    await canPlayProgressive(video(), {
+      ...av1Source,
+      width: 1080,
+      height: 1920,
+      fps: 30,
+    });
+    expect(decodingInfo).toHaveBeenLastCalledWith({
+      type: "file",
+      video: expect.objectContaining({
+        width: 1080,
+        height: 1920,
+        framerate: 30,
+      }) as unknown,
     });
 
     // Rejecting MediaCapabilities falls back to canPlayType.
@@ -202,5 +222,56 @@ describe("attachStream", () => {
     expect(element2.hasAttribute("src")).toBe(false);
     expect(handlers2.onFatal).not.toHaveBeenCalled();
     expect(handlers2.onUnsupported).not.toHaveBeenCalled();
+  });
+
+  it("falls back to HLS only where the browser plays it natively, without asking MediaCapabilities, and says so", async () => {
+    const decodingInfo = mockMediaCapabilities((config) =>
+      Promise.resolve({
+        supported: config.video?.contentType !== av1Type,
+      }),
+    );
+
+    // Safari without AV1 (an older iPhone, a Mac before M3).
+    const safari = video("application/vnd.apple.mpegurl");
+    const safariHandlers = callbacks();
+    attachStream(safari, [av1Source, hlsSource], safariHandlers);
+    await vi.waitFor(() =>
+      expect(safari.getAttribute("src")).toBe(hlsSource.url),
+    );
+    expect(safariHandlers.onFallback).toHaveBeenCalledExactlyOnceWith(
+      av1Source,
+      hlsSource,
+    );
+    expect(decodingInfo).toHaveBeenCalledTimes(1);
+    expect(safariHandlers.onUnsupported).not.toHaveBeenCalled();
+
+    // Chrome or Firefox without AV1: no native HLS, so nothing plays and nothing is counted.
+    const chrome = video();
+    const chromeHandlers = callbacks();
+    attachStream(chrome, [av1Source, hlsSource], chromeHandlers);
+    await vi.waitFor(() =>
+      expect(chromeHandlers.onUnsupported).toHaveBeenCalled(),
+    );
+    expect(chrome.hasAttribute("src")).toBe(false);
+    expect(chromeHandlers.onFallback).not.toHaveBeenCalled();
+
+    // A device that decodes AV1 never gets to HLS.
+    mockMediaCapabilities(() => Promise.resolve({ supported: true }));
+    const capable = video("application/vnd.apple.mpegurl");
+    const capableHandlers = callbacks();
+    attachStream(capable, [av1Source, hlsSource], capableHandlers);
+    await vi.waitFor(() =>
+      expect(capable.getAttribute("src")).toBe(av1Source.url),
+    );
+    expect(capableHandlers.onFallback).not.toHaveBeenCalled();
+
+    // HLS alone isn't a fallback from anything.
+    const hlsOnly = video("application/vnd.apple.mpegurl");
+    const hlsOnlyHandlers = callbacks();
+    attachStream(hlsOnly, [hlsSource], hlsOnlyHandlers);
+    await vi.waitFor(() =>
+      expect(hlsOnly.getAttribute("src")).toBe(hlsSource.url),
+    );
+    expect(hlsOnlyHandlers.onFallback).not.toHaveBeenCalled();
   });
 });

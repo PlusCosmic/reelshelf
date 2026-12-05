@@ -1,16 +1,26 @@
 import { useEffect, useRef, useState } from "react";
 import type { PlaybackSource } from "@/api-client";
 import { videoCopy } from "@/copy/video";
+import { reportPlaybackFallback } from "@/shared/services/playbackFallback";
 import { attachStream } from "@/shared/utils/videoStream";
 import { loadVolume, saveVolume } from "@/shared/utils/volumePreference";
 
 /** The viewer's volume for every player on the site, so it carries over from clip to clip. */
 const volumeStorageKey = "reelshelf.player.volume";
 
-/** Identifies a list of sources by value, so a re-fetched clip with the same sources keeps playing. */
+/**
+ * Identifies a list of sources by value, so a re-fetched clip with the same sources keeps playing. The query string
+ * is left out: the HLS playlist's signature is issued afresh with every fetch of the clip.
+ */
 function sourcesKey(sources: readonly PlaybackSource[]) {
   return JSON.stringify(
-    sources.map(({ url, type, height }) => [url, type, height ?? null]),
+    sources.map(({ url, type, height, width, fps }) => [
+      url.split("?")[0],
+      type,
+      height ?? null,
+      width ?? null,
+      fps ?? null,
+    ]),
   );
 }
 
@@ -18,8 +28,10 @@ type Problem = { key: string; kind: "fatal" | "unsupported" };
 
 /**
  * Plays a clip in a `<video>` with the browser's own controls and fullscreen, from the first of its sources the
- * device can play (`attachStream`): a progressive MP4 as the video's own `src`. It fills its container, which must be positioned, and stays transparent until the first frame
- * arrives so whatever is behind it (the poster, a thumbnail) shows while it loads.
+ * device can play (`attachStream`): the AV1 MP4 as the video's own `src`, or, where the browser can't decode AV1 but
+ * plays HLS itself (Safari on older iPhones and Macs), the H.264 stream, which is counted
+ * (`reportPlaybackFallback`). It fills its container, which must be positioned, and stays transparent until the
+ * first frame arrives so whatever is behind it (the poster, a thumbnail) shows while it loads.
  *
  * New `sources` swap the stream on the same element, so moving to the next clip keeps the browser's permission
  * to play with sound. The volume and mute set on its controls are remembered in the browser and applied to every
@@ -73,6 +85,7 @@ export function ClipVideoPlayer({
     const detach = attachStream(video, sourcesRef.current, {
       onFatal: () => setProblem({ key, kind: "fatal" }),
       onUnsupported: () => setProblem({ key, kind: "unsupported" }),
+      onFallback: (skipped) => reportPlaybackFallback(skipped),
     });
     return () => {
       video.removeEventListener("loadedmetadata", onMetadata);
@@ -121,7 +134,6 @@ export function ClipVideoPlayer({
         data-loaded={loadedKey === key ? "" : undefined}
       />
       {currentProblem === "unsupported" ? (
-        // Where a fallback (an H.264 copy made on demand) would plug in.
         <p className="rs-video-error" role="alert">
           {videoCopy.player.unsupported}
         </p>
