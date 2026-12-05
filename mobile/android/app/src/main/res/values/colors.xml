@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The Stacks scheme's page colour, for the first frame before Compose draws. -->
+    <color name="window_background">#FFEEF2EE</color>
+    <color name="launcher_background">#FF12281E</color>
+    <color name="notification_accent">#FF1F6B45</color>
+</resources>
