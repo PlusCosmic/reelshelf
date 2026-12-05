@@ -159,7 +159,8 @@ public static class AppSessionEndpoints
             AppSessionService service,
             AccountLinkingService accountLinking,
             UserStatements userStatements,
-            IEmailSender emailSender)
+            IEmailSender emailSender,
+            AuthRedirectOptions redirects)
     {
         RedeemedAppCode? redeemed = await service.Redeem(request.Code, request.CodeVerifier, AppAuthIntents.Link);
         if (redeemed?.Identity is not { } identity)
@@ -168,7 +169,7 @@ public static class AppSessionEndpoints
         }
 
         (AppLinkResponse? linked, AppAuthError? conflict) =
-            await Link(user.Id, identity, accountLinking, userStatements, emailSender);
+            await Link(user.Id, identity, accountLinking, userStatements, emailSender, redirects);
         return linked is not null ? TypedResults.Ok(linked) : TypedResults.Conflict(conflict!);
     }
 
@@ -185,6 +186,7 @@ public static class AppSessionEndpoints
             AccountLinkingService accountLinking,
             UserStatements userStatements,
             IEmailSender emailSender,
+            AuthRedirectOptions redirects,
             ILogger<AppSessionService> logger,
             CancellationToken cancellationToken)
     {
@@ -211,7 +213,7 @@ public static class AppSessionEndpoints
         }
 
         (AppLinkResponse? linked, AppAuthError? conflict) =
-            await Link(user.Id, identity, accountLinking, userStatements, emailSender);
+            await Link(user.Id, identity, accountLinking, userStatements, emailSender, redirects);
         return linked is not null ? TypedResults.Ok(linked) : TypedResults.Conflict(conflict!);
     }
 
@@ -221,12 +223,13 @@ public static class AppSessionEndpoints
         ExternalIdentity identity,
         AccountLinkingService accountLinking,
         UserStatements userStatements,
-        IEmailSender emailSender)
+        IEmailSender emailSender,
+        AuthRedirectOptions redirects)
     {
         LinkOutcome outcome = await accountLinking.Link(userId, identity);
         if (outcome == LinkOutcome.Linked)
         {
-            await AuthEndpoints.NotifyIdentityLinked(userId, identity, userStatements, emailSender);
+            await AuthEndpoints.NotifyIdentityLinked(userId, identity, userStatements, emailSender, redirects);
         }
 
         return outcome switch

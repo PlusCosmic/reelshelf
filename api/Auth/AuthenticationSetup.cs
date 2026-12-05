@@ -44,6 +44,7 @@ internal static class AuthenticationSetup
         RequireCredentials(builder.Environment, discord, twitch, google);
         AppleConfiguration apple = AppleConfiguration.Read(configuration, builder.Environment);
         builder.AddAppleServices(apple);
+        builder.Services.AddSingleton(AuthRedirectOptions.FromConfiguration(configuration));
 
         AuthenticationBuilder authentication = builder.Services.AddAuthentication(options =>
             {
@@ -380,7 +381,9 @@ internal static class AuthenticationSetup
     internal static Task RedirectAfterRemoteFailure(RemoteFailureContext context)
     {
         bool linking = context.Properties?.Items.ContainsKey(LinkUserItem) == true;
-        context.Response.Redirect(AuthEndpoints.BuildFailureRedirect(context.Properties, linking));
+        AuthRedirectOptions redirects = context.HttpContext.RequestServices.GetService<AuthRedirectOptions>()
+                                        ?? new AuthRedirectOptions();
+        context.Response.Redirect(AuthEndpoints.BuildFailureRedirect(context.Properties, linking, redirects));
         context.HandleResponse();
         return Task.CompletedTask;
     }
