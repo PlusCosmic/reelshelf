@@ -46,10 +46,12 @@ export async function fetchLegendUsage(): Promise<LegendDetectionUsage[]> {
   return createLegendDetectionApi().getLegendDetectionUsage();
 }
 
-/** The Decisions APIs (OpenAI's, and OpenRouter's for models such as Jev): each has its own default model and takes no reasoning effort. */
+/** The Decisions APIs (OpenAI's, OpenRouter's, and Gemini's): each has its own default model and takes no reasoning effort. */
 export const decisionsProviders: readonly string[] = [
   "openai-decisions",
   "openrouter-decisions",
+  "gemini-decisions-video",
+  "gemini-decisions-hybrid",
 ];
 
 /** Which provider, model and reasoning effort to run; null uses the configured default. */

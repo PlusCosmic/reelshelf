@@ -385,6 +385,10 @@ internal static class ReelshelfApiConfiguration
             client => client.Timeout = TimeSpan.FromMinutes(2));
         builder.Services.AddHttpClient(OpenRouterDecisionsLegendRecognizer.HttpClientName,
             client => client.Timeout = TimeSpan.FromMinutes(2));
+        builder.Services.AddHttpClient(GeminiDecisionsLegendRecognizer.HttpClientName,
+            client => client.Timeout = TimeSpan.FromMinutes(5));
+        builder.Services.AddHttpClient(GeminiDecisionsLegendRecognizer.MediaHttpClientName,
+            client => client.Timeout = TimeSpan.FromMinutes(5));
         // The Anthropic SDK applies its own timeout per attempt, so the HttpClient's must not cut it short.
         builder.Services.AddHttpClient(LegendRecognizerFactory.AnthropicHttpClientName,
             client => client.Timeout = Timeout.InfiniteTimeSpan);

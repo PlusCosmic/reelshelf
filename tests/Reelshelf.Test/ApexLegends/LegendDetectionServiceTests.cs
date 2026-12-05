@@ -76,6 +76,7 @@ public class LegendDetectionServiceTests
             {
                 ["openai"] = new LegendDetectionProviderOptions { ApiKey = "oai" },
                 ["openrouter"] = new LegendDetectionProviderOptions { ApiKey = "or" },
+                ["gemini"] = new LegendDetectionProviderOptions { ApiKey = "gem" },
                 ["anthropic"] = new LegendDetectionProviderOptions { ApiKey = "ant" }
             }
         };
@@ -88,6 +89,10 @@ public class LegendDetectionServiceTests
             InvokeResolve(service, "OpenAI-Decisions", null, null));
         Assert.Equal(("openrouter-decisions", OpenRouterDecisionsLegendRecognizer.DefaultModel, (string?)null),
             InvokeResolve(service, "openrouter-decisions", null, null));
+        Assert.Equal(("gemini-decisions-video", GeminiDecisionsLegendRecognizer.DefaultModel, (string?)null),
+            InvokeResolve(service, "gemini-decisions-video", null, null));
+        Assert.Equal(("gemini-decisions-hybrid", GeminiDecisionsLegendRecognizer.DefaultModel, (string?)null),
+            InvokeResolve(service, "Gemini-Decisions-Hybrid", null, null));
         // Explicit provider without its own default model falls back to configured model and effort.
         Assert.Equal(("anthropic", "gpt-6-luna", "medium"), InvokeResolve(service, "Anthropic", null, null));
         // Explicit model and effort override configuration.
@@ -99,6 +104,8 @@ public class LegendDetectionServiceTests
             service.QueueManualRunAsync(Guid.NewGuid(), "unknown-provider", "m", null));
         await Assert.ThrowsAsync<BadRequestException>(() =>
             service.QueueManualRunAsync(Guid.NewGuid(), "openai-decisions", null, "low"));
+        await Assert.ThrowsAsync<BadRequestException>(() =>
+            service.QueueManualRunAsync(Guid.NewGuid(), "gemini-decisions-video", null, "low"));
         await Assert.ThrowsAsync<BadRequestException>(() =>
             service.QueueManualRunAsync(Guid.NewGuid(), "openai", "gpt-6-luna", "extreme"));
 

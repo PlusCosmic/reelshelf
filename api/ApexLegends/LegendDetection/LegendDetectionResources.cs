@@ -9,9 +9,9 @@ namespace Reelshelf.ApexLegends.LegendDetection;
 /// The prompt, response schema and reference sheet embedded from <c>Resources/</c>. They are identical on every
 /// request, so they are loaded once. <see cref="PromptVersion"/> is a hash of all three and the recognizer's
 /// request layout, recorded on each run so results from different prompts are never compared as the same.
-/// <see cref="DecisionsPromptVersion"/> does the same for the Decisions API's prompt, sheet and request layout, and
+/// <see cref="DecisionsPromptVersion"/> does the same for the Decisions API's prompt, sheet and request layout,
 /// <see cref="AnthropicPromptVersion"/> and <see cref="OpenRouterDecisionsPromptVersion"/> for the recognizers that
-/// send the sheet in halves.
+/// send the sheet in halves, and <see cref="GeminiDecisionsPromptVersion"/> for Gemini Decisions video runs.
 /// </summary>
 public sealed class LegendDetectionResources
 {
@@ -23,7 +23,11 @@ public sealed class LegendDetectionResources
     public string DecisionsPromptVersion { get; }
     public string AnthropicPromptVersion { get; }
     public string OpenRouterDecisionsPromptVersion { get; }
+    public string GeminiVideoDecisionsPrompt { get; }
+    public string GeminiHybridDecisionsPrompt { get; }
 
+    private readonly byte[] geminiVideoDecisionsPromptBytes;
+    private readonly byte[] geminiHybridDecisionsPromptBytes;
     private readonly Lock sheetHalvesLock = new();
     private Task<IReadOnlyList<LegendFrame>>? sheetHalves;
 
@@ -32,6 +36,8 @@ public sealed class LegendDetectionResources
         byte[] prompt = Read("LegendDetection.prompt.md");
         byte[] schema = Read("LegendDetection.response-schema.json");
         byte[] decisionsPrompt = Read("LegendDetection.decisions-prompt.md");
+        geminiVideoDecisionsPromptBytes = Read("LegendDetection.gemini-video-decisions-prompt.md");
+        geminiHybridDecisionsPromptBytes = Read("LegendDetection.gemini-hybrid-decisions-prompt.md");
         ReferenceSheet = Read("LegendDetection.reference-sheet.png");
 
         Prompt = Encoding.UTF8.GetString(prompt).Trim();
@@ -64,6 +70,28 @@ public sealed class LegendDetectionResources
         hash.AppendData(Encoding.UTF8.GetBytes(
             "openrouter-decisions:" + OpenRouterDecisionsLegendRecognizer.RequestLayoutVersion));
         OpenRouterDecisionsPromptVersion = Convert.ToHexStringLower(hash.GetHashAndReset())[..12];
+
+        GeminiVideoDecisionsPrompt = Encoding.UTF8.GetString(geminiVideoDecisionsPromptBytes).Trim();
+        GeminiHybridDecisionsPrompt = Encoding.UTF8.GetString(geminiHybridDecisionsPromptBytes).Trim();
+    }
+
+    /// <summary>
+    /// Prompt version for a Gemini Decisions video or hybrid configuration, hashing the prompt, reference sheet,
+    /// request layout and video sampling settings so runs at different resolutions or frame rates stay apart.
+    /// </summary>
+    public string GeminiDecisionsPromptVersion(
+        bool includeHudPanels,
+        string videoResolution,
+        double videoFps,
+        bool includeContextQuestions)
+    {
+        using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        hash.AppendData(includeHudPanels ? geminiHybridDecisionsPromptBytes : geminiVideoDecisionsPromptBytes);
+        hash.AppendData(ReferenceSheet);
+        string descriptor = FormattableString.Invariant(
+            $"gemini-decisions:{(includeHudPanels ? "hybrid" : "video")}:{GeminiDecisionsLegendRecognizer.RequestLayoutVersion}:{videoResolution}:{videoFps:0.###}:ctx={(includeContextQuestions ? 1 : 0)}");
+        hash.AppendData(Encoding.UTF8.GetBytes(descriptor));
+        return Convert.ToHexStringLower(hash.GetHashAndReset())[..12];
     }
 
     /// <summary>

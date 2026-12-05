@@ -130,6 +130,8 @@ public class LegendDetectionTests
 
         Assert.False(string.IsNullOrWhiteSpace(resources.Prompt));
         Assert.False(string.IsNullOrWhiteSpace(resources.DecisionsPrompt));
+        Assert.False(string.IsNullOrWhiteSpace(resources.GeminiVideoDecisionsPrompt));
+        Assert.False(string.IsNullOrWhiteSpace(resources.GeminiHybridDecisionsPrompt));
         Assert.Equal(JsonValueKind.Object, resources.ResponseSchema.ValueKind);
         Assert.Equal([0x89, (byte)'P', (byte)'N', (byte)'G'], resources.ReferenceSheet[..4]);
 
@@ -139,6 +141,13 @@ public class LegendDetectionTests
             new AnthropicClient { ApiKey = "key" }, "claude-sonnet-5-5", null, resources);
         ILegendRecognizer openRouter = new OpenRouterDecisionsLegendRecognizer(
             new HttpClient(), "key", "typesafe/jev-1.14", resources);
+        ILegendRecognizer geminiVideo = new GeminiDecisionsLegendRecognizer(
+            new HttpClient(), new HttpClient(), "key", "gemini-decision-1", resources, includeHudPanels: false);
+        ILegendRecognizer geminiHybrid = new GeminiDecisionsLegendRecognizer(
+            new HttpClient(), new HttpClient(), "key", "gemini-decision-1", resources, includeHudPanels: true);
+        ILegendRecognizer geminiVideoHighRes = new GeminiDecisionsLegendRecognizer(
+            new HttpClient(), new HttpClient(), "key", "gemini-decision-1", resources, includeHudPanels: false,
+            videoResolution: "high");
 
         Assert.Equal(resources.PromptVersion, chat.PromptVersion);
         Assert.Equal(resources.DecisionsPromptVersion, decisions.PromptVersion);
@@ -149,10 +158,20 @@ public class LegendDetectionTests
         Assert.Equal(resources.DecisionsPromptVersion, reloaded.DecisionsPromptVersion);
         Assert.Equal(resources.AnthropicPromptVersion, reloaded.AnthropicPromptVersion);
         Assert.Equal(resources.OpenRouterDecisionsPromptVersion, reloaded.OpenRouterDecisionsPromptVersion);
+        Assert.Equal(
+            reloaded.GeminiDecisionsPromptVersion(false, "medium", 1.0, true),
+            geminiVideo.PromptVersion);
+        Assert.Equal(
+            reloaded.GeminiDecisionsPromptVersion(true, "medium", 1.0, true),
+            geminiHybrid.PromptVersion);
 
-        string[] versions = [chat.PromptVersion, decisions.PromptVersion, anthropic.PromptVersion, openRouter.PromptVersion];
+        string[] versions =
+        [
+            chat.PromptVersion, decisions.PromptVersion, anthropic.PromptVersion, openRouter.PromptVersion,
+            geminiVideo.PromptVersion, geminiHybrid.PromptVersion, geminiVideoHighRes.PromptVersion
+        ];
         Assert.All(versions, version => Assert.Matches("^[0-9a-f]{12}$", version));
-        Assert.Equal(4, versions.Distinct().Count());
+        Assert.Equal(7, versions.Distinct().Count());
     }
 
     [Fact]
