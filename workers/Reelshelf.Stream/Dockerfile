@@ -24,7 +24,7 @@ RUN apt-get update \
     && ffmpeg -hide_banner -muxers > /tmp/muxers \
     && grep -E '^ V\S* libx264 ' /tmp/encoders \
     && grep -E '^ A\S* aac ' /tmp/encoders \
-    && grep -E '^ \S+ hls ' /tmp/muxers \
+    && grep -E '^[[:space:]]+E[[:space:]]+hls[[:space:]]' /tmp/muxers \
     && command -v ffprobe \
     && rm /tmp/encoders /tmp/muxers \
     && groupadd --gid 1654 app \
