@@ -38,6 +38,16 @@ public class AuthEndpointsTests
 
         Uri website = new(AuthEndpoints.BuildFailureRedirect(new AuthenticationProperties(), linking: false));
         Assert.Equal("?auth_error=provider_failed", website.Query);
+
+        // Distinct AuthRedirectOptions instances stay isolated (no shared static origin state).
+        AuthRedirectOptions testHost = new("https://reelshelf.test");
+        AuthRedirectOptions localHost = new("http://localhost:5173");
+        Assert.StartsWith("https://reelshelf.test/auth/app/callback?",
+            AuthEndpoints.BuildFailureRedirect(app, linking: false, testHost));
+        Assert.StartsWith("http://localhost:5173/auth/app/callback?",
+            AuthEndpoints.BuildFailureRedirect(app, linking: false, localHost));
+        Assert.Equal("https://reelshelf.test/games", testHost.ResolveReturnUrl("https://reelshelf.test/games"));
+        Assert.Null(testHost.ResolveReturnUrl("http://localhost:5173/games"));
     }
 
     [PostgresFact]

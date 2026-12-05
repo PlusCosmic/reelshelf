@@ -14,15 +14,58 @@ using Reelshelf.Users;
 
 namespace Reelshelf.Auth;
 
+/// <summary>
+/// Per-host frontend origin and allowed post-login return origins, registered as a singleton from
+/// <see cref="IConfiguration"/> so concurrent hosts (such as parallel tests) never overwrite each other's state.
+/// </summary>
+public sealed class AuthRedirectOptions
+{
+    public const string DefaultFrontendOrigin = "http://localhost:5173";
+
+    public string FrontendOrigin { get; }
+    public IReadOnlySet<string> AllowedReturnOrigins { get; }
+
+    public AuthRedirectOptions(string? frontendOrigin = null, IEnumerable<string>? allowedReturnOrigins = null)
+    {
+        FrontendOrigin = string.IsNullOrWhiteSpace(frontendOrigin) ? DefaultFrontendOrigin : frontendOrigin.Trim();
+        HashSet<string> allowed = allowedReturnOrigins is null
+            ? new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            : allowedReturnOrigins
+                .Where(origin => !string.IsNullOrWhiteSpace(origin))
+                .Select(origin => origin.Trim())
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        if (allowed.Count == 0)
+        {
+            allowed.Add(FrontendOrigin);
+        }
+
+        AllowedReturnOrigins = allowed;
+    }
+
+    public static AuthRedirectOptions FromConfiguration(IConfiguration configuration)
+    {
+        string? frontendOrigin = configuration["FrontendOrigin"];
+        string[] configuredOrigins = configuration.GetSection("Auth:AllowedReturnOrigins").Get<string[]>()
+                                     ?? configuration["AllowedReturnOrigins"]?.Split(',',
+                                         StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+                                     ?? [];
+        return new AuthRedirectOptions(frontendOrigin, configuredOrigins);
+    }
+
+    public string? ResolveReturnUrl(string? url)
+    {
+        if (string.IsNullOrEmpty(url) || !Uri.TryCreate(url, UriKind.Absolute, out Uri? uri))
+        {
+            return null;
+        }
+
+        return AllowedReturnOrigins.Contains(uri.GetLeftPart(UriPartial.Authority)) ? url : null;
+    }
+}
+
 public static class AuthEndpoints
 {
-    private static string _frontendOrigin = "http://localhost:5173";
-    private static HashSet<string> _allowedReturnOrigins = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "http://localhost:5173",
-        "http://localhost:5174"
-    };
-
     /// <summary>Frontend page that shows linked accounts; link flows land here by default.</summary>
     private const string SettingsPath = "/settings";
     private const string SignInPath = "/sign-in";
@@ -50,24 +93,6 @@ public static class AuthEndpoints
 
     public static void MapAuthEndpoints(this IEndpointRouteBuilder app, IConfiguration configuration)
     {
-        string? frontendOrigin = configuration["FrontendOrigin"];
-        if (frontendOrigin != null)
-        {
-            _frontendOrigin = frontendOrigin;
-        }
-
-        string[] configuredOrigins = configuration.GetSection("Auth:AllowedReturnOrigins").Get<string[]>()
-                                     ?? configuration["AllowedReturnOrigins"]?.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
-                                     ?? [];
-        if (configuredOrigins.Length > 0)
-        {
-            _allowedReturnOrigins = configuredOrigins.ToHashSet(StringComparer.OrdinalIgnoreCase);
-        }
-        else if (!string.IsNullOrWhiteSpace(_frontendOrigin))
-        {
-            _allowedReturnOrigins.Add(_frontendOrigin);
-        }
-
         RouteGroupBuilder group = app.MapGroup("auth");
 
         group.MapGet("{provider}/login", Login).WithName("Login").AllowAnonymous();
@@ -131,6 +156,7 @@ public static class AuthEndpoints
         string? intent,
         IAuthenticationSchemeProvider schemes,
         FeatureFlagService featureFlags,
+        AuthRedirectOptions redirects,
         CancellationToken cancellationToken)
     {
         string? scheme = await ConfiguredScheme(provider, schemes);
@@ -168,7 +194,7 @@ public static class AuthEndpoints
             return TypedResults.NotFound();
         }
 
-        return TypedResults.Challenge(BuildChallengeProperties(scheme, returnUrl, linkUserId: null, app), [scheme]);
+        return TypedResults.Challenge(BuildChallengeProperties(scheme, returnUrl, linkUserId: null, app, redirects), [scheme]);
     }
 
     private static async Task<string?> ConfiguredScheme(string provider, IAuthenticationSchemeProvider schemes)
@@ -187,6 +213,7 @@ public static class AuthEndpoints
         ClaimsPrincipal user,
         IAuthenticationSchemeProvider schemes,
         FeatureFlagService featureFlags,
+        AuthRedirectOptions redirects,
         CancellationToken cancellationToken)
     {
         string? scheme = await ConfiguredScheme(provider, schemes);
@@ -207,7 +234,7 @@ public static class AuthEndpoints
             return TypedResults.NotFound();
         }
 
-        return TypedResults.Challenge(BuildChallengeProperties(scheme, returnUrl, currentUserId, app: null), [scheme]);
+        return TypedResults.Challenge(BuildChallengeProperties(scheme, returnUrl, currentUserId, app: null, redirects), [scheme]);
     }
 
     public static async Task<Results<RedirectHttpResult, UnauthorizedHttpResult>> PostLoginRedirect(
@@ -216,7 +243,8 @@ public static class AuthEndpoints
         AccountLinkingService accountLinking,
         UserStatements userStatements,
         IEmailSender emailSender,
-        AppSessionService appSessions)
+        AppSessionService appSessions,
+        AuthRedirectOptions redirects)
     {
         AuthenticateResult external = await ctx.AuthenticateAsync(AuthenticationSetup.ExternalScheme);
         if (!external.Succeeded || external.Principal is null || external.Properties is null)
@@ -238,25 +266,26 @@ public static class AuthEndpoints
 
         if (ReadAppSignIn(properties) is { } app)
         {
-            return TypedResults.Redirect(await CompleteAppSignIn(app, identity, accountLinking, appSessions));
+            return TypedResults.Redirect(await CompleteAppSignIn(app, identity, accountLinking, appSessions, redirects));
         }
 
         string? linkUserId = properties.GetString(AuthenticationSetup.LinkUserItem);
         if (linkUserId is not null)
         {
-            return await CompleteLink(ctx, linkUserId, identity, returnUrl, accountLinking, userStatements, emailSender);
+            return await CompleteLink(ctx, linkUserId, identity, returnUrl, accountLinking, userStatements, emailSender,
+                redirects);
         }
 
         SignInOutcome outcome = await accountLinking.SignIn(identity);
         if (outcome.User.SuspendedAt is not null)
         {
-            return TypedResults.Redirect(WithQuery(_frontendOrigin.TrimEnd('/') + SignInPath, "auth_error",
+            return TypedResults.Redirect(WithQuery(redirects.FrontendOrigin.TrimEnd('/') + SignInPath, "auth_error",
                 SuspendedError));
         }
 
         await SignInAccount(ctx, outcome.User);
 
-        return TypedResults.Redirect(ResolveReturnUrl(returnUrl) ?? _frontendOrigin);
+        return TypedResults.Redirect(redirects.ResolveReturnUrl(returnUrl) ?? redirects.FrontendOrigin);
     }
 
     /// <summary>
@@ -268,9 +297,10 @@ public static class AuthEndpoints
         AppSignIn app,
         ExternalIdentity identity,
         AccountLinkingService accountLinking,
-        AppSessionService appSessions)
+        AppSessionService appSessions,
+        AuthRedirectOptions redirects)
     {
-        string callback = _frontendOrigin.TrimEnd('/') + AppCallbackPath;
+        string callback = redirects.FrontendOrigin.TrimEnd('/') + AppCallbackPath;
         if (app.Intent == AppAuthIntents.Link)
         {
             string linkCode = await appSessions.IssueLinkCode(app.Client, app.CodeChallenge, identity);
@@ -299,9 +329,10 @@ public static class AuthEndpoints
         string? returnUrl,
         AccountLinkingService accountLinking,
         UserStatements userStatements,
-        IEmailSender emailSender)
+        IEmailSender emailSender,
+        AuthRedirectOptions redirects)
     {
-        string destination = ResolveReturnUrl(returnUrl) ?? _frontendOrigin.TrimEnd('/') + SettingsPath;
+        string destination = redirects.ResolveReturnUrl(returnUrl) ?? redirects.FrontendOrigin.TrimEnd('/') + SettingsPath;
 
         // The link must complete in the same session that started it.
         Guid? sessionUserId = GetUserId(ctx.User);
@@ -313,7 +344,7 @@ public static class AuthEndpoints
         LinkOutcome outcome = await accountLinking.Link(startedBy, identity);
         if (outcome == LinkOutcome.Linked)
         {
-            await NotifyIdentityLinked(startedBy, identity, userStatements, emailSender);
+            await NotifyIdentityLinked(startedBy, identity, userStatements, emailSender, redirects);
         }
 
         string redirect = outcome switch
@@ -331,7 +362,8 @@ public static class AuthEndpoints
         Guid userId,
         ExternalIdentity identity,
         UserStatements userStatements,
-        IEmailSender emailSender)
+        IEmailSender emailSender,
+        AuthRedirectOptions redirects)
     {
         UserStatements.UserRow? user = await userStatements.GetUserById(userId);
         if (string.IsNullOrEmpty(user?.Email))
@@ -340,7 +372,7 @@ public static class AuthEndpoints
         }
 
         string providerLabel = AuthProvider.Label(identity.Provider);
-        string settingsUrl = _frontendOrigin.TrimEnd('/') + SettingsPath;
+        string settingsUrl = redirects.FrontendOrigin.TrimEnd('/') + SettingsPath;
         await emailSender.SendAsync(AccountEmails.IdentityLinked(user.Email, providerLabel, identity.Username, settingsUrl));
     }
 
@@ -353,6 +385,7 @@ public static class AuthEndpoints
         HttpContext ctx,
         IConfiguration configuration,
         AccountLinkingService accountLinking,
+        AuthRedirectOptions redirects,
         DevLoginRequest request)
     {
         DevLoginOptions? options = GetDevLoginOptions(configuration);
@@ -382,16 +415,21 @@ public static class AuthEndpoints
 
         await SignInAccount(ctx, outcome.User);
 
-        return TypedResults.Ok(new DevLoginResponse(ResolveReturnUrl(request.ReturnUrl) ?? _frontendOrigin));
+        return TypedResults.Ok(new DevLoginResponse(redirects.ResolveReturnUrl(request.ReturnUrl) ?? redirects.FrontendOrigin));
     }
 
     /// <summary>Where a failed or cancelled provider round-trip sends the browser.</summary>
-    internal static string BuildFailureRedirect(AuthenticationProperties? properties, bool linking)
+    internal static string BuildFailureRedirect(
+        AuthenticationProperties? properties,
+        bool linking,
+        AuthRedirectOptions? redirects = null)
     {
+        AuthRedirectOptions effective = redirects ?? new AuthRedirectOptions();
+
         // An app's sign-in returns to the app, which closes its browser and says what happened.
         if (ReadAppSignIn(properties) is not null)
         {
-            return WithQuery(_frontendOrigin.TrimEnd('/') + AppCallbackPath, "error", ProviderFailedError);
+            return WithQuery(effective.FrontendOrigin.TrimEnd('/') + AppCallbackPath, "error", ProviderFailedError);
         }
 
         // The challenge's RedirectUri is "/auth/post-login-redirect?returnUrl=..."; recover the returnUrl from it.
@@ -402,17 +440,21 @@ public static class AuthEndpoints
             returnUrl = QueryHelpers.ParseQuery(uri.Query).GetValueOrDefault("returnUrl").ToString();
         }
 
-        string destination = ResolveReturnUrl(returnUrl)
-                             ?? (linking ? _frontendOrigin.TrimEnd('/') + SettingsPath : _frontendOrigin);
+        string destination = effective.ResolveReturnUrl(returnUrl)
+                             ?? (linking ? effective.FrontendOrigin.TrimEnd('/') + SettingsPath : effective.FrontendOrigin);
 
         return WithQuery(destination, linking ? "link_error" : "auth_error", ProviderFailedError);
     }
 
-    private static AuthenticationProperties BuildChallengeProperties(string provider, string? returnUrl, Guid? linkUserId,
-        AppSignIn? app)
+    private static AuthenticationProperties BuildChallengeProperties(
+        string provider,
+        string? returnUrl,
+        Guid? linkUserId,
+        AppSignIn? app,
+        AuthRedirectOptions redirects)
     {
         // An app's sign-in always ends at its callback, so it carries no return URL.
-        string? safeReturnUrl = app is null ? ResolveReturnUrl(returnUrl) : null;
+        string? safeReturnUrl = app is null ? redirects.ResolveReturnUrl(returnUrl) : null;
 
         AuthenticationProperties props = new()
         {
@@ -474,21 +516,6 @@ public static class AuthEndpoints
     private static Guid? GetUserId(ClaimsPrincipal principal)
     {
         return Guid.TryParse(principal.FindFirstValue(ClaimTypes.NameIdentifier), out Guid id) ? id : null;
-    }
-
-    private static string? ResolveReturnUrl(string? url)
-    {
-        return !string.IsNullOrEmpty(url) && IsValidReturnUrl(url) ? url : null;
-    }
-
-    private static bool IsValidReturnUrl(string url)
-    {
-        if (!Uri.TryCreate(url, UriKind.Absolute, out Uri? uri))
-        {
-            return false;
-        }
-
-        return _allowedReturnOrigins.Contains(uri.GetLeftPart(UriPartial.Authority));
     }
 
     private static string WithQuery(string url, string name, string value)
