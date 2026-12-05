@@ -50,16 +50,16 @@ public class AppleFeatureFlagTests
         FeatureFlagService flagOn = FeatureFlagServiceTests.Service(
             new FeatureFlagServiceTests.FakeEvaluator { Enabled = [FeatureFlagKeys.AppleSignIn] });
 
-        Results<ChallengeHttpResult, NotFound> appleOff = await AuthEndpoints.Login("apple", null, schemes, flagOff,
+        Results<ChallengeHttpResult, NotFound, BadRequest<string>> appleOff = await AuthEndpoints.Login("apple", null, null, null, null, schemes, flagOff,
             CancellationToken.None);
         Assert.IsType<NotFound>(appleOff.Result);
 
-        Results<ChallengeHttpResult, NotFound> appleOn = await AuthEndpoints.Login("apple", null, schemes, flagOn,
+        Results<ChallengeHttpResult, NotFound, BadRequest<string>> appleOn = await AuthEndpoints.Login("apple", null, null, null, null, schemes, flagOn,
             CancellationToken.None);
         ChallengeHttpResult appleChallenge = Assert.IsType<ChallengeHttpResult>(appleOn.Result);
         Assert.Equal([AuthProvider.Apple], appleChallenge.AuthenticationSchemes);
 
-        Results<ChallengeHttpResult, NotFound> discord = await AuthEndpoints.Login("discord", null, schemes, flagOff,
+        Results<ChallengeHttpResult, NotFound, BadRequest<string>> discord = await AuthEndpoints.Login("discord", null, null, null, null, schemes, flagOff,
             CancellationToken.None);
         ChallengeHttpResult discordChallenge = Assert.IsType<ChallengeHttpResult>(discord.Result);
         Assert.Equal([AuthProvider.Discord], discordChallenge.AuthenticationSchemes);
@@ -86,13 +86,60 @@ public class AppleFeatureFlagTests
         Assert.Equal([AuthProvider.Apple], appleChallenge.AuthenticationSchemes);
 
         // The same targeted rollout keeps anonymous sign-in closed.
-        Results<ChallengeHttpResult, NotFound> anonLogin = await AuthEndpoints.Login("apple", null, schemes, targeted,
+        Results<ChallengeHttpResult, NotFound, BadRequest<string>> anonLogin = await AuthEndpoints.Login("apple", null, null, null, null, schemes, targeted,
             CancellationToken.None);
         Assert.IsType<NotFound>(anonLogin.Result);
 
         Results<ChallengeHttpResult, NotFound, UnauthorizedHttpResult> discord =
             await AuthEndpoints.Link("discord", null, principal, schemes, flagOff, CancellationToken.None);
         Assert.IsType<ChallengeHttpResult>(discord.Result);
+    }
+
+    [Fact]
+    public async Task Login_ForAnApp_OffersAppleWhenConfigured_AndValidatesClientChallengeAndIntent()
+    {
+        IAuthenticationSchemeProvider schemes = new StubSchemeProvider(AuthProvider.Discord, AuthProvider.Apple);
+        FeatureFlagService flagOff = FeatureFlagServiceTests.Service(new FeatureFlagServiceTests.FakeEvaluator());
+        string challenge = new('a', 43);
+
+        // The web flag doesn't gate the apps: minting the session checks mobile-app for the account instead.
+        Results<ChallengeHttpResult, NotFound, BadRequest<string>> app = await AuthEndpoints.Login("apple", null,
+            "ios", challenge, null, schemes, flagOff, CancellationToken.None);
+        ChallengeHttpResult appChallenge = Assert.IsType<ChallengeHttpResult>(app.Result);
+        Assert.Equal([AuthProvider.Apple], appChallenge.AuthenticationSchemes);
+        Assert.Equal("ios", appChallenge.Properties!.Items["reelshelf.app_client"]);
+        Assert.Equal(challenge, appChallenge.Properties.Items["reelshelf.app_code_challenge"]);
+        Assert.Equal("login", appChallenge.Properties.Items["reelshelf.app_intent"]);
+        Assert.Equal("/auth/post-login-redirect", appChallenge.Properties.RedirectUri);
+
+        Results<ChallengeHttpResult, NotFound, BadRequest<string>> link = await AuthEndpoints.Login("discord",
+            "http://localhost:5173/settings", "Android", challenge, "link", schemes, flagOff, CancellationToken.None);
+        ChallengeHttpResult linkChallenge = Assert.IsType<ChallengeHttpResult>(link.Result);
+        Assert.Equal("android", linkChallenge.Properties!.Items["reelshelf.app_client"]);
+        Assert.Equal("link", linkChallenge.Properties.Items["reelshelf.app_intent"]);
+        // An app's sign-in always returns to the app, never to a web page.
+        Assert.Equal("/auth/post-login-redirect", linkChallenge.Properties.RedirectUri);
+
+        (string? Client, string? Challenge, string? Intent)[] invalid =
+        [
+            ("windows", challenge, null),
+            (null, challenge, null),
+            ("ios", null, null),
+            ("ios", new string('a', 42), null),
+            ("ios", new string('a', 129), null),
+            ("ios", challenge.Replace('a', '+'), null),
+            ("ios", challenge, "delete")
+        ];
+        foreach ((string? client, string? codeChallenge, string? intent) in invalid)
+        {
+            Results<ChallengeHttpResult, NotFound, BadRequest<string>> refused = await AuthEndpoints.Login("discord",
+                null, client, codeChallenge, intent, schemes, flagOff, CancellationToken.None);
+            Assert.True(refused.Result is BadRequest<string>, $"{client} {codeChallenge} {intent}");
+        }
+
+        Results<ChallengeHttpResult, NotFound, BadRequest<string>> unknown = await AuthEndpoints.Login("myspace", null,
+            "ios", challenge, null, schemes, flagOff, CancellationToken.None);
+        Assert.IsType<NotFound>(unknown.Result);
     }
 
     [Fact]

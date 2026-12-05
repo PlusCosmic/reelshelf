@@ -169,8 +169,12 @@ public class AppleIdentityStatementsTests
                     UNIQUE (user_id, provider)
                 );
                 """);
-            await connection.ExecuteAsync(await File.ReadAllTextAsync(Path.Combine(RepositoryRoot(), "migrations", "db",
-                "migrations", "V72__pending_token_revocation.sql")));
+            foreach (string migration in new[] { "V72__pending_token_revocation.sql", "V74__app_sessions.sql" })
+            {
+                await connection.ExecuteAsync(await File.ReadAllTextAsync(Path.Combine(RepositoryRoot(), "migrations",
+                    "db", "migrations", migration)));
+            }
+
             return new TestDatabase(connection, schema);
         }
 

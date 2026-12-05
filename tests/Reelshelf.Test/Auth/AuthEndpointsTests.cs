@@ -24,6 +24,22 @@ public class AuthEndpointsTests
         Assert.Null(properties.ExpiresUtc);
     }
 
+    [Fact]
+    public void AFailedProviderRoundTrip_StartedByAnApp_ReturnsToTheAppsCallback()
+    {
+        AuthenticationProperties app = new() { RedirectUri = "/auth/post-login-redirect" };
+        app.Items["reelshelf.app_client"] = "android";
+        app.Items["reelshelf.app_code_challenge"] = new string('a', 43);
+        app.Items["reelshelf.app_intent"] = "link";
+
+        Uri appRedirect = new(AuthEndpoints.BuildFailureRedirect(app, linking: false));
+        Assert.Equal("/auth/app/callback", appRedirect.AbsolutePath);
+        Assert.Equal("?error=provider_failed", appRedirect.Query);
+
+        Uri website = new(AuthEndpoints.BuildFailureRedirect(new AuthenticationProperties(), linking: false));
+        Assert.Equal("?auth_error=provider_failed", website.Query);
+    }
+
     [PostgresFact]
     public async Task AuthenticatedUserMiddleware_ResolvesActive_SignsOutSuspended_AndSkipsBypassOrLegacy()
     {

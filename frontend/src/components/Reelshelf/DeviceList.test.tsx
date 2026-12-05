@@ -52,7 +52,7 @@ describe("DeviceList", () => {
         client: "monitor",
       },
     ];
-    render(<DeviceList now={now} />);
+    render(<DeviceList now={now} showUploaderLink />);
 
     expect(screen.getByText("Gaming PC")).toBeTruthy();
     expect(
@@ -70,8 +70,47 @@ describe("DeviceList", () => {
     ).toBeTruthy();
   });
 
+  it("labels phones by their app, confirms signing them out, and can leave out the uploader link", () => {
+    mocks.devices.data = [
+      {
+        id: "p",
+        name: "Harry's iPhone",
+        createdAt: new Date("2026-11-06T12:00:00Z"),
+        lastUsedAt: new Date("2026-11-06T21:47:00Z"),
+        client: "ios",
+      },
+      {
+        id: "q",
+        name: "Pixel 9",
+        createdAt: new Date("2026-11-01T12:00:00Z"),
+        lastUsedAt: new Date("2026-11-02T12:00:00Z"),
+        client: "android",
+      },
+    ];
+    render(<DeviceList now={now} showUploaderLink={false} />);
+
+    expect(
+      screen.getByText(
+        "Reelshelf for iPhone · added 6 Nov 2026 · last used just now",
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Reelshelf for Android · added 1 Nov 2026 · last used 2 Nov 2026",
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("link", { name: deviceCopy.devices.storeLink }),
+    ).toBeNull();
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Remove" })[0]!);
+    expect(
+      screen.getByText("Remove Harry's iPhone? It's signed out at once."),
+    ).toBeTruthy();
+  });
+
   it("shows empty and error states while still offering the uploader link", () => {
-    const emptyView = render(<DeviceList now={now} />);
+    const emptyView = render(<DeviceList now={now} showUploaderLink />);
     expect(screen.getByText(deviceCopy.devices.empty)).toBeTruthy();
     expect(
       screen.getByRole("link", {
@@ -81,7 +120,7 @@ describe("DeviceList", () => {
     emptyView.unmount();
 
     mocks.devices = { isLoading: false, isError: true, data: undefined };
-    render(<DeviceList now={now} />);
+    render(<DeviceList now={now} showUploaderLink />);
     expect(screen.getByText(deviceCopy.devices.loadFailed)).toBeTruthy();
     expect(
       screen.getByRole("link", {
@@ -100,7 +139,7 @@ describe("DeviceList", () => {
         client: "uploader",
       },
     ];
-    render(<DeviceList now={now} />);
+    render(<DeviceList now={now} showUploaderLink />);
 
     fireEvent.click(screen.getByRole("button", { name: "Remove" }));
     expect(

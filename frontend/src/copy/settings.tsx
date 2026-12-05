@@ -28,10 +28,13 @@ export const settingsCopy = {
       title: "Linked accounts",
       copy: "Sign in with any linked account. Your name and avatar follow the primary one.",
     },
-    /** Shown with the desktop-uploader flag; the rest of the section's words are in copy/device.ts. */
+    /** Shown with the desktop-uploader or mobile-app flag; the rest of the section's words are in copy/device.ts. */
     devices: {
       title: "Devices",
-      copy: "Computers running the Reelshelf app for Windows. They can add clips to your books and nothing else.",
+      copy: (phones: boolean) =>
+        phones
+          ? "Phones and computers signed in to the Reelshelf apps. Remove one to sign it out."
+          : "Computers running the Reelshelf app for Windows. They can add clips to your books and nothing else.",
     },
     yourData: {
       title: "Your data",

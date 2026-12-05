@@ -1,15 +1,17 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Http.HttpResults;
+using Reelshelf.AppSessions;
 using Reelshelf.Auth;
 using Reelshelf.FeatureFlags;
 
 namespace Reelshelf.Devices;
 
 /// <summary>
-/// Device sign-in for the desktop uploader (ADR-0010) and the account's list of devices. The cookie endpoints sit
+/// Device sign-in for the desktop uploader (ADR-0010) and the account's list of devices. The approval endpoints sit
 /// behind the <c>desktop-uploader</c> flag; the anonymous ones can't know the account, so the flag is checked when the
-/// request is approved. Signing a device out with its own token is never flagged, so an issued token can always be
-/// given up.
+/// request is approved. The list of devices, which holds the phone apps' sessions too, sits behind
+/// <c>desktop-uploader</c> or <c>mobile-app</c>. Signing a device out with its own token is never flagged, so an issued
+/// token can always be given up.
 /// </summary>
 public static class DeviceEndpoints
 {
@@ -20,16 +22,17 @@ public static class DeviceEndpoints
         devices.MapPost("authorize", Authorize).WithName("AuthorizeDevice")
             .AllowAnonymous()
             .RequireRateLimiting(RateLimitPolicies.DeviceAuthorize);
+        // Approving a device is the website's alone: an app session or device token gets 401.
         devices.MapGet("authorize/{userCode}", GetAuthorization).WithName("GetDeviceAuthorization")
-            .RequireAuthorization()
+            .RequireAuthorization(AuthorizationPolicies.CookieOnly)
             .RequirePermission(Permissions.ClipsCreate)
             .RequireFeature(FeatureFlagKeys.DesktopUploader);
         devices.MapPost("authorize/{userCode}/approve", Approve).WithName("ApproveDevice")
-            .RequireAuthorization()
+            .RequireAuthorization(AuthorizationPolicies.CookieOnly)
             .RequirePermission(Permissions.ClipsCreate)
             .RequireFeature(FeatureFlagKeys.DesktopUploader);
         devices.MapPost("authorize/{userCode}/deny", Deny).WithName("DenyDevice")
-            .RequireAuthorization()
+            .RequireAuthorization(AuthorizationPolicies.CookieOnly)
             .RequirePermission(Permissions.ClipsCreate)
             .RequireFeature(FeatureFlagKeys.DesktopUploader);
         devices.MapPost("token", Token).WithName("GetDeviceToken")
@@ -38,13 +41,14 @@ public static class DeviceEndpoints
         devices.MapDelete("current", SignOutCurrent).WithName("SignOutCurrentDevice")
             .RequireAuthorization(AuthorizationPolicies.Device);
 
+        // Settings → Devices, on the website and in the phone apps: desktop apps and phones alike.
         RouteGroupBuilder me = app.MapGroup("me/devices");
         me.MapGet("", ListDevices).WithName("GetMyDevices")
             .RequireAuthorization()
-            .RequireFeature(FeatureFlagKeys.DesktopUploader);
+            .RequireAnyFeature(FeatureFlagKeys.DesktopUploader, FeatureFlagKeys.MobileApp);
         me.MapDelete("{deviceId:guid}", RemoveDevice).WithName("RemoveMyDevice")
             .RequireAuthorization()
-            .RequireFeature(FeatureFlagKeys.DesktopUploader);
+            .RequireAnyFeature(FeatureFlagKeys.DesktopUploader, FeatureFlagKeys.MobileApp);
     }
 
     /// <summary>Starts a sign-in for a device: the codes to show and poll with.</summary>
@@ -141,18 +145,37 @@ public static class DeviceEndpoints
         return TypedResults.NoContent();
     }
 
+    /// <summary>
+    /// The account's signed-in desktop apps and phones, newest first. <c>is_current</c> marks the one asking, when an
+    /// app asks with its own session or token.
+    /// </summary>
     private static async Task<Ok<List<DeviceSummary>>> ListDevices(
         DeviceStatements statements,
-        AuthenticatedUser user)
+        AppSessionStatements appSessions,
+        AuthenticatedUser user,
+        ClaimsPrincipal principal)
     {
-        return TypedResults.Ok(await statements.ListDevices(user.Id));
+        Guid? current = AppSessionAuthentication.SessionId(principal) ?? DeviceTokenAuthentication.DeviceId(principal);
+        List<DeviceSummary> devices = (await statements.ListDevices(user.Id))
+            .Concat((await appSessions.List(user.Id)).Select(session => new DeviceSummary(
+                session.Id, session.DeviceName, session.CreatedAt, session.LastUsedAt, session.Client,
+                DeviceKinds.AppSession, IsCurrent: false)))
+            .Select(device => device with { IsCurrent = device.Id == current })
+            .OrderByDescending(device => device.CreatedAt)
+            .ThenBy(device => device.Id)
+            .ToList();
+        return TypedResults.Ok(devices);
     }
 
+    /// <summary>Signs out one of the account's desktop apps or phones, at once.</summary>
     private static async Task<Results<NoContent, NotFound>> RemoveDevice(
         DeviceStatements statements,
+        AppSessionStatements appSessions,
         AuthenticatedUser user,
         Guid deviceId)
     {
-        return await statements.Revoke(deviceId, user.Id) ? TypedResults.NoContent() : TypedResults.NotFound();
+        return await statements.Revoke(deviceId, user.Id) || await appSessions.Revoke(deviceId, user.Id)
+            ? TypedResults.NoContent()
+            : TypedResults.NotFound();
     }
 }

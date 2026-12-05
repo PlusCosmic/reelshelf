@@ -48,6 +48,8 @@ public sealed class RepoInvariantsTests
                 normalized.StartsWith("/api/", StringComparison.OrdinalIgnoreCase) ||
                 normalized.Equals("/api", StringComparison.OrdinalIgnoreCase) ||
                 normalized.StartsWith("/auth/", StringComparison.OrdinalIgnoreCase) ||
+                // The phone apps' association files, where Apple and Android look for them.
+                normalized.StartsWith("/.well-known/", StringComparison.OrdinalIgnoreCase) ||
                 normalized.Equals("/health", StringComparison.OrdinalIgnoreCase) ||
                 isOpenApi;
 
@@ -98,7 +100,7 @@ public sealed class RepoInvariantsTests
     }
 
     [Fact]
-    public async Task InternalWorkerAndWebhookEndpoints_AreExcludedFromOpenApi()
+    public async Task InternalWorkerWebhookAndWellKnownEndpoints_AreExcludedFromOpenApi()
     {
         await using WebApplication app = BuildOpenApiApp();
 
@@ -110,7 +112,8 @@ public sealed class RepoInvariantsTests
                 string path = "/" + (endpoint.RoutePattern.RawText ?? "").TrimStart('/');
                 return path.StartsWith("/api/worker", StringComparison.OrdinalIgnoreCase) ||
                        path.Equals("/api/billing/webhook", StringComparison.OrdinalIgnoreCase) ||
-                       path.Equals("/auth/apple/notifications", StringComparison.OrdinalIgnoreCase);
+                       path.Equals("/auth/apple/notifications", StringComparison.OrdinalIgnoreCase) ||
+                       path.StartsWith("/.well-known/", StringComparison.OrdinalIgnoreCase);
             })
             .ToList();
 

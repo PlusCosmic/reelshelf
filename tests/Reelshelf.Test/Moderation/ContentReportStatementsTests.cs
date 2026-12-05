@@ -469,7 +469,7 @@ public class ContentReportStatementsTests
             foreach (string migration in new[]
                      {
                          "V51__content_reports.sql", "V52__clip_removal_and_suspension.sql",
-                         "V59__state_check_constraints.sql"
+                         "V59__state_check_constraints.sql", "V74__app_sessions.sql"
                      })
             {
                 await connection.ExecuteAsync(await File.ReadAllTextAsync(Path.Combine(RepositoryRoot(), "migrations",

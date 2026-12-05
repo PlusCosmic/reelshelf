@@ -250,6 +250,13 @@ public sealed class AccountAccessStatements(NpgsqlConnection connection) : IAcco
         await connection.ExecuteAsync(
             "UPDATE app_user SET suspended_at = CASE WHEN @suspended THEN now() END WHERE id = @userId",
             new { userId, suspended }, transaction);
+        if (suspended)
+        {
+            // A suspended account's phone apps are signed out for good; lifting the suspension means signing in again.
+            await connection.ExecuteAsync(AppSessions.AppSessionStatements.RevokeAllForUserSql, new { userId },
+                transaction);
+        }
+
         await RecordChange(connection, userId, AccessFields.Suspended, suspended ? null : AccessFields.Suspended,
             suspended ? AccessFields.Suspended : null, changedBy, reason, transaction);
         return AccessChangeOutcome.Changed;

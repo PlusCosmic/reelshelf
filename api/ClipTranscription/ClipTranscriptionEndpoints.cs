@@ -10,7 +10,7 @@ public static class ClipTranscriptionEndpoints
     {
         // Admin-only: transcripts are search data, never shown to clip owners (ADR-0005), and every run is paid.
         RouteGroupBuilder group = app.MapGroup("clip-transcription")
-            .RequireAuthorization()
+            .RequireAuthorization(AuthorizationPolicies.CookieOnly)
             .RequirePermission(Permissions.AdminUsers);
 
         group.MapGet("clips", GetClipsForReview).WithName("GetClipTranscriptionReviewClips");

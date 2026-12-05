@@ -4,7 +4,9 @@ using System.Text;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Http.HttpResults;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.WebUtilities;
+using Reelshelf.AppSessions;
 using Reelshelf.Auth.Apple;
 using Reelshelf.Email;
 using Reelshelf.FeatureFlags;
@@ -25,8 +27,26 @@ public static class AuthEndpoints
     private const string SettingsPath = "/settings";
     private const string SignInPath = "/sign-in";
 
+    /// <summary>
+    /// Where a sign-in started by the iOS or Android app ends: a Universal Link (iOS) and verified App Link (Android),
+    /// so only the app receives its one-time code.
+    /// </summary>
+    internal const string AppCallbackPath = "/auth/app/callback";
+
     /// <summary>The sign-in page's <c>auth_error</c> for an account an admin has suspended.</summary>
     internal const string SuspendedError = "suspended";
+
+    /// <summary>The <c>error</c> for a cancelled or failed provider round-trip.</summary>
+    internal const string ProviderFailedError = "provider_failed";
+
+    /// <summary>The app callback's <c>error</c> for an account being deleted.</summary>
+    internal const string AppAccountDeletedError = "account_deleted";
+
+    /// <summary>Authentication-properties keys for a sign-in an app started (<see cref="AppSignIn"/>).</summary>
+    private const string AppClientItem = "reelshelf.app_client";
+
+    private const string AppCodeChallengeItem = "reelshelf.app_code_challenge";
+    private const string AppIntentItem = "reelshelf.app_intent";
 
     public static void MapAuthEndpoints(this IEndpointRouteBuilder app, IConfiguration configuration)
     {
@@ -51,7 +71,9 @@ public static class AuthEndpoints
         RouteGroupBuilder group = app.MapGroup("auth");
 
         group.MapGet("{provider}/login", Login).WithName("Login").AllowAnonymous();
-        group.MapGet("{provider}/link", Link).WithName("LinkIdentity").RequireAuthorization();
+        // Linking through the browser needs the site cookie; the apps link with POST /api/app/links instead.
+        group.MapGet("{provider}/link", Link).WithName("LinkIdentity")
+            .RequireAuthorization(AuthorizationPolicies.CookieOnly);
         group.MapGet("post-login-redirect", PostLoginRedirect).WithName("PostLoginRedirect").AllowAnonymous();
         group.MapPost("dev-login", DevLogin).WithName("DevLogin").AllowAnonymous();
         group.MapPost("logout", Logout).WithName("Logout").AllowAnonymous();
@@ -94,10 +116,19 @@ public static class AuthEndpoints
     /// <summary>
     /// Starts a sign-in with <paramref name="provider"/>; unknown providers, and Apple when unconfigured or behind
     /// an off <see cref="FeatureFlagKeys.AppleSignIn"/> flag, are a 404.
+    ///
+    /// The iOS and Android apps start theirs with <paramref name="client"/> (<c>ios</c> or <c>android</c>), an S256
+    /// PKCE <paramref name="codeChallenge"/>, and an <paramref name="intent"/> of <c>login</c> (the default) or
+    /// <c>link</c>. Such a sign-in sets no cookie: it ends at <c>/auth/app/callback</c> with a one-time code the app
+    /// redeems with its verifier. Apple is offered to the apps whenever it is configured, since minting an app session
+    /// checks the <c>mobile-app</c> flag for the account itself.
     /// </summary>
-    public static async Task<Results<ChallengeHttpResult, NotFound>> Login(
+    public static async Task<Results<ChallengeHttpResult, NotFound, BadRequest<string>>> Login(
         string provider,
         string? returnUrl,
+        string? client,
+        [FromQuery(Name = "code_challenge")] string? codeChallenge,
+        string? intent,
         IAuthenticationSchemeProvider schemes,
         FeatureFlagService featureFlags,
         CancellationToken cancellationToken)
@@ -108,13 +139,36 @@ public static class AuthEndpoints
             return TypedResults.NotFound();
         }
 
-        if (scheme == AuthProvider.Apple &&
+        AppSignIn? app = null;
+        if (client is not null || codeChallenge is not null || intent is not null)
+        {
+            if (AppClients.Normalize(client) is not { } appClient)
+            {
+                return TypedResults.BadRequest($"client must be one of {string.Join(", ", AppClients.All)}.");
+            }
+
+            if (!AppSessionCodes.IsValidChallenge(codeChallenge))
+            {
+                return TypedResults.BadRequest(
+                    "code_challenge must be an S256 PKCE challenge: 43 to 128 base64url characters.");
+            }
+
+            if (AppAuthIntents.Normalize(intent) is not { } appIntent)
+            {
+                return TypedResults.BadRequest(
+                    $"intent must be {AppAuthIntents.Login} or {AppAuthIntents.Link}.");
+            }
+
+            app = new AppSignIn(appClient, codeChallenge!, appIntent);
+        }
+
+        if (scheme == AuthProvider.Apple && app is null &&
             !await featureFlags.IsEnabledForAnonymousAsync(FeatureFlagKeys.AppleSignIn, cancellationToken))
         {
             return TypedResults.NotFound();
         }
 
-        return TypedResults.Challenge(BuildChallengeProperties(scheme, returnUrl, linkUserId: null), [scheme]);
+        return TypedResults.Challenge(BuildChallengeProperties(scheme, returnUrl, linkUserId: null, app), [scheme]);
     }
 
     private static async Task<string?> ConfiguredScheme(string provider, IAuthenticationSchemeProvider schemes)
@@ -153,7 +207,7 @@ public static class AuthEndpoints
             return TypedResults.NotFound();
         }
 
-        return TypedResults.Challenge(BuildChallengeProperties(scheme, returnUrl, currentUserId), [scheme]);
+        return TypedResults.Challenge(BuildChallengeProperties(scheme, returnUrl, currentUserId, app: null), [scheme]);
     }
 
     public static async Task<Results<RedirectHttpResult, UnauthorizedHttpResult>> PostLoginRedirect(
@@ -161,7 +215,8 @@ public static class AuthEndpoints
         string? returnUrl,
         AccountLinkingService accountLinking,
         UserStatements userStatements,
-        IEmailSender emailSender)
+        IEmailSender emailSender,
+        AppSessionService appSessions)
     {
         AuthenticateResult external = await ctx.AuthenticateAsync(AuthenticationSetup.ExternalScheme);
         if (!external.Succeeded || external.Principal is null || external.Properties is null)
@@ -181,6 +236,11 @@ public static class AuthEndpoints
             return TypedResults.Unauthorized();
         }
 
+        if (ReadAppSignIn(properties) is { } app)
+        {
+            return TypedResults.Redirect(await CompleteAppSignIn(app, identity, accountLinking, appSessions));
+        }
+
         string? linkUserId = properties.GetString(AuthenticationSetup.LinkUserItem);
         if (linkUserId is not null)
         {
@@ -197,6 +257,39 @@ public static class AuthEndpoints
         await SignInAccount(ctx, outcome.User);
 
         return TypedResults.Redirect(ResolveReturnUrl(returnUrl) ?? _frontendOrigin);
+    }
+
+    /// <summary>
+    /// Ends a sign-in an app started, without a cookie: a <c>login</c> signs in to (or creates) the account and hands
+    /// the app a one-time code for it; a <c>link</c> changes no account and hands the app a code carrying the verified
+    /// identity, which only <c>POST /api/app/links</c> redeems. Either way the destination is the app's callback.
+    /// </summary>
+    private static async Task<string> CompleteAppSignIn(
+        AppSignIn app,
+        ExternalIdentity identity,
+        AccountLinkingService accountLinking,
+        AppSessionService appSessions)
+    {
+        string callback = _frontendOrigin.TrimEnd('/') + AppCallbackPath;
+        if (app.Intent == AppAuthIntents.Link)
+        {
+            string linkCode = await appSessions.IssueLinkCode(app.Client, app.CodeChallenge, identity);
+            return QueryHelpers.AddQueryString(callback, new Dictionary<string, string?>
+            {
+                ["code"] = linkCode,
+                ["intent"] = AppAuthIntents.Link
+            });
+        }
+
+        SignInOutcome outcome = await accountLinking.SignIn(identity);
+        if (await appSessions.AccountError(outcome.User.Id) is { } error)
+        {
+            return WithQuery(callback, "error",
+                error == AppAuthError.AccountSuspended ? SuspendedError : AppAccountDeletedError);
+        }
+
+        string code = await appSessions.IssueLoginCode(app.Client, app.CodeChallenge, outcome.User.Id);
+        return WithQuery(callback, "code", code);
     }
 
     private static async Task<Results<RedirectHttpResult, UnauthorizedHttpResult>> CompleteLink(
@@ -234,7 +327,7 @@ public static class AuthEndpoints
     }
 
     /// <summary>Tells the account owner a new sign-in method was attached, so a hijacked link can be undone.</summary>
-    private static async Task NotifyIdentityLinked(
+    internal static async Task NotifyIdentityLinked(
         Guid userId,
         ExternalIdentity identity,
         UserStatements userStatements,
@@ -295,6 +388,12 @@ public static class AuthEndpoints
     /// <summary>Where a failed or cancelled provider round-trip sends the browser.</summary>
     internal static string BuildFailureRedirect(AuthenticationProperties? properties, bool linking)
     {
+        // An app's sign-in returns to the app, which closes its browser and says what happened.
+        if (ReadAppSignIn(properties) is not null)
+        {
+            return WithQuery(_frontendOrigin.TrimEnd('/') + AppCallbackPath, "error", ProviderFailedError);
+        }
+
         // The challenge's RedirectUri is "/auth/post-login-redirect?returnUrl=..."; recover the returnUrl from it.
         string? returnUrl = null;
         if (properties?.RedirectUri is { } redirectUri &&
@@ -306,12 +405,14 @@ public static class AuthEndpoints
         string destination = ResolveReturnUrl(returnUrl)
                              ?? (linking ? _frontendOrigin.TrimEnd('/') + SettingsPath : _frontendOrigin);
 
-        return WithQuery(destination, linking ? "link_error" : "auth_error", "provider_failed");
+        return WithQuery(destination, linking ? "link_error" : "auth_error", ProviderFailedError);
     }
 
-    private static AuthenticationProperties BuildChallengeProperties(string provider, string? returnUrl, Guid? linkUserId)
+    private static AuthenticationProperties BuildChallengeProperties(string provider, string? returnUrl, Guid? linkUserId,
+        AppSignIn? app)
     {
-        string? safeReturnUrl = ResolveReturnUrl(returnUrl);
+        // An app's sign-in always ends at its callback, so it carries no return URL.
+        string? safeReturnUrl = app is null ? ResolveReturnUrl(returnUrl) : null;
 
         AuthenticationProperties props = new()
         {
@@ -324,6 +425,13 @@ public static class AuthEndpoints
         if (linkUserId is { } userId)
         {
             props.Items[AuthenticationSetup.LinkUserItem] = userId.ToString();
+        }
+
+        if (app is not null)
+        {
+            props.Items[AppClientItem] = app.Client;
+            props.Items[AppCodeChallengeItem] = app.CodeChallenge;
+            props.Items[AppIntentItem] = app.Intent;
         }
 
         return props;
@@ -349,6 +457,18 @@ public static class AuthEndpoints
     internal static AuthenticationProperties SessionProperties()
     {
         return new AuthenticationProperties { IsPersistent = true };
+    }
+
+    /// <summary>The app sign-in the protected properties carry, or null for the website's.</summary>
+    private static AppSignIn? ReadAppSignIn(AuthenticationProperties? properties)
+    {
+        return properties is not null &&
+               AppClients.Normalize(properties.GetString(AppClientItem)) is { } client &&
+               properties.GetString(AppCodeChallengeItem) is { } challenge &&
+               AppSessionCodes.IsValidChallenge(challenge) &&
+               AppAuthIntents.Normalize(properties.GetString(AppIntentItem)) is { } intent
+            ? new AppSignIn(client, challenge, intent)
+            : null;
     }
 
     private static Guid? GetUserId(ClaimsPrincipal principal)
@@ -419,6 +539,9 @@ public static class AuthEndpoints
         return provided.Length == configured.Length &&
                CryptographicOperations.FixedTimeEquals(provided, configured);
     }
+
+    /// <summary>A sign-in started by the iOS or Android app: which app, its PKCE challenge, and what it is for.</summary>
+    private sealed record AppSignIn(string Client, string CodeChallenge, string Intent);
 
     private sealed record DevLoginOptions(
         string ApiKey,

@@ -46,9 +46,16 @@ public static class FeatureFlagKeys
     /// </summary>
     public const string AppleSignIn = "apple-sign-in";
 
+    /// <summary>
+    /// The iOS and Android apps: creating an app session for the account that signed in (browser PKCE or native Apple),
+    /// and Settings → Devices beside <see cref="DesktopUploader"/>. While it's off for an account, the apps say they
+    /// aren't available to it yet. Sessions already issued keep working.
+    /// </summary>
+    public const string MobileApp = "mobile-app";
+
     /// <summary>The flags <c>GET /api/me/features</c> answers about; a key PostHog has but this list lacks is ignored.</summary>
     public static readonly IReadOnlyList<string> All =
-        [PaidPlans, DesktopUploader, ClipSearch, OpsMonitor, StreamingTranscode, AppleSignIn];
+        [PaidPlans, DesktopUploader, ClipSearch, OpsMonitor, StreamingTranscode, AppleSignIn, MobileApp];
 
     public static bool IsKnown(string key)
     {

@@ -42,6 +42,12 @@ public static class RateLimitPolicies
     /// <summary>A device polling for its token. Anonymous, so it partitions by address.</summary>
     public const string DeviceToken = "device-token";
 
+    /// <summary>
+    /// The iOS and Android apps redeeming a sign-in or link (code or native Apple). Sign-in is anonymous, so it
+    /// partitions by address; linking partitions by account.
+    /// </summary>
+    public const string AppSignIn = "app-sign-in";
+
     /// <summary>Searching clips by description, each search a paid model call and an embedding.</summary>
     public const string ClipSearch = "clip-search";
 
@@ -58,6 +64,8 @@ public static class RateLimitPolicies
     private const int DefaultDeviceAuthorizationsPerMinute = 10;
 
     private const int DefaultDeviceTokenPollsPerMinute = 30;
+
+    private const int DefaultAppSignInsPerMinute = 10;
 
     // The uploader runs at most three uploads at once, so a legitimate client prepares clips no faster than
     // it finishes them; this bound only bites on scripted bursts of never-uploaded reservations.
@@ -110,6 +118,8 @@ public static class RateLimitPolicies
                 builder.Configuration.GetValue<int?>("Devices:AuthorizationsPerMinute") ?? DefaultDeviceAuthorizationsPerMinute);
             options.AddPerUserSlidingWindow(PlaybackFallback,
                 builder.Configuration.GetValue<int?>("Playback:FallbacksPerMinute") ?? DefaultPlaybackFallbacksPerMinute);
+            options.AddPerUserSlidingWindow(AppSignIn,
+                builder.Configuration.GetValue<int?>("AppSessions:SignInsPerMinute") ?? DefaultAppSignInsPerMinute);
             options.AddPerUserSlidingWindow(DeviceToken,
                 builder.Configuration.GetValue<int?>("Devices:TokenPollsPerMinute") ?? DefaultDeviceTokenPollsPerMinute);
         });

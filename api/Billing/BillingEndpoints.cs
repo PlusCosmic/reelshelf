@@ -14,25 +14,26 @@ public static class BillingEndpoints
     {
         RouteGroupBuilder group = app.MapGroup("billing");
 
+        // Billing is the website's alone: the apps offer no upgrades, so an app session or device token gets 401.
         // Buying and changing a plan are rolled out behind a flag; the portal and dropping a waiting downgrade aren't,
         // so a subscriber the flag is off for can still manage, cancel or keep what they have.
         group.MapPost("/checkout", StartCheckout)
             .WithName("StartCheckout")
-            .RequireAuthorization()
+            .RequireAuthorization(AuthorizationPolicies.CookieOnly)
             .RequireFeature(FeatureFlagKeys.PaidPlans)
             .RequireRateLimiting(RateLimitPolicies.Billing);
         group.MapPost("/portal", OpenPortal)
             .WithName("OpenBillingPortal")
-            .RequireAuthorization()
+            .RequireAuthorization(AuthorizationPolicies.CookieOnly)
             .RequireRateLimiting(RateLimitPolicies.Billing);
         group.MapPost("/plan", ChangePlan)
             .WithName("ChangePlan")
-            .RequireAuthorization()
+            .RequireAuthorization(AuthorizationPolicies.CookieOnly)
             .RequireFeature(FeatureFlagKeys.PaidPlans)
             .RequireRateLimiting(RateLimitPolicies.Billing);
         group.MapDelete("/plan/scheduled", KeepPlan)
             .WithName("KeepPlan")
-            .RequireAuthorization()
+            .RequireAuthorization(AuthorizationPolicies.CookieOnly)
             .RequireRateLimiting(RateLimitPolicies.Billing);
 
         // Stripe signs each delivery; the signature is the only authentication, so the endpoint stays out of the

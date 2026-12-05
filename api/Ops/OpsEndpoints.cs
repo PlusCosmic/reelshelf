@@ -14,7 +14,6 @@ public static class OpsEndpoints
     public static void MapOpsEndpoints(this IEndpointRouteBuilder app)
     {
         RouteGroupBuilder group = app.MapGroup("admin/ops")
-            .RequireAuthorization()
             .RequireAuthorization(AuthorizationPolicies.CookieOrMonitorDevice)
             .RequirePermission(Permissions.AdminOps)
             .RequireFeature(FeatureFlagKeys.OpsMonitor);

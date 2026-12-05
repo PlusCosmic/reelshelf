@@ -441,10 +441,9 @@ public class DeviceSignInTests
 
         await using (AsyncServiceScope scope = api.Services.CreateAsyncScope())
         {
-            (int expired, int revoked) = await scope.ServiceProvider.GetRequiredService<DeviceTokenSweeper>()
-                .SweepAsync();
-            Assert.Equal(1, expired);
-            Assert.Equal(1, revoked);
+            DeviceSweepResult swept = await scope.ServiceProvider.GetRequiredService<DeviceTokenSweeper>().SweepAsync();
+            Assert.Equal(1, swept.ExpiredRequests);
+            Assert.Equal(1, swept.RevokedTokens);
         }
 
         Assert.Equal(1, await api.Connection.ExecuteScalarAsync<int>("SELECT count(*) FROM device_authorization"));

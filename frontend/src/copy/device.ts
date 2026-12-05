@@ -26,6 +26,24 @@ export function formatLastUsed(date: Date, now: Date = new Date()) {
 /** The app a device signed in, as the API names it (`client`): anything it doesn't know reads as the uploader. */
 const isMonitor = (client: string | undefined) => client === "monitor";
 
+/** Whether the device is a phone signed in to the iOS or Android app. */
+const isPhone = (client: string | undefined) =>
+  client === "ios" || client === "android";
+
+/** Which app a device in Settings → Devices is signed in to. */
+const clientLabel = (client: string | undefined) => {
+  switch (client) {
+    case "ios":
+      return "Reelshelf for iPhone";
+    case "android":
+      return "Reelshelf for Android";
+    case "monitor":
+      return "Monitor";
+    default:
+      return "Uploader";
+  }
+};
+
 /** Signing in the desktop uploader or the monitor app on /device, the devices in Settings, and the uploader's links. */
 export const deviceCopy = {
   /** /device: approving a sign-in the uploader or the monitor app asked for. */
@@ -71,10 +89,12 @@ export const deviceCopy = {
       lastUsed: Date,
       now?: Date,
     ) =>
-      `${isMonitor(client) ? "Monitor" : "Uploader"} · added ${formatDeviceDate(added)} · last used ${formatLastUsed(lastUsed, now)}`,
+      `${clientLabel(client)} · added ${formatDeviceDate(added)} · last used ${formatLastUsed(lastUsed, now)}`,
     remove: "Remove",
-    confirm: (device: string) =>
-      `Remove ${device}? It stops uploading at once.`,
+    confirm: (device: string, client?: string) =>
+      isPhone(client)
+        ? `Remove ${device}? It's signed out at once.`
+        : `Remove ${device}? It stops uploading at once.`,
     cancel: "Cancel",
     removing: "Removing…",
     removeFailed: (device: string) => `${device} wasn't removed. Try again.`,

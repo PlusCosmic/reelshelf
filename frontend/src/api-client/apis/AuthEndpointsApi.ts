@@ -39,6 +39,9 @@ export interface LinkIdentityRequest {
 export interface LoginRequest {
   provider: string;
   returnUrl?: string;
+  client?: string;
+  codeChallenge?: string;
+  intent?: string;
 }
 
 export interface PostLoginRedirectRequest {
@@ -197,6 +200,18 @@ export class AuthEndpointsApi extends runtime.BaseAPI {
 
     if (requestParameters["returnUrl"] != null) {
       queryParameters["returnUrl"] = requestParameters["returnUrl"];
+    }
+
+    if (requestParameters["client"] != null) {
+      queryParameters["client"] = requestParameters["client"];
+    }
+
+    if (requestParameters["codeChallenge"] != null) {
+      queryParameters["code_challenge"] = requestParameters["codeChallenge"];
+    }
+
+    if (requestParameters["intent"] != null) {
+      queryParameters["intent"] = requestParameters["intent"];
     }
 
     const headerParameters: runtime.HTTPHeaders = {};
