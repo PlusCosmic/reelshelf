@@ -6,6 +6,12 @@ public struct ClipMediaInfo: Equatable, Sendable {
     public var duration: Double
     public var recordedAt: Date
     public var fileSize: Int64
+
+    public init(duration: Double, recordedAt: Date, fileSize: Int64) {
+        self.duration = duration
+        self.recordedAt = recordedAt
+        self.fileSize = fileSize
+    }
 }
 
 public enum ClipMedia {

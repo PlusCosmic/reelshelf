@@ -8,12 +8,18 @@ import Testing
 @Suite struct StringsTests {
     /// Every entry resolves from the compiled catalog, so the app never shows a key.
     @Test func entriesComeFromTheCatalog() {
-        let samples = [
-            L10n.signInTitle, L10n.signInEyebrow, L10n.tabBin, L10n.libraryFullTitle, L10n.saveToPhotosTitle,
-            L10n.signInContinueWith("Apple"), L10n.clipCount(3), L10n.binIntro(28),
+        let samples: [(key: String, value: String)] = [
+            ("signIn.title", L10n.signInTitle),
+            ("signIn.eyebrow", L10n.signInEyebrow),
+            ("tab.bin", L10n.tabBin),
+            ("libraryFull.title", L10n.libraryFullTitle),
+            ("saveToPhotos.title", L10n.saveToPhotosTitle),
+            ("signIn.continueWith", L10n.signInContinueWith("Apple")),
+            ("common.clips.other", L10n.clipCount(3)),
+            ("bin.intro", L10n.binIntro(28)),
         ]
         for sample in samples {
-            #expect(!sample.contains("."), "\(sample) looks like a key")
+            #expect(sample.value != sample.key, "\(sample.value) fell back to its catalog key")
         }
         #expect(L10n.signInTitle == "Open your shelf.")
         #expect(L10n.signInContinueWith("Apple") == "Continue with Apple")

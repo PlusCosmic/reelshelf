@@ -9,6 +9,13 @@ public struct StagedClip: Identifiable, Equatable, Sendable {
     public var fileName: String
     public var info: ClipMediaInfo
 
+    public init(id: UUID, stagedPath: String, fileName: String, info: ClipMediaInfo) {
+        self.id = id
+        self.stagedPath = stagedPath
+        self.fileName = fileName
+        self.info = info
+    }
+
     /// The title a clip starts with: its file name without the extension.
     public var title: String {
         let stem = (fileName as NSString).deletingPathExtension
