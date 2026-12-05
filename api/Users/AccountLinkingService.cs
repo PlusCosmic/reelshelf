@@ -10,7 +10,7 @@ namespace Reelshelf.Users;
 /// owner has chosen a username no provider overwrites it (<see cref="Usernames"/>).
 /// The account email is the user's own choice and is never overwritten by a provider.
 /// </summary>
-public sealed class AccountLinkingService(IUserIdentityStore store)
+public sealed class AccountLinkingService(IUserIdentityStore store, TokenRevocationSignal? revocationSignal = null)
 {
     public async Task<SignInOutcome> SignIn(ExternalIdentity identity)
     {
@@ -65,8 +65,8 @@ public sealed class AccountLinkingService(IUserIdentityStore store)
         await store.UpdateIdentityProfile(current.Id, identity);
         if (identities[0].Id == current.Id)
         {
-            await store.UpdateUserProfile(existing.UserId, AccountUsername(identity.Provider, identity.Username),
-                identity.DisplayName, identity.AvatarUrl);
+            await store.UpdateUserProfile(existing.UserId, identity.Provider,
+                AccountUsername(identity.Provider, identity.Username), identity.DisplayName, identity.AvatarUrl);
         }
 
         UserStatements.UserRow user = await store.GetUserById(existing.UserId)
@@ -111,7 +111,12 @@ public sealed class AccountLinkingService(IUserIdentityStore store)
         return LinkOutcome.Linked;
     }
 
-    public async Task<UnlinkOutcome> Unlink(Guid userId, string provider)
+    /// <summary>
+    /// Detaches <paramref name="provider"/> from the account. An Apple identity's refresh token is queued for
+    /// revocation in the same transaction, unless <paramref name="revokeProviderToken"/> is false because Apple
+    /// itself already revoked it.
+    /// </summary>
+    public async Task<UnlinkOutcome> Unlink(Guid userId, string provider, bool revokeProviderToken = true)
     {
         // Count, delete and successor promotion happen under one lock and transaction, so two concurrent
         // unlinks cannot both pass the last-identity check, and a failure after the delete rolls it back.
@@ -129,21 +134,28 @@ public sealed class AccountLinkingService(IUserIdentityStore store)
             return UnlinkOutcome.LastIdentity;
         }
 
+        bool queuedRevocation = revokeProviderToken && target.Provider == AuthProvider.Apple &&
+                                await store.QueueTokenRevocation(target.Id);
         await store.DeleteIdentity(target.Id);
 
         if (identities[0].Id == target.Id)
         {
             // The next-oldest identity becomes primary and the account profile follows it.
             UserStatements.UserIdentityRow successor = identities[1];
-            await store.UpdateUserProfile(userId, AccountUsername(successor.Provider, successor.Username),
-                successor.DisplayName, successor.AvatarUrl);
+            await store.UpdateUserProfile(userId, successor.Provider,
+                AccountUsername(successor.Provider, successor.Username), successor.DisplayName, successor.AvatarUrl);
         }
 
         await scope.CommitAsync();
+        if (queuedRevocation)
+        {
+            revocationSignal?.Wake();
+        }
+
         return UnlinkOutcome.Unlinked;
     }
 
-    /// <summary>The username the account takes from an identity, or null when the provider has none (Google).</summary>
+    /// <summary>The username the account takes from an identity, or null when the provider has none (Google, Apple).</summary>
     private static string? AccountUsername(string provider, string identityUsername)
     {
         return AuthProvider.ProvidesUsername(provider) ? identityUsername : null;
@@ -195,13 +207,24 @@ public interface IUserIdentityStore
 
     /// <summary>Serialises identity changes for one account; dispose without committing to roll back.</summary>
     Task<IAccountScope> LockAccount(Guid userId);
+    /// <summary>
+    /// Refreshes an identity's stored profile. For a provider that sends its profile only once
+    /// (<see cref="AuthProvider.KeepsMissingProfile"/>), a missing name or email keeps the stored one.
+    /// </summary>
     Task UpdateIdentityProfile(Guid identityId, ExternalIdentity identity);
     /// <summary>
     /// Copies a primary identity's profile onto the account. A null <paramref name="username"/>, or a username the
-    /// owner has chosen, leaves the account's username as it is.
+    /// owner has chosen, leaves the account's username as it is; for <paramref name="provider"/>s that send their
+    /// profile only once, a null name or avatar keeps the account's.
     /// </summary>
-    Task UpdateUserProfile(Guid userId, string? username, string? globalName, string? avatarUrl);
+    Task UpdateUserProfile(Guid userId, string provider, string? username, string? globalName, string? avatarUrl);
     Task DeleteIdentity(Guid identityId);
+
+    /// <summary>
+    /// Copies the identity's Apple refresh token, if it holds one, into the revocation queue. Run under the account
+    /// lock before the identity is deleted. True when a token was queued.
+    /// </summary>
+    Task<bool> QueueTokenRevocation(Guid identityId);
 }
 
 public interface IAccountScope : IAsyncDisposable

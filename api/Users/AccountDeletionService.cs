@@ -26,7 +26,8 @@ public class AccountDeletionService(
     IAccountSubscriptions subscriptions,
     IExportStorage exports,
     IPostHogPeople posthog,
-    ILogger<AccountDeletionService> logger)
+    ILogger<AccountDeletionService> logger,
+    TokenRevocationSignal? revocationSignal = null) : IAccountDeletionRequester
 {
     /// <summary>What the user types to confirm; checked here as well as in the UI so a stray request can't delete an account.</summary>
     public const string ConfirmationPhrase = "delete my account";
@@ -41,7 +42,10 @@ public class AccountDeletionService(
         return string.Equals(confirmation?.Trim(), ConfirmationPhrase, StringComparison.OrdinalIgnoreCase);
     }
 
-    public async Task Request(Guid userId)
+    /// <summary>Apple's private relay domain; its addresses stop working once the Apple account behind them is deleted.</summary>
+    private const string ApplePrivateRelayDomain = "@privaterelay.appleid.com";
+
+    public async Task Request(Guid userId, AccountDeletionReason reason = AccountDeletionReason.OwnerRequested)
     {
         AccountDeletionRequest? request = await store.MarkForDeletion(userId);
         if (request is null)
@@ -50,8 +54,15 @@ public class AccountDeletionService(
             return;
         }
 
-        logger.LogInformation("Account {UserId} asked to be deleted", userId);
-        if (!string.IsNullOrEmpty(request.Email))
+        if (request.QueuedTokenRevocation)
+        {
+            revocationSignal?.Wake();
+        }
+
+        logger.LogInformation("Account {UserId} is being deleted ({Reason})", userId, reason);
+        bool deadAddress = reason == AccountDeletionReason.AppleAccountDeleted &&
+                           request.Email?.EndsWith(ApplePrivateRelayDomain, StringComparison.OrdinalIgnoreCase) == true;
+        if (!string.IsNullOrEmpty(request.Email) && !deadAddress)
         {
             await emailSender.SendAsync(AccountEmails.AccountDeletionStarted(request.Email));
         }
@@ -174,7 +185,23 @@ public class AccountDeletionService(
     }
 }
 
-public sealed record AccountDeletionRequest(string? Email);
+/// <summary>A newly marked account: its email, and whether a provider token of its waits to be revoked.</summary>
+public sealed record AccountDeletionRequest(string? Email, bool QueuedTokenRevocation = false);
+
+public enum AccountDeletionReason
+{
+    /// <summary>The owner asked, in settings.</summary>
+    OwnerRequested,
+
+    /// <summary>The owner deleted the Apple account that was the account's only sign-in.</summary>
+    AppleAccountDeleted
+}
+
+/// <summary>Starts deleting an account; <see cref="AccountDeletionService"/> is the only implementation.</summary>
+public interface IAccountDeletionRequester
+{
+    Task Request(Guid userId, AccountDeletionReason reason = AccountDeletionReason.OwnerRequested);
+}
 
 /// <summary>A clip's video, at the host that holds it.</summary>
 public sealed record OwnedClipVideo(Guid ClipId, Guid VideoId, string VideoHost);
@@ -182,8 +209,8 @@ public sealed record OwnedClipVideo(Guid ClipId, Guid VideoId, string VideoHost)
 public interface IAccountDeletionStore
 {
     /// <summary>
-    /// Marks the account and deletes its identities (and with them any stored provider tokens) in one transaction.
-    /// Null when the account doesn't exist or is already marked.
+    /// Marks the account, queues its Apple refresh token for revocation and deletes its identities (and with them any
+    /// stored provider tokens) in one transaction. Null when the account doesn't exist or is already marked.
     /// </summary>
     Task<AccountDeletionRequest?> MarkForDeletion(Guid userId);
 

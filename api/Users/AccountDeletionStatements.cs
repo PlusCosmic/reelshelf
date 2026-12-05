@@ -35,12 +35,18 @@ public class AccountDeletionStatements(NpgsqlConnection connection) : IAccountDe
             return null;
         }
 
-        // Removing the identities stops them signing in to this account and drops the stored Twitch tokens. Signing
+        // An Apple refresh token is revoked at Apple, which Apple requires when an account is deleted. It is queued
+        // here, before its identity goes, and revoked straight away by PendingTokenRevocationBackgroundService, whether or
+        // not the rest of the deletion waits on a review.
+        int queued = await connection.ExecuteAsync(
+            PendingTokenRevocationStatements.QueueFromIdentitiesSql("user_id = @userId"), new { userId }, transaction);
+
+        // Removing the identities stops them signing in to this account and drops the stored provider tokens. Signing
         // in with them again creates a new, empty account.
         await connection.ExecuteAsync("DELETE FROM user_identity WHERE user_id = @userId", new { userId }, transaction);
 
         await transaction.CommitAsync();
-        return new AccountDeletionRequest(emails[0]);
+        return new AccountDeletionRequest(emails[0], QueuedTokenRevocation: queued > 0);
     }
 
     public async Task<List<Guid>> GetAccountsPendingDeletion()

@@ -1,6 +1,6 @@
 import { HttpError } from "./http";
 
-export type AuthProvider = "discord" | "twitch" | "google";
+export type AuthProvider = "discord" | "twitch" | "google" | "apple";
 
 export const authProviders: ReadonlyArray<{
   id: AuthProvider;
@@ -9,7 +9,33 @@ export const authProviders: ReadonlyArray<{
   { id: "discord", label: "Discord" },
   { id: "twitch", label: "Twitch" },
   { id: "google", label: "Google" },
+  { id: "apple", label: "Apple" },
 ];
+
+/** Remembers which provider this browser last signed in with, so the sign-in page can offer it first. */
+export const lastProviderStorageKey = "reelshelf-last-provider";
+
+function isAuthProvider(value: unknown): value is AuthProvider {
+  return authProviders.some((provider) => provider.id === value);
+}
+
+/** The provider this browser last signed in with, if it is still one we offer. */
+export function readLastProvider(): AuthProvider | null {
+  try {
+    const stored = window.localStorage.getItem(lastProviderStorageKey);
+    return isAuthProvider(stored) ? stored : null;
+  } catch {
+    return null;
+  }
+}
+
+export function rememberLastProvider(provider: AuthProvider): void {
+  try {
+    window.localStorage.setItem(lastProviderStorageKey, provider);
+  } catch {
+    // Storage can be unavailable (private windows, blocked site data); the page then shows every provider equally.
+  }
+}
 
 export function providerLabel(provider: string): string {
   return (
@@ -22,6 +48,7 @@ export function providerLabel(provider: string): string {
  * Sends the browser through a provider sign-in. Auth endpoints are at root level (not under /api).
  */
 export function startLogin(provider: AuthProvider, returnUrl: string): void {
+  rememberLastProvider(provider);
   window.location.href = `/auth/${provider}/login?returnUrl=${encodeURIComponent(returnUrl)}`;
 }
 

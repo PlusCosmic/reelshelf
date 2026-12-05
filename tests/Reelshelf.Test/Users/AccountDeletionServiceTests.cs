@@ -71,6 +71,43 @@ public class AccountDeletionServiceTests
     }
 
     [Fact]
+    public async Task Request_AfterAppleAccountDeleted_SkipsMailToTheDeadRelayAddressOnly()
+    {
+        var (relayService, relayStore, _, relaySender, relaySignal, _, _, _, _) =
+            Build(email: "abc123@PrivateRelay.AppleID.com");
+        await relayService.Request(UserId, AccountDeletionReason.AppleAccountDeleted);
+        Assert.True(relayStore.Marked);
+        Assert.Empty(relaySender.Sent);
+        Assert.True(await relaySignal.WaitAsync(TimeSpan.Zero, CancellationToken.None));
+
+        // A real address still hears about it, as does a relay address when the owner asked.
+        var (service, _, _, sender, _, _, _, _, _) = Build(email: "harry@example.com");
+        await service.Request(UserId, AccountDeletionReason.AppleAccountDeleted);
+        Assert.Equal("harry@example.com", Assert.Single(sender.Sent).To);
+
+        var (ownerService, _, _, ownerSender, _, _, _, _, _) = Build(email: "abc123@privaterelay.appleid.com");
+        await ownerService.Request(UserId);
+        Assert.Single(ownerSender.Sent);
+    }
+
+    [Fact]
+    public async Task Request_WakesTokenRevocationOnlyWhenATokenWasQueued()
+    {
+        TokenRevocationSignal revocation = new();
+        ServiceCollection services = new();
+        ClipVideoHosts hosts = new(services.BuildServiceProvider());
+        AccountDeletionService Service(FakeStore store) => new(store, hosts, new FakeSender(), new AccountDeletionSignal(),
+            new FakeSubscriptions([]), new FakeExportStorage([]), new FakePostHogPeople([]),
+            NullLogger<AccountDeletionService>.Instance, revocation);
+
+        await Service(new FakeStore([]) { QueuesRevocation = false }).Request(UserId);
+        Assert.False(await revocation.WaitAsync(TimeSpan.Zero, CancellationToken.None));
+
+        await Service(new FakeStore([]) { QueuesRevocation = true }).Request(UserId);
+        Assert.True(await revocation.WaitAsync(TimeSpan.Zero, CancellationToken.None));
+    }
+
+    [Fact]
     public async Task Process_ExecutesFullDeletionInStrictOrder()
     {
         var (service, store, host, _, _, subscriptions, exports, posthog, order) = Build();
@@ -313,6 +350,7 @@ public class AccountDeletionServiceTests
     private sealed class FakeStore(List<string> order) : IAccountDeletionStore
     {
         public string? Email { get; init; }
+        public bool QueuesRevocation { get; init; }
         public bool Marked { get; private set; }
         public bool AccountDeleted { get; private set; }
         public List<OwnedClipVideo> Clips { get; } = [];
@@ -339,7 +377,7 @@ public class AccountDeletionServiceTests
             }
 
             Marked = true;
-            return Task.FromResult<AccountDeletionRequest?>(new AccountDeletionRequest(Email));
+            return Task.FromResult<AccountDeletionRequest?>(new AccountDeletionRequest(Email, QueuesRevocation));
         }
 
         public Task<List<Guid>> GetAccountsPendingDeletion() =>

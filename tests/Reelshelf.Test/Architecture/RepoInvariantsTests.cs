@@ -108,7 +108,8 @@ public sealed class RepoInvariantsTests
             {
                 string path = "/" + (endpoint.RoutePattern.RawText ?? "").TrimStart('/');
                 return path.StartsWith("/api/worker", StringComparison.OrdinalIgnoreCase) ||
-                       path.Equals("/api/billing/webhook", StringComparison.OrdinalIgnoreCase);
+                       path.Equals("/api/billing/webhook", StringComparison.OrdinalIgnoreCase) ||
+                       path.Equals("/auth/apple/notifications", StringComparison.OrdinalIgnoreCase);
             })
             .ToList();
 

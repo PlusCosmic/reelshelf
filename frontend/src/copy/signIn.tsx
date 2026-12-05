@@ -1,15 +1,19 @@
 import type { ReactNode } from "react";
-import { formatCount, planLimits } from "./planLimits";
 
 export const signInCopy = {
   eyebrow: "Sign in or create an account",
+  /** Above the title when this browser has signed in before. */
+  returningEyebrow: "Welcome back",
   title: (
     <>
       Open your <em>shelf</em>.
     </>
   ),
-  intro: `Choose Discord, Twitch or Google. If you're new, that makes your account, free for up to ${formatCount(planLimits.free.minutes)} min of clips. You can link the others later.`,
   continueWith: (provider: string) => `Continue with ${provider}`,
+  /** Badge on the provider this browser signed in with last time. */
+  lastUsed: "Last used",
+  /** Divider above the other providers, for a returning visitor. */
+  otherProviders: "or use another account",
   accountDeleted:
     "Your account has been deleted. We're removing its clips now.",
   suspended: (contact: ReactNode) => (

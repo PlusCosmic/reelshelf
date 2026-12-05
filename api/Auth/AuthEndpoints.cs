@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.WebUtilities;
+using Reelshelf.Auth.Apple;
 using Reelshelf.Email;
 using Reelshelf.Users;
 
@@ -53,12 +54,26 @@ public static class AuthEndpoints
         group.MapGet("post-login-redirect", PostLoginRedirect).WithName("PostLoginRedirect").AllowAnonymous();
         group.MapPost("dev-login", DevLogin).WithName("DevLogin").AllowAnonymous();
         group.MapPost("logout", Logout).WithName("Logout").AllowAnonymous();
+        group.MapAppleNotifications();
+
+        if (!app.ServiceProvider.GetRequiredService<AppleConfiguration>().IsEnabled)
+        {
+            app.ServiceProvider.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(AuthEndpoints))
+                .LogWarning("Sign in with Apple is switched off: set {Keys} to enable it",
+                    "AppleServicesId, AppleBundleId, AppleTeamId, AppleKeyId and ApplePrivateKey");
+        }
     }
 
-    /// <summary>Starts a sign-in with <paramref name="provider"/>; unknown providers are a 404.</summary>
-    public static Results<ChallengeHttpResult, NotFound> Login(string provider, string? returnUrl)
+    /// <summary>
+    /// Starts a sign-in with <paramref name="provider"/>; unknown providers, and Apple on an instance without its
+    /// keys, are a 404.
+    /// </summary>
+    public static async Task<Results<ChallengeHttpResult, NotFound>> Login(
+        string provider,
+        string? returnUrl,
+        IAuthenticationSchemeProvider schemes)
     {
-        string? scheme = AuthProvider.Normalize(provider);
+        string? scheme = await ConfiguredScheme(provider, schemes);
         if (scheme is null)
         {
             return TypedResults.NotFound();
@@ -67,16 +82,23 @@ public static class AuthEndpoints
         return TypedResults.Challenge(BuildChallengeProperties(scheme, returnUrl, linkUserId: null), [scheme]);
     }
 
+    private static async Task<string?> ConfiguredScheme(string provider, IAuthenticationSchemeProvider schemes)
+    {
+        string? scheme = AuthProvider.Normalize(provider);
+        return scheme is not null && await schemes.GetSchemeAsync(scheme) is not null ? scheme : null;
+    }
+
     /// <summary>
     /// Attaches a second provider to the signed-in account. The account id travels in the protected
     /// authentication properties and is checked against the session again when the provider returns.
     /// </summary>
-    public static Results<ChallengeHttpResult, NotFound, UnauthorizedHttpResult> Link(
+    public static async Task<Results<ChallengeHttpResult, NotFound, UnauthorizedHttpResult>> Link(
         string provider,
         string? returnUrl,
-        ClaimsPrincipal user)
+        ClaimsPrincipal user,
+        IAuthenticationSchemeProvider schemes)
     {
-        string? scheme = AuthProvider.Normalize(provider);
+        string? scheme = await ConfiguredScheme(provider, schemes);
         if (scheme is null)
         {
             return TypedResults.NotFound();

@@ -4,6 +4,9 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.OAuth;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
+using Reelshelf.Auth.Apple;
 using Reelshelf.Twitch;
 using Reelshelf.Users;
 
@@ -39,8 +42,10 @@ internal static class AuthenticationSetup
         ProviderCredentials twitch = ProviderCredentials.Read(configuration, "TwitchClientId", "TwitchClientSecret");
         ProviderCredentials google = ProviderCredentials.Read(configuration, "GoogleClientId", "GoogleClientSecret");
         RequireCredentials(builder.Environment, discord, twitch, google);
+        AppleConfiguration apple = AppleConfiguration.Read(configuration, builder.Environment);
+        builder.AddAppleServices(apple);
 
-        builder.Services.AddAuthentication(options =>
+        AuthenticationBuilder authentication = builder.Services.AddAuthentication(options =>
             {
                 options.DefaultScheme = CookieAuthenticationDefaults.AuthenticationScheme;
                 options.DefaultChallengeScheme = CookieAuthenticationDefaults.AuthenticationScheme;
@@ -215,7 +220,37 @@ internal static class AuthenticationSetup
                 });
             });
 
+        // Without its keys Apple has no scheme, so its sign-in and link routes answer 404 (AuthEndpoints).
+        if (apple.IsEnabled)
+        {
+            builder.Services.TryAddEnumerable(ServiceDescriptor
+                .Singleton<IPostConfigureOptions<AppleAuthenticationOptions>, AppleAuthenticationPostConfigure>());
+            authentication.AddRemoteScheme<AppleAuthenticationOptions, AppleAuthenticationHandler>(
+                AuthProvider.Apple,
+                AuthProvider.Label(AuthProvider.Apple),
+                options =>
+                {
+                    options.SignInScheme = ExternalScheme;
+                    options.Events = new RemoteAuthenticationEvents { OnRemoteFailure = RedirectAfterRemoteFailure };
+                });
+        }
+
         builder.Services.AddAuthorization();
+    }
+
+    /// <summary>
+    /// The Apple client used for sign-in, notifications and token revocation. Registered whether or not Apple is
+    /// configured, so callers can ask <see cref="AppleAuthService.IsEnabled"/>.
+    /// </summary>
+    private static void AddAppleServices(this WebApplicationBuilder builder, AppleConfiguration apple)
+    {
+        builder.Services.AddSingleton(apple);
+        builder.Services.TryAddSingleton(TimeProvider.System);
+        builder.Services.AddHttpClient(AppleAuthService.HttpClientName, client => client.Timeout = TimeSpan.FromSeconds(30));
+        builder.Services.AddHttpClient(AppleSigningKeys.HttpClientName, client => client.Timeout = TimeSpan.FromSeconds(15));
+        builder.Services.AddSingleton<IAppleSigningKeys, AppleSigningKeys>();
+        builder.Services.AddSingleton<AppleAuthService>();
+        builder.Services.AddSingleton<IAppleTokenRevoker>(provider => provider.GetRequiredService<AppleAuthService>());
     }
 
     /// <summary>Client id and secret for one provider, with the configuration keys they were read from.</summary>
@@ -275,8 +310,9 @@ internal static class AuthenticationSetup
     }
 
     /// <summary>
-    /// Reads the provider identity out of an external-scheme principal. Tokens are kept only for Twitch, the
-    /// one provider the app calls back on the user's behalf; Discord tokens have no use here and are dropped.
+    /// Reads the provider identity out of an external-scheme principal. Tokens are kept only for Twitch, which the
+    /// app calls on the user's behalf, and Apple, whose refresh token must be revoked when the user leaves; Discord
+    /// and Google tokens have no use here and are dropped.
     /// </summary>
     public static ExternalIdentity? ReadExternalIdentity(string provider, ClaimsPrincipal principal, AuthenticationProperties? properties)
     {
@@ -294,7 +330,7 @@ internal static class AuthenticationSetup
             NullIfEmpty(principal.FindFirstValue(DisplayNameClaim)),
             NullIfEmpty(principal.FindFirstValue(AvatarUrlClaim)),
             NullIfEmpty(principal.FindFirstValue(EmailClaim)),
-            provider == AuthProvider.Twitch ? ReadTokens(principal, properties) : null);
+            provider is AuthProvider.Twitch or AuthProvider.Apple ? ReadTokens(principal, properties) : null);
     }
 
     private static ProviderTokens? ReadTokens(ClaimsPrincipal principal, AuthenticationProperties? properties)
@@ -336,15 +372,17 @@ internal static class AuthenticationSetup
                 return Task.CompletedTask;
             },
             OnCreatingTicket = onCreatingTicket,
-            OnRemoteFailure = context =>
-            {
-                // A cancelled consent screen or provider error lands the user back on the app instead of a 500.
-                bool linking = context.Properties?.Items.ContainsKey(LinkUserItem) == true;
-                context.Response.Redirect(AuthEndpoints.BuildFailureRedirect(context.Properties, linking));
-                context.HandleResponse();
-                return Task.CompletedTask;
-            }
+            OnRemoteFailure = RedirectAfterRemoteFailure
         };
+    }
+
+    /// <summary>A cancelled consent screen or provider error lands the user back on the app instead of a 500.</summary>
+    internal static Task RedirectAfterRemoteFailure(RemoteFailureContext context)
+    {
+        bool linking = context.Properties?.Items.ContainsKey(LinkUserItem) == true;
+        context.Response.Redirect(AuthEndpoints.BuildFailureRedirect(context.Properties, linking));
+        context.HandleResponse();
+        return Task.CompletedTask;
     }
 
     private static async Task<JsonDocument> FetchUser(OAuthCreatingTicketContext context, bool addClientIdHeader)

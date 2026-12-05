@@ -4,7 +4,7 @@ using Npgsql;
 namespace Reelshelf.Users;
 
 public class UserStatements(NpgsqlConnection connection, ProviderTokenProtector tokenProtector)
-    : IUserIdentityStore, IProviderTokenStore, Plans.IClipLimitWarningStore
+    : IUserIdentityStore, IProviderTokenStore, Plans.IClipLimitWarningStore, Auth.Apple.IAppleAccountStore
 {
     private const string UserColumns =
         "id, username, username_chosen_at, global_name, avatar_url, email, role, granted_tier, suspended_at";
@@ -186,15 +186,17 @@ public class UserStatements(NpgsqlConnection connection, ProviderTokenProtector 
     /// <summary>
     /// Refreshes the provider profile and, when the sign-in carried tokens, replaces the stored ones. A sign-in
     /// without tokens (Discord, or a provider round-trip that did not save them) leaves existing tokens alone.
+    /// Apple sends the name only on the first authorisation and the email only while the user shares it, so for
+    /// Apple a missing value keeps the stored one (and the username, which is the email, with it).
     /// </summary>
     public async Task UpdateIdentityProfile(Guid identityId, ExternalIdentity identity)
     {
         const string sql = @"
             UPDATE user_identity
-            SET username = @username,
-                display_name = @displayName,
-                avatar_url = @avatarUrl,
-                email = @email,
+            SET username = CASE WHEN @keepMissing AND @email IS NULL THEN username ELSE @username END,
+                display_name = CASE WHEN @keepMissing THEN COALESCE(@displayName, display_name) ELSE @displayName END,
+                avatar_url = CASE WHEN @keepMissing THEN COALESCE(@avatarUrl, avatar_url) ELSE @avatarUrl END,
+                email = CASE WHEN @keepMissing THEN COALESCE(@email, email) ELSE @email END,
                 access_token = CASE WHEN @hasTokens THEN @accessToken ELSE access_token END,
                 refresh_token = CASE WHEN @hasTokens THEN @refreshToken ELSE refresh_token END,
                 token_expires_at = CASE WHEN @hasTokens THEN @tokenExpiresAt ELSE token_expires_at END,
@@ -205,6 +207,7 @@ public class UserStatements(NpgsqlConnection connection, ProviderTokenProtector 
         await connection.ExecuteAsync(sql, new
         {
             identityId,
+            keepMissing = AuthProvider.KeepsMissingProfile(identity.Provider),
             username = identity.Username,
             displayName = identity.DisplayName,
             avatarUrl = identity.AvatarUrl,
@@ -291,16 +294,36 @@ public class UserStatements(NpgsqlConnection connection, ProviderTokenProtector 
         public string? TokenScopes { get; set; }
     }
 
-    public async Task UpdateUserProfile(Guid userId, string? username, string? globalName, string? avatarUrl)
+    public async Task UpdateUserProfile(Guid userId, string provider, string? username, string? globalName,
+        string? avatarUrl)
     {
         const string sql = @"
             UPDATE app_user
             SET username = CASE WHEN @username IS NULL OR username_chosen_at IS NOT NULL THEN username ELSE @username END,
-                global_name = @globalName,
-                avatar_url = @avatarUrl
+                global_name = CASE WHEN @keepMissing THEN COALESCE(@globalName, global_name) ELSE @globalName END,
+                avatar_url = CASE WHEN @keepMissing THEN COALESCE(@avatarUrl, avatar_url) ELSE @avatarUrl END
             WHERE id = @userId";
 
-        await connection.ExecuteAsync(sql, new { userId, username, globalName, avatarUrl });
+        await connection.ExecuteAsync(sql, new
+        {
+            userId,
+            keepMissing = AuthProvider.KeepsMissingProfile(provider),
+            username,
+            globalName,
+            avatarUrl
+        });
+    }
+
+    public async Task<bool> QueueTokenRevocation(Guid identityId)
+    {
+        string sql = PendingTokenRevocationStatements.QueueFromIdentitiesSql("id = @identityId");
+        return await connection.ExecuteAsync(sql, new { identityId }) > 0;
+    }
+
+    public async Task<bool> ClearUserEmail(Guid userId, string email)
+    {
+        const string sql = "UPDATE app_user SET email = NULL WHERE id = @userId AND lower(email) = lower(@email)";
+        return await connection.ExecuteAsync(sql, new { userId, email }) > 0;
     }
 
     // storage_warned_at marks the clip-limit notice; it kept its name from when plans limited bytes.

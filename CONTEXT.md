@@ -12,7 +12,7 @@ Reelshelf is a personal clip library for storing, organising, and sharing gamepl
 - **Game Assignment**: The selected game category for a queued file or saved clip. Inferred from filename/folder path first; a page's game is only a fallback.
 - **Gaming Session**: Clips from the same game within the same 5am-to-5am gaming day (evaluated in the uploader's browser-local timezone during review), represented after upload as an auto-generated **Playlist**. Renaming or editing the playlist does not change its underlying `(owner, game, gaming-day)` session identity.
 - **Account**: A Reelshelf user record that owns clips and playlists, on a **Tier**. Created on first sign-in from any provider.
-- **Linked Identity**: A Discord, Twitch, or Google login attached to an **Account** (at least one, at most one per provider; a provider login belongs to one account at a time).
+- **Linked Identity**: A Discord, Twitch, Google, or Apple login attached to an **Account** (at least one, at most one per provider; a provider login belongs to one account at a time).
 - **Primary Identity**: The oldest **Linked Identity** on an **Account**; unlinking promotes the next-oldest.
 - **Account Email**: User-owned email for account mail; suggested from a provider on first sign-in and never overwritten by providers.
 - **Twitch Clip Import**: Server-side copy of a clip from the user's own Twitch channel into their **Library**, filed like an upload (including its **Gaming Session**). _Avoid_: calling an import an "upload" in UI copy; nothing leaves the user's machine.
