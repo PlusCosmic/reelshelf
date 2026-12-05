@@ -91,3 +91,5 @@ schemes:
       config: Debug
       targets:
         - ReelshelfTests
+    archive:
+      config: Release
