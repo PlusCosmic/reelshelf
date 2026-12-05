@@ -2,13 +2,13 @@
 
 The iOS app (`App/`), its Share Extension (`ShareExtension/`), and the code they share.
 
-| Path | What |
-| --- | --- |
-| `Packages/ReelshelfAPI` | Swift OpenAPI Generator client (`Sources/ReelshelfAPI/Generated`, never hand-edited) and the middleware every request goes through (`X-Reelshelf-Client`, the app session's bearer token, 426 handling). |
-| `Packages/ReelshelfCore` | Everything that isn't a view: colour schemes, book cloths, gaming nights, PKCE and Sign in with Apple's nonce, AV1/HLS source choice, plan budgeting and trimming, and the background upload queue. Builds and tests on macOS. |
-| `Shared/` | SwiftUI both targets compile: theme, components, upload sheet, trimmer, game search, and every string (`Strings.swift` → `Localizable.xcstrings`). |
-| `App/`, `ShareExtension/` | The two targets. |
-| `project.yml` | XcodeGen spec for the committed `Reelshelf.xcodeproj`. |
+| Path                      | What                                                                                                                                                                                                                           |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `Packages/ReelshelfAPI`   | Swift OpenAPI Generator client (`Sources/ReelshelfAPI/Generated`, never hand-edited) and the middleware every request goes through (`X-Reelshelf-Client`, the app session's bearer token, 426 handling).                       |
+| `Packages/ReelshelfCore`  | Everything that isn't a view: colour schemes, book cloths, gaming nights, PKCE and Sign in with Apple's nonce, AV1/HLS source choice, plan budgeting and trimming, and the background upload queue. Builds and tests on macOS. |
+| `Shared/`                 | SwiftUI both targets compile: theme, components, upload sheet, trimmer, game search, and every string (`Strings.swift` → `Localizable.xcstrings`).                                                                             |
+| `App/`, `ShareExtension/` | The two targets.                                                                                                                                                                                                               |
+| `project.yml`             | XcodeGen spec for the committed `Reelshelf.xcodeproj`.                                                                                                                                                                         |
 
 ## Checks
 
