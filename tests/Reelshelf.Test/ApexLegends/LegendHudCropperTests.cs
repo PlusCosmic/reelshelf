@@ -47,6 +47,36 @@ public class LegendHudCropperTests
     }
 
     [Fact]
+    public async Task ReferenceCards_CoverEveryLegendInNeighbouringPairs()
+    {
+        LegendDetectionResources resources = new();
+        IReadOnlyList<LegendFrame> pairs = await resources.ReferenceCardsAsync(CancellationToken.None);
+
+        Assert.Equal(2, LegendDetectionResources.ReferenceCardsPerImage);
+        Assert.Equal(ApexLegendNames.All.Count / 2, pairs.Count);
+        Assert.Equal(pairs.Count, pairs.Select(p => Convert.ToBase64String(p.Data)).Distinct().Count());
+        foreach (LegendFrame pair in pairs)
+        {
+            Assert.Equal("image/png", pair.MediaType);
+            IMediaAnalysis analysis = await FFProbe.AnalyseAsync(new MemoryStream(pair.Data));
+            // Two 210-pixel cards and the 6-pixel gutter between them.
+            Assert.Equal(426, analysis.PrimaryVideoStream!.Width);
+            Assert.Equal(LegendHudCropper.SheetCardHeight, analysis.PrimaryVideoStream.Height);
+        }
+
+        Assert.Same(pairs, await resources.ReferenceCardsAsync(CancellationToken.None));
+
+        // One card per image works too; a grouping that would straddle the sheet's two rows is refused.
+        IReadOnlyList<LegendFrame> singles =
+            await LegendHudCropper.SplitReferenceCardsAsync(resources.ReferenceSheet, 1, CancellationToken.None);
+        Assert.Equal(ApexLegendNames.All.Count, singles.Count);
+        IMediaAnalysis single = await FFProbe.AnalyseAsync(new MemoryStream(singles[^1].Data));
+        Assert.Equal(LegendHudCropper.SheetCardWidth, single.PrimaryVideoStream!.Width);
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
+            LegendHudCropper.SplitReferenceCardsAsync(resources.ReferenceSheet, 3, CancellationToken.None));
+    }
+
+    [Fact]
     public async Task CropOwnerPanel_Throws_WhenTheFrameIsNotAnImage()
     {
         await Assert.ThrowsAnyAsync<Exception>(() =>

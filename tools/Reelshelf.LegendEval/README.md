@@ -22,7 +22,7 @@ Offline legend detection eval harness and scoped remote eval client. Runs the AP
 
    ```bash
    export GEMINI_API_KEY=...
-   # Fast 1 fps 480p H.264 inline proxy (cached locally after first run, skips Files API PROCESSING):
+   # The same 0.5 fps 480p keyframe proxy production sends inline (cached locally after the first run):
    dotnet run --project tools/Reelshelf.LegendEval -- run \
      --provider gemini-decisions-hybrid \
      --split quick \
@@ -35,6 +35,9 @@ Offline legend detection eval harness and scoped remote eval client. Runs the AP
 3. **Inspect misses & experiment history:**
    - Every run appends a row to `.eval-cache/results.tsv`.
    - For `quick` and `dev`, missed clips' cropped HUD panels and `meta.json` (including `raw_response`) are written under `.eval-cache/runs/<run-id>/misses/<clip-id>/`.
+   - For `quick` and `dev`, every clip's outcome (with `raw_response`) is also written to `.eval-cache/runs/<run-id>/outcomes.jsonl`, so decision thresholds and calibration can be studied offline without new API calls.
+   - Re-check specific misses with `--clips <id-prefix,...>`; it only narrows within the chosen split.
+   - Calls rejected with 429 (per-minute token quota) are retried after the wait the API asks for; latency counts only the attempt that succeeded.
    - `holdout` (~20% stratified split) withholds per-clip misses by default so iterative prompt/criteria tuning cannot overfit to it.
 
 4. **Validate on `dev` / `holdout`, ship PR, and trigger a confirmatory remote eval:**

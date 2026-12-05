@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
@@ -10,10 +11,11 @@ namespace Reelshelf.ApexLegends.LegendDetection;
 /// <summary>
 /// Identifies the clip owner's legend using Google's Gemini Decisions API
 /// (<c>POST https://generativelanguage.googleapis.com/v1beta/decisions</c>) with native clip video input.
-/// Supports two modes: pure video (reference sheet at <c>ultra_high</c> plus the clip MP4) and hybrid
-/// (adding enlarged close-ups of the bottom-left HUD panel at <c>high</c> resolution).
-/// Public HTTPS clip URLs up to <see cref="MaxDirectUrlBytes"/> are passed directly; larger or non-public clips
-/// are staged through Google's resumable Files API, polled until <c>ACTIVE</c>, and deleted afterwards.
+/// Supports two modes: pure video (one reference portrait per legend plus the clip video) and hybrid (adding enlarged
+/// close-ups of the bottom-left HUD panel). By default the clip is downloaded and shrunk into a
+/// <see cref="LegendVideoProxy"/> sent inline with the request. With the proxy turned off, public HTTPS clip URLs up to
+/// <see cref="MaxDirectUrlBytes"/> are passed directly; larger or non-public clips are staged through Google's
+/// resumable Files API, polled until <c>ACTIVE</c>, and deleted afterwards.
 /// Optionally appends experimental clip-context questions (map, mode, outcome, mood tags, highlight signals) that
 /// share the single video prefill and remain inspectable in <see cref="LegendRecognition.RawResponse"/>.
 /// </summary>
@@ -28,7 +30,7 @@ public sealed class GeminiDecisionsLegendRecognizer : ILegendRecognizer
 
     public const string DefaultModel = "gemini-decision-1";
     public const string DefaultVideoResolution = "medium";
-    public const double DefaultVideoFps = 1.0;
+    public const double DefaultVideoFps = 0.5;
 
     /// <summary>
     /// Google's external HTTPS URL limit is 15 MB; stay slightly under it and stage anything larger via the Files API.
@@ -39,22 +41,37 @@ public sealed class GeminiDecisionsLegendRecognizer : ILegendRecognizer
     /// Bump whenever the request built here changes in a way the model sees, including question wording;
     /// it is part of <see cref="LegendDetectionResources.GeminiDecisionsPromptVersion"/>.
     /// </summary>
-    public const string RequestLayoutVersion = "1";
+    public const string RequestLayoutVersion = "10";
+
+    /// <summary>Each reference image is two cards about 200 pixels square, so low resolution keeps their detail.</summary>
+    public const string ReferencePortraitResolution = "low";
+
+    /// <summary>Resolution for each enlarged bottom-left HUD close-up.</summary>
+    public const string HudPanelResolution = "low";
+
+    /// <summary>The error code the API answers with when its safety filter blocks an input image.</summary>
+    internal const string ProhibitedContentCode = "prohibited_content";
 
     private static readonly string[] ValidVideoResolutions = ["low", "medium", "high"];
 
     internal const string VideoHudInstructions =
-        "Is the clip owner's own squad panel visible in the bottom-left at any point in the clip while they are " +
-        "actively playing, rather than spectating a teammate or behind a menu?";
+        "Is the clip owner shown playing themselves at any point in the clip, with their own squad panel in the " +
+        "bottom-left? Yes when, at some point, their own weapon or abilities are in first person and the bottom-left " +
+        "panel shows their own portrait as the largest, bottom entry. No when the whole clip is spectating or menus. " +
+        "The game may be in any language. While spectating, the watched player's name sits in a banner at the bottom " +
+        "centre, the bottom edge offers prompts to switch player or show their banner (such as Next Teammate or " +
+        "Toggle Player Banner), and the first-person view and bottom-left panel belong to the watched player; after " +
+        "the owner's squad is eliminated the game may even follow the enemy who eliminated them. Lobby, legend " +
+        "select, map, inventory, death recap and match summary screens show no usable panel either.";
 
     internal const string VideoLegendInstructions =
         "Which legend is the clip owner playing? Match their portrait in active gameplay against the reference " +
-        "sheet, using first-person abilities and the owner's legend voice lines in the video to confirm if helpful. " +
+        "portraits, using first-person abilities and the owner's legend voice lines in the video to confirm if helpful. " +
         "Choose unidentifiable when the clip owner is never shown playing or their legend cannot be identified reliably.";
 
     internal const string HybridLegendInstructions =
         "Which legend is the clip owner playing? Match their portrait in the usable HUD close-ups and active " +
-        "gameplay against the reference sheet, using the full video and audio to confirm and filter out spectating " +
+        "gameplay against the reference portraits, using the full video and audio to confirm and filter out spectating " +
         "or menu frames. Choose unidentifiable when the clip owner's own panel is never visible while playing or " +
         "cannot be matched reliably.";
 
@@ -72,6 +89,7 @@ public sealed class GeminiDecisionsLegendRecognizer : ILegendRecognizer
     private readonly string videoResolution;
     private readonly double videoFps;
     private readonly bool includeContextQuestions;
+    private readonly bool useVideoProxy;
     private readonly TimeSpan filePollInterval;
     private readonly TimeSpan fileProcessingTimeout;
 
@@ -85,6 +103,7 @@ public sealed class GeminiDecisionsLegendRecognizer : ILegendRecognizer
         string? videoResolution = null,
         double? videoFps = null,
         bool includeContextQuestions = true,
+        bool useVideoProxy = true,
         TimeSpan? filePollInterval = null,
         TimeSpan? fileProcessingTimeout = null)
     {
@@ -97,13 +116,15 @@ public sealed class GeminiDecisionsLegendRecognizer : ILegendRecognizer
         this.videoResolution = NormalizeVideoResolution(videoResolution);
         this.videoFps = NormalizeVideoFps(videoFps);
         this.includeContextQuestions = includeContextQuestions;
+        this.useVideoProxy = useVideoProxy;
         this.filePollInterval = filePollInterval ?? TimeSpan.FromSeconds(2);
         this.fileProcessingTimeout = fileProcessingTimeout ?? TimeSpan.FromMinutes(2);
         PromptVersion = resources.GeminiDecisionsPromptVersion(
             includeHudPanels,
             this.videoResolution,
             this.videoFps,
-            this.includeContextQuestions);
+            this.includeContextQuestions,
+            useVideoProxy);
     }
 
     public string PromptVersion { get; }
@@ -121,35 +142,44 @@ public sealed class GeminiDecisionsLegendRecognizer : ILegendRecognizer
         }
 
         Stopwatch stageWatch = Stopwatch.StartNew();
-        StagedVideo? staged = input.InlineVideo is null
-            ? await StageVideoAsync(input.VideoUri!, cancellationToken)
-            : null;
+        LegendFrame? inlineVideo = input.InlineVideo;
+        StagedVideo? staged = null;
+        if (inlineVideo is null && useVideoProxy)
+        {
+            inlineVideo = await CreateProxyAsync(input.VideoUri!, cancellationToken);
+        }
+        else if (inlineVideo is null)
+        {
+            staged = await StageVideoAsync(input.VideoUri!, cancellationToken);
+        }
+
         stageWatch.Stop();
         int stageMs = (int)stageWatch.ElapsedMilliseconds;
 
         try
         {
-            JsonObject payload = BuildRequest(
-                staged?.Uri,
-                input.InlineVideo,
-                includeHudPanels ? input.HudPanels : null);
-            using HttpRequestMessage request = new(HttpMethod.Post, DecisionsEndpoint)
-            {
-                Content = new StringContent(payload.ToJsonString(), Encoding.UTF8, "application/json")
-            };
-            request.Headers.Add("x-goog-api-key", apiKey);
-
+            IReadOnlyList<LegendFrame> referenceCards = await resources.ReferenceCardsAsync(cancellationToken);
+            IReadOnlyList<LegendFrame>? hudPanels = includeHudPanels ? input.HudPanels : null;
             Stopwatch apiWatch = Stopwatch.StartNew();
-            using HttpResponseMessage response = await apiHttpClient.SendAsync(request, cancellationToken);
-            string raw = await response.Content.ReadAsStringAsync(cancellationToken);
+            (HttpStatusCode status, string raw) = await SendAsync(
+                BuildRequest(referenceCards, staged?.Uri, inlineVideo, hudPanels), cancellationToken);
+            if (status == HttpStatusCode.BadRequest && hudPanels is { Count: > 0 }
+                                                    && raw.Contains(ProhibitedContentCode, StringComparison.Ordinal))
+            {
+                // Google's safety filter now and then blocks a blurry, enlarged HUD close-up that shows no HUD at all.
+                // The close-ups only add detail to what the video shows, so ask again with the video alone.
+                (status, raw) = await SendAsync(
+                    BuildRequest(referenceCards, staged?.Uri, inlineVideo, null), cancellationToken);
+            }
+
             apiWatch.Stop();
             int apiMs = (int)apiWatch.ElapsedMilliseconds;
-            if (!response.IsSuccessStatusCode)
+            if (status != HttpStatusCode.OK)
             {
                 throw new HttpRequestException(
-                    $"Gemini Decisions API returned {(int)response.StatusCode}: {Truncate(raw, 500)}",
+                    $"Gemini Decisions API returned {(int)status}: {Truncate(raw, 500)}",
                     null,
-                    response.StatusCode);
+                    status);
             }
 
             try
@@ -170,6 +200,32 @@ public sealed class GeminiDecisionsLegendRecognizer : ILegendRecognizer
                 await TryDeleteFileAsync(staged.UploadedFileName);
             }
         }
+    }
+
+    private async Task<(HttpStatusCode Status, string Raw)> SendAsync(
+        JsonObject payload,
+        CancellationToken cancellationToken)
+    {
+        using HttpRequestMessage request = new(HttpMethod.Post, DecisionsEndpoint)
+        {
+            Content = new StringContent(payload.ToJsonString(), Encoding.UTF8, "application/json")
+        };
+        request.Headers.Add("x-goog-api-key", apiKey);
+        using HttpResponseMessage response = await apiHttpClient.SendAsync(request, cancellationToken);
+        return (response.StatusCode, await response.Content.ReadAsStringAsync(cancellationToken));
+    }
+
+    /// <summary>The text placed before reference card image <paramref name="index"/>, naming its legends left to right.</summary>
+    internal static string ReferenceCardsLabel(int index)
+    {
+        int perImage = LegendDetectionResources.ReferenceCardsPerImage;
+        string[] names = ApexLegendNames.All.Skip(index * perImage).Take(perImage).ToArray();
+        return names.Length switch
+        {
+            1 => $"Reference portrait of {names[0]}:",
+            2 => $"Reference portraits of {names[0]} (left) and {names[1]} (right):",
+            _ => $"Reference portraits, left to right: {string.Join(", ", names)}:"
+        };
     }
 
     internal static string NormalizeVideoResolution(string? resolution)
@@ -197,8 +253,20 @@ public sealed class GeminiDecisionsLegendRecognizer : ILegendRecognizer
         return value;
     }
 
-    internal JsonObject BuildRequest(string? videoUri, LegendFrame? inlineVideo, IReadOnlyList<LegendFrame>? hudPanels)
+    internal JsonObject BuildRequest(
+        IReadOnlyList<LegendFrame> referenceCards,
+        string? videoUri,
+        LegendFrame? inlineVideo,
+        IReadOnlyList<LegendFrame>? hudPanels)
     {
+        int perImage = LegendDetectionResources.ReferenceCardsPerImage;
+        if (referenceCards.Count * perImage != ApexLegendNames.All.Count)
+        {
+            throw new ArgumentException(
+                $"Expected {ApexLegendNames.All.Count / perImage} reference card images, got {referenceCards.Count}",
+                nameof(referenceCards));
+        }
+
         string prompt = includeHudPanels
             ? resources.GeminiHybridDecisionsPrompt
             : resources.GeminiVideoDecisionsPrompt;
@@ -230,11 +298,16 @@ public sealed class GeminiDecisionsLegendRecognizer : ILegendRecognizer
         JsonArray input =
         [
             Text(prompt),
-            Text("Reference sheet:"),
-            Image(resources.ReferenceSheet, "image/png", "ultra_high"),
-            Text("Gameplay clip video:"),
-            videoPart
+            Text("Reference portraits of every legend, each labelled with its name:")
         ];
+        for (int i = 0; i < referenceCards.Count; i++)
+        {
+            input.Add(Text(ReferenceCardsLabel(i)));
+            input.Add(Image(referenceCards[i].Data, referenceCards[i].MediaType, ReferencePortraitResolution));
+        }
+
+        input.Add(Text("Gameplay clip video:"));
+        input.Add(videoPart);
 
         if (includeHudPanels && hudPanels is { Count: > 0 })
         {
@@ -243,14 +316,14 @@ public sealed class GeminiDecisionsLegendRecognizer : ILegendRecognizer
             {
                 LegendFrame panel = hudPanels[i];
                 input.Add(Text($"Close-up {i + 1} of {hudPanels.Count} of the bottom-left HUD panel:"));
-                input.Add(Image(panel.Data, panel.MediaType, "high"));
+                input.Add(Image(panel.Data, panel.MediaType, HudPanelResolution));
             }
         }
 
         JsonObject legendCriteria = [];
         foreach (string legend in ApexLegendNames.All)
         {
-            legendCriteria[legend] = $"The portrait labelled {legend} on the reference sheet.";
+            legendCriteria[legend] = $"The reference portrait of {legend}.";
         }
 
         legendCriteria[DecisionsLegendRecognizer.Unidentifiable] =
@@ -376,7 +449,15 @@ public sealed class GeminiDecisionsLegendRecognizer : ILegendRecognizer
     }
 
     /// <summary>
-    /// Turns a Gemini Decisions response into a result. Throws <see cref="InvalidOperationException"/> when a required
+    /// The <c>hud_detected</c> probability at or above which the clip owner's legend is reported. Set on the eval
+    /// harness's dev split, at the middle of the range from 0.35 to 0.45 where accuracy peaked: clips where the owner
+    /// never plays scored at most 0.31, and below 0.35 they began to come back as confident wrong legends.
+    /// </summary>
+    public const double HudDetectedThreshold = 0.40;
+
+    /// <summary>
+    /// Turns a Gemini Decisions response into a result, reporting no legend when the HUD question says the clip
+    /// owner's own panel is never visible while playing. Throws <see cref="InvalidOperationException"/> when a required
     /// question has no answer, and <see cref="JsonException"/> when the response can't be read.
     /// </summary>
     internal static LegendRecognition Read(string raw)
@@ -394,9 +475,13 @@ public sealed class GeminiDecisionsLegendRecognizer : ILegendRecognizer
             ? probability
             : null;
 
+        // The legend question still picks the most likely portrait when the clip owner never plays on screen
+        // (spectating, menus, lobby), often with high confidence. The HUD question separates those clips far more
+        // reliably, so a clip without the owner's own panel is unidentifiable whatever the legend answer says.
+        bool hudDetected = hudProbability >= HudDetectedThreshold;
         LegendDetectionResult result = LegendDetectionResult.Create(
-            hudProbability >= 0.5,
-            choice == DecisionsLegendRecognizer.Unidentifiable ? null : choice,
+            hudDetected,
+            !hudDetected || choice == DecisionsLegendRecognizer.Unidentifiable ? null : choice,
             choiceProbability ?? legend.Confidence ?? 0);
 
         long? inputTokens = response.Usage?.TotalInputTokens ?? response.Usage?.InputTokens;
@@ -419,27 +504,44 @@ public sealed class GeminiDecisionsLegendRecognizer : ILegendRecognizer
         try
         {
             string localPath = Path.Combine(tempDirectory.FullName, "clip.mp4");
-            using (HttpResponseMessage download = await mediaHttpClient.GetAsync(
-                       videoUri, HttpCompletionOption.ResponseHeadersRead, cancellationToken))
-            {
-                if (!download.IsSuccessStatusCode)
-                {
-                    throw new HttpRequestException(
-                        $"Downloading clip video returned {(int)download.StatusCode}",
-                        null,
-                        download.StatusCode);
-                }
-
-                await using FileStream output = File.Create(localPath);
-                await download.Content.CopyToAsync(output, cancellationToken);
-            }
-
+            await DownloadVideoAsync(videoUri, localPath, cancellationToken);
             return await UploadAndWaitForActiveAsync(localPath, cancellationToken);
         }
         finally
         {
             tempDirectory.Delete(recursive: true);
         }
+    }
+
+    private async Task<LegendFrame> CreateProxyAsync(Uri videoUri, CancellationToken cancellationToken)
+    {
+        DirectoryInfo tempDirectory = Directory.CreateTempSubdirectory("gemini-video-");
+        try
+        {
+            string localPath = Path.Combine(tempDirectory.FullName, "clip.mp4");
+            await DownloadVideoAsync(videoUri, localPath, cancellationToken);
+            return await LegendVideoProxy.CreateAsync(localPath, videoFps, cancellationToken);
+        }
+        finally
+        {
+            tempDirectory.Delete(recursive: true);
+        }
+    }
+
+    private async Task DownloadVideoAsync(Uri videoUri, string localPath, CancellationToken cancellationToken)
+    {
+        using HttpResponseMessage download = await mediaHttpClient.GetAsync(
+            videoUri, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        if (!download.IsSuccessStatusCode)
+        {
+            throw new HttpRequestException(
+                $"Downloading clip video returned {(int)download.StatusCode}",
+                null,
+                download.StatusCode);
+        }
+
+        await using FileStream output = File.Create(localPath);
+        await download.Content.CopyToAsync(output, cancellationToken);
     }
 
     private async Task<long?> TryGetContentLengthAsync(Uri videoUri, CancellationToken cancellationToken)

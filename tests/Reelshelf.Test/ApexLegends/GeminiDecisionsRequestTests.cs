@@ -1,3 +1,4 @@
+using FFMpegCore;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -47,7 +48,7 @@ public class GeminiDecisionsRequestTests
     }
 
     [Fact]
-    public async Task PureVideo_SmallHttpsClip_SendsDirectUrlReferenceSheetAndContextQuestions()
+    public async Task PureVideo_SmallHttpsClip_SendsDirectUrlReferencePortraitsAndContextQuestions()
     {
         LegendDetectionResources resources = new();
         string extraAnswers = """
@@ -68,7 +69,8 @@ public class GeminiDecisionsRequestTests
             includeHudPanels: false,
             videoResolution: "medium",
             videoFps: 0.5,
-            includeContextQuestions: true);
+            includeContextQuestions: true,
+            useVideoProxy: false);
 
         Assert.Equal(LegendInputKind.Video, recognizer.InputKind);
 
@@ -90,10 +92,22 @@ public class GeminiDecisionsRequestTests
         List<JsonElement> input = body.GetProperty("input").EnumerateArray().ToList();
         Assert.Equal(resources.GeminiVideoDecisionsPrompt, input[0].GetProperty("text").GetString());
 
-        JsonElement sheet = input.Single(item => item.GetProperty("type").GetString() == "image");
-        Assert.Equal("image/png", sheet.GetProperty("mime_type").GetString());
-        Assert.Equal("ultra_high", sheet.GetProperty("resolution").GetString());
-        Assert.Equal(Convert.ToBase64String(resources.ReferenceSheet), sheet.GetProperty("data").GetString());
+        // The reference cards two to an image, each straight after a text part naming its legends left to right.
+        IReadOnlyList<LegendFrame> cards = await resources.ReferenceCardsAsync(CancellationToken.None);
+        List<int> imageIndexes = Enumerable.Range(0, input.Count)
+            .Where(i => input[i].GetProperty("type").GetString() == "image")
+            .ToList();
+        Assert.Equal(ApexLegendNames.All.Count / 2, imageIndexes.Count);
+        for (int i = 0; i < imageIndexes.Count; i++)
+        {
+            JsonElement card = input[imageIndexes[i]];
+            Assert.Equal("image/png", card.GetProperty("mime_type").GetString());
+            Assert.Equal("low", card.GetProperty("resolution").GetString());
+            Assert.Equal(Convert.ToBase64String(cards[i].Data), card.GetProperty("data").GetString());
+            Assert.Equal(
+                $"Reference portraits of {ApexLegendNames.All[2 * i]} (left) and {ApexLegendNames.All[2 * i + 1]} (right):",
+                input[imageIndexes[i] - 1].GetProperty("text").GetString());
+        }
 
         JsonElement video = input.Single(item => item.GetProperty("type").GetString() == "video");
         Assert.Equal(clipUri.ToString(), video.GetProperty("uri").GetString());
@@ -130,7 +144,7 @@ public class GeminiDecisionsRequestTests
     }
 
     [Fact]
-    public async Task HybridMode_SendsVideoAndHighResolutionHudPanels_AndRespectsContextToggle()
+    public async Task HybridMode_SendsVideoPortraitsAndHudPanels_AndRespectsContextToggle()
     {
         LegendDetectionResources resources = new();
         RecordingApiHandler apiHandler = new(Response(0.95, "Wraith", 0.96));
@@ -145,7 +159,8 @@ public class GeminiDecisionsRequestTests
             includeHudPanels: true,
             videoResolution: "high",
             videoFps: 1.0,
-            includeContextQuestions: false);
+            includeContextQuestions: false,
+            useVideoProxy: false);
 
         Assert.Equal(LegendInputKind.VideoAndPanels, recognizer.InputKind);
 
@@ -159,12 +174,13 @@ public class GeminiDecisionsRequestTests
         Assert.Equal(resources.GeminiHybridDecisionsPrompt, input[0].GetProperty("text").GetString());
 
         List<JsonElement> images = input.Where(item => item.GetProperty("type").GetString() == "image").ToList();
-        Assert.Equal(3, images.Count);
-        Assert.Equal("ultra_high", images[0].GetProperty("resolution").GetString());
-        Assert.Equal("high", images[1].GetProperty("resolution").GetString());
-        Assert.Equal(Convert.ToBase64String([1, 2, 3]), images[1].GetProperty("data").GetString());
-        Assert.Equal("high", images[2].GetProperty("resolution").GetString());
-        Assert.Equal(Convert.ToBase64String([4, 5, 6]), images[2].GetProperty("data").GetString());
+        int portraitCount = ApexLegendNames.All.Count / 2;
+        Assert.Equal(portraitCount + 2, images.Count);
+        Assert.All(images.Take(portraitCount), image => Assert.Equal("low", image.GetProperty("resolution").GetString()));
+        Assert.Equal("low", images[portraitCount].GetProperty("resolution").GetString());
+        Assert.Equal(Convert.ToBase64String([1, 2, 3]), images[portraitCount].GetProperty("data").GetString());
+        Assert.Equal("low", images[portraitCount + 1].GetProperty("resolution").GetString());
+        Assert.Equal(Convert.ToBase64String([4, 5, 6]), images[portraitCount + 1].GetProperty("data").GetString());
         Assert.Contains(input, item => item.GetProperty("type").GetString() == "text"
                                        && item.GetProperty("text").GetString() == "Close-up 2 of 2 of the bottom-left HUD panel:");
 
@@ -214,6 +230,99 @@ public class GeminiDecisionsRequestTests
     }
 
     [Fact]
+    public async Task ProxyMode_DownloadsClip_AndSendsSmallKeyframeProxyInline()
+    {
+        LegendDetectionResources resources = new();
+        byte[] clip = await TestFrames.Mp4Async(1280, 720, seconds: 6, frameRate: 30, keyframeInterval: 30);
+        RecordingApiHandler apiHandler = new(Response(0.93, "Horizon", 0.97));
+        RecordingMediaHandler mediaHandler = new(contentLength: clip.Length, videoBytes: clip);
+
+        GeminiDecisionsLegendRecognizer recognizer = new(
+            new HttpClient(apiHandler),
+            new HttpClient(mediaHandler),
+            "gem-key",
+            GeminiDecisionsLegendRecognizer.DefaultModel,
+            resources,
+            includeHudPanels: true);
+
+        LegendRecognition recognition = await recognizer.RecognizeAsync(
+            new LegendClipInput(
+                [],
+                VideoUri: new Uri("https://media.reelshelf.app/clips/abc/1/av1.mp4"),
+                HudPanels: [new LegendFrame([9, 8, 7], "image/jpeg")]),
+            CancellationToken.None);
+
+        // Downloaded once and sent inline: no HEAD check, no Files API upload.
+        Assert.Equal([HttpMethod.Get], mediaHandler.Methods);
+        Assert.Single(apiHandler.Requests);
+        JsonElement video = apiHandler.Requests[0].Body!.Value.GetProperty("input").EnumerateArray()
+            .Single(item => item.GetProperty("type").GetString() == "video");
+        Assert.False(video.TryGetProperty("uri", out _));
+        Assert.Equal(LegendVideoProxy.MediaType, video.GetProperty("mime_type").GetString());
+        Assert.Equal(GeminiDecisionsLegendRecognizer.DefaultVideoFps,
+            video.GetProperty("processing").GetProperty("fps").GetDouble());
+
+        byte[] proxy = Convert.FromBase64String(video.GetProperty("data").GetString()!);
+        IMediaAnalysis analysis = await FFProbe.AnalyseAsync(new MemoryStream(proxy));
+        Assert.Equal(LegendVideoProxy.MaxHeight, analysis.PrimaryVideoStream!.Height);
+        Assert.Equal("h264", analysis.PrimaryVideoStream.CodecName);
+        Assert.Equal("aac", analysis.PrimaryAudioStream!.CodecName);
+        Assert.Equal(1, analysis.PrimaryAudioStream.Channels);
+        Assert.True(proxy.Length < clip.Length);
+
+        Assert.Equal("Horizon", recognition.Result.Player.Legend);
+        Assert.NotNull(recognition.StageDurationMs);
+    }
+
+    [Fact]
+    public async Task BlockedHudCloseUp_IsRetriedOnceWithTheVideoAlone()
+    {
+        LegendDetectionResources resources = new();
+        const string blocked = """
+            { "error": { "message": "Input blocked: the input image violates policy.", "code": "prohibited_content" } }
+            """;
+        RecordingApiHandler apiHandler = new(
+            (HttpStatusCode.BadRequest, blocked),
+            (HttpStatusCode.OK, Response(0.9, "Lifeline", 0.95)));
+        GeminiDecisionsLegendRecognizer recognizer = new(
+            new HttpClient(apiHandler),
+            new HttpClient(new RecordingMediaHandler(contentLength: null)),
+            "gem-key",
+            GeminiDecisionsLegendRecognizer.DefaultModel,
+            resources,
+            includeHudPanels: true);
+        LegendClipInput input = new(
+            [],
+            HudPanels: [new LegendFrame([1, 2, 3], "image/jpeg"), new LegendFrame([4, 5, 6], "image/jpeg")],
+            InlineVideo: new LegendFrame([0, 0, 0, 0x20], "video/mp4"));
+
+        LegendRecognition recognition = await recognizer.RecognizeAsync(input, CancellationToken.None);
+
+        Assert.Equal("Lifeline", recognition.Result.Player.Legend);
+        Assert.Equal(2, apiHandler.Requests.Count);
+        int Images(CapturedRequest request) => request.Body!.Value.GetProperty("input").EnumerateArray()
+            .Count(item => item.GetProperty("type").GetString() == "image");
+        Assert.Equal(ApexLegendNames.All.Count / 2 + 2, Images(apiHandler.Requests[0]));
+        Assert.Equal(ApexLegendNames.All.Count / 2, Images(apiHandler.Requests[1]));
+        Assert.Single(apiHandler.Requests[1].Body!.Value.GetProperty("input").EnumerateArray(),
+            item => item.GetProperty("type").GetString() == "video");
+
+        // Only a block with close-ups to drop is retried; other errors, or a block on the video alone, fail the run.
+        RecordingApiHandler alwaysBlocked = new(blocked, HttpStatusCode.BadRequest);
+        GeminiDecisionsLegendRecognizer videoOnly = new(
+            new HttpClient(alwaysBlocked),
+            new HttpClient(new RecordingMediaHandler(contentLength: null)),
+            "gem-key",
+            GeminiDecisionsLegendRecognizer.DefaultModel,
+            resources,
+            includeHudPanels: false);
+        HttpRequestException ex = await Assert.ThrowsAsync<HttpRequestException>(() =>
+            videoOnly.RecognizeAsync(input, CancellationToken.None));
+        Assert.Equal(HttpStatusCode.BadRequest, ex.StatusCode);
+        Assert.Single(alwaysBlocked.Requests);
+    }
+
+    [Fact]
     public async Task LargeClip_StagesViaResumableFilesApi_PollsUntilActive_AndDeletesFileAfterwards()
     {
         LegendDetectionResources resources = new();
@@ -232,6 +341,7 @@ public class GeminiDecisionsRequestTests
             GeminiDecisionsLegendRecognizer.DefaultModel,
             resources,
             includeHudPanels: false,
+            useVideoProxy: false,
             filePollInterval: TimeSpan.Zero);
 
         LegendRecognition recognition = await recognizer.RecognizeAsync(
@@ -262,6 +372,7 @@ public class GeminiDecisionsRequestTests
             GeminiDecisionsLegendRecognizer.DefaultModel,
             resources,
             includeHudPanels: false,
+            useVideoProxy: false,
             filePollInterval: TimeSpan.Zero);
 
         InvalidOperationException fileEx = await Assert.ThrowsAsync<InvalidOperationException>(() =>
@@ -282,6 +393,7 @@ public class GeminiDecisionsRequestTests
             GeminiDecisionsLegendRecognizer.DefaultModel,
             resources,
             includeHudPanels: false,
+            useVideoProxy: false,
             filePollInterval: TimeSpan.Zero);
 
         HttpRequestException httpEx = await Assert.ThrowsAsync<HttpRequestException>(() =>
@@ -305,8 +417,17 @@ public class GeminiDecisionsRequestTests
         Assert.Null(offSheet.Result.Player.Legend);
         Assert.Equal(0, offSheet.Result.Player.LegendConfidence);
 
-        Assert.True(GeminiDecisionsLegendRecognizer.Read(Response(0.5, "Wraith", 0.8)).Result.HudDetected);
-        Assert.False(GeminiDecisionsLegendRecognizer.Read(Response(0.499, "Wraith", 0.8)).Result.HudDetected);
+        LegendRecognition atThreshold = GeminiDecisionsLegendRecognizer.Read(
+            Response(GeminiDecisionsLegendRecognizer.HudDetectedThreshold, "Wraith", 0.8));
+        Assert.True(atThreshold.Result.HudDetected);
+        Assert.Equal("Wraith", atThreshold.Result.Player.Legend);
+
+        // Without the clip owner's own panel the legend answer is a guess, however confident, so it is dropped.
+        LegendRecognition noHud = GeminiDecisionsLegendRecognizer.Read(Response(0.399, "Wraith", 0.95));
+        Assert.False(noHud.Result.HudDetected);
+        Assert.Null(noHud.Result.Player.Legend);
+        Assert.Equal(0, noHud.Result.Player.LegendConfidence);
+        Assert.Contains("\"Wraith\"", noHud.RawResponse);
 
         const string noProbabilities = """
             {
@@ -348,6 +469,15 @@ public class GeminiDecisionsRequestTests
     private sealed class RecordingApiHandler(string responseJson, HttpStatusCode status = HttpStatusCode.OK)
         : HttpMessageHandler
     {
+        private readonly Queue<(HttpStatusCode Status, string Json)> replies = new([(status, responseJson)]);
+
+        /// <summary>Answers with each reply in turn, repeating the last one.</summary>
+        public RecordingApiHandler(params (HttpStatusCode Status, string Json)[] replies)
+            : this(replies[^1].Json, replies[^1].Status)
+        {
+            this.replies = new Queue<(HttpStatusCode Status, string Json)>(replies);
+        }
+
         public List<CapturedRequest> Requests { get; } = [];
 
         protected override async Task<HttpResponseMessage> SendAsync(
@@ -365,9 +495,10 @@ public class GeminiDecisionsRequestTests
             }
 
             Requests.Add(new CapturedRequest(request.RequestUri!, apiKey, body));
-            return new HttpResponseMessage(status)
+            (HttpStatusCode replyStatus, string replyJson) = replies.Count > 1 ? replies.Dequeue() : replies.Peek();
+            return new HttpResponseMessage(replyStatus)
             {
-                Content = new StringContent(responseJson, Encoding.UTF8, "application/json")
+                Content = new StringContent(replyJson, Encoding.UTF8, "application/json")
             };
         }
     }

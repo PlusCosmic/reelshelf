@@ -1,12 +1,11 @@
 using System.Collections.Concurrent;
 using System.Globalization;
-using FFMpegCore;
 using Reelshelf.ApexLegends.LegendDetection;
 
 namespace Reelshelf.LegendEvalCli;
 
 /// <summary>
-/// Caches downloaded clip thumbnails and lightweight 1 fps 480p H.264 proxy videos under <c>.eval-cache/</c>
+/// Caches downloaded clip thumbnails and <see cref="LegendVideoProxy"/> videos under <c>.eval-cache/</c>
 /// so repeated eval iterations spend zero time re-downloading or re-encoding clips.
 /// </summary>
 public sealed class MediaCache(string cacheDir, HttpClient httpClient)
@@ -61,8 +60,8 @@ public sealed class MediaCache(string cacheDir, HttpClient httpClient)
     }
 
     /// <summary>
-    /// Builds and caches a lightweight proxy MP4 (480p max height, <paramref name="fps"/> fps H.264 + 32 kbps mono AAC)
-    /// small enough to send inline as base64 without touching Google's Files API.
+    /// Builds and caches the clip's <see cref="LegendVideoProxy"/> at <paramref name="fps"/>, exactly as the recognizer
+    /// builds it in production, so repeated runs skip the download and encode.
     /// </summary>
     public async Task<LegendFrame> GetProxyVideoAsync(
         DatasetClip clip,
@@ -77,7 +76,8 @@ public sealed class MediaCache(string cacheDir, HttpClient httpClient)
         string proxiesDir = Path.Combine(cacheDir, "proxies");
         Directory.CreateDirectory(proxiesDir);
         string fpsTag = fps.ToString("0.##", CultureInfo.InvariantCulture).Replace('.', 'p');
-        string cachedPath = Path.Combine(proxiesDir, $"{clip.ClipId:D}_{fpsTag}fps_480p.mp4");
+        string cachedPath = Path.Combine(
+            proxiesDir, $"{clip.ClipId:D}_{fpsTag}fps_{LegendVideoProxy.MaxHeight}p_keyframes.mp4");
 
         SemaphoreSlim gate = locks.GetOrAdd(cachedPath, _ => new SemaphoreSlim(1, 1));
         await gate.WaitAsync(cancellationToken);
@@ -85,35 +85,29 @@ public sealed class MediaCache(string cacheDir, HttpClient httpClient)
         {
             if (File.Exists(cachedPath))
             {
-                return new LegendFrame(await File.ReadAllBytesAsync(cachedPath, cancellationToken), "video/mp4");
+                return new LegendFrame(await File.ReadAllBytesAsync(cachedPath, cancellationToken), LegendVideoProxy.MediaType);
             }
 
+            string sourcePath = Path.Combine(proxiesDir, $"{clip.ClipId:D}_{Guid.NewGuid():N}.source.mp4");
             string tempPath = Path.Combine(proxiesDir, $"{clip.ClipId:D}_{Guid.NewGuid():N}.tmp.mp4");
             try
             {
-                string filter = FormattableString.Invariant($"fps={fps:0.###},scale=-2:'min(480,ih)'");
-                await FFMpegArguments
-                    .FromUrlInput(new Uri(clip.VideoUrl))
-                    .OutputToFile(tempPath, overwrite: true, options => options
-                        .WithCustomArgument("-map 0:v:0 -map 0:a?")
-                        .WithCustomArgument($"-vf \"{filter}\"")
-                        .WithCustomArgument("-c:v libx264 -preset fast -crf 28 -pix_fmt yuv420p -movflags +faststart")
-                        .WithCustomArgument("-c:a aac -b:a 32k -ac 1 -ar 16000")
-                        .ForceFormat("mp4"))
-                    .CancellableThrough(cancellationToken)
-                    .ProcessAsynchronously();
-
-                File.Move(tempPath, cachedPath, overwrite: true);
-                return new LegendFrame(await File.ReadAllBytesAsync(cachedPath, cancellationToken), "video/mp4");
-            }
-            catch
-            {
-                if (File.Exists(tempPath))
+                using (HttpResponseMessage response = await httpClient.GetAsync(
+                           clip.VideoUrl, HttpCompletionOption.ResponseHeadersRead, cancellationToken))
                 {
-                    File.Delete(tempPath);
+                    response.EnsureSuccessStatusCode();
+                    await using FileStream source = File.Create(sourcePath);
+                    await response.Content.CopyToAsync(source, cancellationToken);
                 }
 
-                throw;
+                await LegendVideoProxy.WriteAsync(sourcePath, tempPath, fps, cancellationToken);
+                File.Move(tempPath, cachedPath, overwrite: true);
+                return new LegendFrame(await File.ReadAllBytesAsync(cachedPath, cancellationToken), LegendVideoProxy.MediaType);
+            }
+            finally
+            {
+                File.Delete(sourcePath);
+                File.Delete(tempPath);
             }
         }
         finally
