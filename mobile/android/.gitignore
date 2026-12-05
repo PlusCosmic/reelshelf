@@ -5,3 +5,6 @@ local.properties
 .idea/
 *.iml
 captures/
+
+# Root .gitignore ignores .NET bin/ directories; keep the Android Bin UI package tracked.
+!app/src/**/bin/
