@@ -26,6 +26,8 @@ jobs:
     name: Build and upload to TestFlight
     runs-on: macos-15
     timeout-minutes: 45
+    env:
+      HAS_DIST_CERT: ${{ secrets.IOS_DISTRIBUTION_CERTIFICATE_P12 != '' }}
     defaults:
       run:
         working-directory: mobile/ios
@@ -97,7 +99,7 @@ jobs:
       # Optional: importing an Apple Distribution .p12 keeps Xcode reusing one certificate instead of relying
       # solely on cloud-managed certificates. When omitted, Xcode uses cloud signing via the API key above.
       - name: Import Apple Distribution certificate (if configured)
-        if: ${{ secrets.IOS_DISTRIBUTION_CERTIFICATE_P12 != '' }}
+        if: env.HAS_DIST_CERT == 'true'
         env:
           IOS_DISTRIBUTION_CERTIFICATE_P12: ${{ secrets.IOS_DISTRIBUTION_CERTIFICATE_P12 }}
           IOS_DISTRIBUTION_CERTIFICATE_PASSWORD: ${{ secrets.IOS_DISTRIBUTION_CERTIFICATE_PASSWORD }}
