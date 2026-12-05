@@ -478,11 +478,14 @@ public sealed class GeminiDecisionsLegendRecognizer : ILegendRecognizer
         // The legend question still picks the most likely portrait when the clip owner never plays on screen
         // (spectating, menus, lobby), often with high confidence. The HUD question separates those clips far more
         // reliably, so a clip without the owner's own panel is unidentifiable whatever the legend answer says.
+        // Above the threshold, cap the reported confidence by hud_detected so a borderline spectating clip
+        // (e.g. hud_detected 0.45, spectated teammate's portrait 0.96) still escalates instead of looking 96% sure.
         bool hudDetected = hudProbability >= HudDetectedThreshold;
+        double legendConfidence = choiceProbability ?? legend.Confidence ?? 0;
         LegendDetectionResult result = LegendDetectionResult.Create(
             hudDetected,
             !hudDetected || choice == DecisionsLegendRecognizer.Unidentifiable ? null : choice,
-            choiceProbability ?? legend.Confidence ?? 0);
+            Math.Min(hudProbability, legendConfidence));
 
         long? inputTokens = response.Usage?.TotalInputTokens ?? response.Usage?.InputTokens;
         long? outputTokens = response.Usage?.TotalOutputTokens ?? response.Usage?.OutputTokens;

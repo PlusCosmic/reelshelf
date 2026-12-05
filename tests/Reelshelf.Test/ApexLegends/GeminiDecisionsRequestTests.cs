@@ -421,6 +421,18 @@ public class GeminiDecisionsRequestTests
             Response(GeminiDecisionsLegendRecognizer.HudDetectedThreshold, "Wraith", 0.8));
         Assert.True(atThreshold.Result.HudDetected);
         Assert.Equal("Wraith", atThreshold.Result.Player.Legend);
+        Assert.Equal(GeminiDecisionsLegendRecognizer.HudDetectedThreshold, atThreshold.Result.Player.LegendConfidence);
+
+        // Borderline HUD probability caps a high portrait score so automatic escalation catches spectating clips.
+        LegendRecognition borderlineHud = GeminiDecisionsLegendRecognizer.Read(Response(0.45, "Alter", 0.96));
+        Assert.True(borderlineHud.Result.HudDetected);
+        Assert.Equal("Alter", borderlineHud.Result.Player.Legend);
+        Assert.Equal(0.45, borderlineHud.Result.Player.LegendConfidence);
+        Assert.True(LegendDetectionService.ShouldEscalate(
+            "auto",
+            GeminiDecisionsLegendRecognizer.DefaultModel,
+            borderlineHud.Result,
+            new LegendDetectionOptions { EscalationModel = "claude-sonnet-5-5", EscalateBelow = 0.85 }));
 
         // Without the clip owner's own panel the legend answer is a guess, however confident, so it is dropped.
         LegendRecognition noHud = GeminiDecisionsLegendRecognizer.Read(Response(0.399, "Wraith", 0.95));
