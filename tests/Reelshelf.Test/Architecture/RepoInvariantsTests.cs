@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using System.Xml.Linq;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -269,6 +270,44 @@ public sealed class RepoInvariantsTests
         }
 
         Assert.Empty(violations);
+    }
+
+    [Fact]
+    public void AwsSdkPackages_ShareTheSameMajorMinorVersionLine()
+    {
+        string root = RepositoryRoot();
+        List<(string Project, string Package, string Version, string MajorMinor)> references = [];
+
+        foreach (string csproj in Directory.GetFiles(root, "*.csproj", SearchOption.AllDirectories))
+        {
+            string relative = Path.GetRelativePath(root, csproj);
+            if (relative.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.Ordinal) ||
+                relative.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            XDocument doc = XDocument.Load(csproj);
+            foreach (XElement pkg in doc.Descendants("PackageReference"))
+            {
+                string? include = pkg.Attribute("Include")?.Value;
+                string? version = pkg.Attribute("Version")?.Value;
+                if (include is null || version is null || !include.StartsWith("AWSSDK.", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                string[] parts = version.Split('.');
+                Assert.True(parts.Length >= 2, $"Expected major.minor version for {include} in {relative}, found '{version}'.");
+                references.Add((relative, include, version, $"{parts[0]}.{parts[1]}"));
+            }
+        }
+
+        Assert.NotEmpty(references);
+        List<string> lines = references.Select(r => r.MajorMinor).Distinct(StringComparer.Ordinal).Order().ToList();
+        Assert.True(lines.Count == 1,
+            "All AWSSDK.* packages must stay on the same major.minor line so AWSSDK.Core and protocol extensions remain binary-compatible. Found: " +
+            string.Join(", ", references.Select(r => $"{r.Package} {r.Version} ({r.Project})")));
     }
 
     private static void AssertTierMatches(string source, string tierKey, TierLimits expected)
