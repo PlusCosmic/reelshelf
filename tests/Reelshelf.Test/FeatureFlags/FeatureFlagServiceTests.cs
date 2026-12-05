@@ -94,6 +94,32 @@ public class FeatureFlagServiceTests
         await Assert.ThrowsAsync<OperationCanceledException>(() => canceled.IsEnabledAsync("beta", User));
     }
 
+    [Fact]
+    public async Task IsEnabledForAnonymousAsync_UsesAnonymousSubjectWithNoProperties_AndRespectsOverrides()
+    {
+        FakeEvaluator evaluator = new() { Enabled = [FeatureFlagKeys.AppleSignIn] };
+        FakeSubjects subjects = new();
+        FeatureFlagService flags = Service(evaluator, subjects: subjects);
+
+        Assert.True(await flags.IsEnabledForAnonymousAsync(FeatureFlagKeys.AppleSignIn));
+        Assert.False(await flags.IsEnabledForAnonymousAsync(FeatureFlagKeys.PaidPlans));
+        Assert.Equal(0, subjects.Lookups);
+
+        FeatureFlagSubject subject = evaluator.Calls[0].Subject;
+        Assert.True(subject.IsAnonymous);
+        Assert.Equal("anonymous", subject.DistinctId);
+        Assert.Empty(subject.PersonProperties());
+
+        FakeEvaluator overriddenEvaluator = new() { Enabled = [FeatureFlagKeys.AppleSignIn] };
+        FeatureFlagService overridden = Service(overriddenEvaluator,
+            new() { [FeatureFlagKeys.AppleSignIn] = false });
+        Assert.False(await overridden.IsEnabledForAnonymousAsync(FeatureFlagKeys.AppleSignIn));
+        Assert.Empty(overriddenEvaluator.Calls);
+
+        FeatureFlagService failing = Service(new FakeEvaluator { Throws = true });
+        Assert.False(await failing.IsEnabledForAnonymousAsync(FeatureFlagKeys.AppleSignIn));
+    }
+
     internal static FeatureFlagService Service(IFeatureFlagEvaluator evaluator,
         Dictionary<string, bool>? overrides = null, IFeatureFlagSubjects? subjects = null)
     {

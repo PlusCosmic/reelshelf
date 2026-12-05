@@ -7,7 +7,7 @@ import { legalOperator } from "./legal";
  */
 export const privacyCopy = {
   title: "Privacy policy",
-  updated: "7 November 2026",
+  updated: "5 December 2026",
 } as const;
 
 export function PrivacyText() {
@@ -23,9 +23,9 @@ export function PrivacyText() {
       <ul>
         <li>
           <strong>Your account:</strong> what your sign-in provider (Discord,
-          Twitch or Google) shares with us, such as your username, display name,
-          avatar and email address, plus the email address you choose for
-          account mail.
+          Twitch, Google or Apple) shares with us, such as your username,
+          display name, avatar and email address, plus the email address you
+          choose for account mail.
         </li>
         <li>
           <strong>What you add:</strong> your clips and the details you give
@@ -72,12 +72,12 @@ export function PrivacyText() {
       <h2>Who else handles your data</h2>
       <p>
         We use service providers to run Reelshelf: hosting, storage and video
-        processing; sign-in (Discord, Twitch and Google); payments (Stripe, as
-        the merchant of record, under its own privacy policy); email delivery;
-        AI analysis of clips; and releasing new features gradually. They handle
-        your data only to provide their service to us. We share data otherwise
-        only when the law requires it, such as reporting child sexual abuse
-        material to the authorities.
+        processing; sign-in (Discord, Twitch, Google and Apple); payments
+        (Stripe, as the merchant of record, under its own privacy policy); email
+        delivery; AI analysis of clips; and releasing new features gradually.
+        They handle your data only to provide their service to us. We share data
+        otherwise only when the law requires it, such as reporting child sexual
+        abuse material to the authorities.
       </p>
       <p>
         Some of these providers are in the US, so your data may leave the UK and
@@ -124,7 +124,7 @@ export function PrivacyText() {
       <h2>Children</h2>
       <p>
         Reelshelf isn't meant for children under 13, or under the minimum age
-        for Discord, Twitch or Google in your country.
+        for Discord, Twitch, Google or Apple in your country.
       </p>
 
       <h2>Changes and contact</h2>

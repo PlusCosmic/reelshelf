@@ -1,6 +1,7 @@
 import { Notice } from "@pluscosmic/ui";
 import { useState } from "react";
 import { ProviderIcon } from "@/components/Reelshelf/ProviderIcon";
+import { useFeature } from "@/hooks/featureFlags.queries";
 import { useLinkedIdentities, useUnlinkIdentity } from "@/hooks/queries";
 import {
   authProviders,
@@ -35,14 +36,36 @@ export function describeLinkResult(search: {
   return null;
 }
 
+/**
+ * The name a linked identity goes by. Apple shares a name only once and may keep the email private, leaving just an
+ * opaque id as its username, so an unnamed Apple identity shows its email or, failing that, "Apple".
+ */
+function identityName(identity: {
+  provider: string;
+  username: string;
+  displayName?: string | null;
+  email?: string | null;
+}): string {
+  if (identity.displayName) {
+    return identity.displayName;
+  }
+  if (identity.provider === "apple") {
+    return identity.email ?? providerLabel(identity.provider);
+  }
+  return identity.username;
+}
+
 export function LinkedAccounts({ notice }: { notice: LinkNotice | null }) {
   const identities = useLinkedIdentities();
   const unlink = useUnlinkIdentity();
+  const appleSignIn = useFeature("apple-sign-in");
   const [unlinkError, setUnlinkError] = useState<string | null>(null);
 
   const linked = identities.data ?? [];
   const unlinked = authProviders.filter(
-    (provider) => !linked.some((identity) => identity.provider === provider.id),
+    (provider) =>
+      (provider.id !== "apple" || appleSignIn) &&
+      !linked.some((identity) => identity.provider === provider.id),
   );
   const canUnlink = linked.length > 1;
 
@@ -88,15 +111,16 @@ export function LinkedAccounts({ notice }: { notice: LinkNotice | null }) {
             </span>
             <span className="rs-linked-meta">
               <span className="rs-linked-name">
-                <span>{identity.displayName ?? identity.username}</span>
+                <span>{identityName(identity)}</span>
                 {identity.isPrimary ? (
                   <span className="rs-linked-primary">{copy.primary}</span>
                 ) : null}
               </span>
               <span className="rs-linked-sub">
                 <span>
-                  {/* Google has no usernames; its identity's username is the address shown beside it. */}
-                  {identity.provider === "google"
+                  {/* Google and Apple have no usernames; their identity's username is the address shown beside it. */}
+                  {identity.provider === "google" ||
+                  identity.provider === "apple"
                     ? providerLabel(identity.provider)
                     : copy.handle(
                         providerLabel(identity.provider),

@@ -11,6 +11,7 @@ using Npgsql;
 using Reelshelf.ApexLegends;
 using Reelshelf.ApexLegends.LegendDetection;
 using Reelshelf.Auth;
+using Reelshelf.Auth.Apple;
 using Reelshelf.Billing;
 using Reelshelf.ClipBin;
 using Reelshelf.FeatureFlags;
@@ -108,6 +109,7 @@ internal static class ReelshelfApiConfiguration
         app.MapAuthEndpoints(app.Configuration);
 
         RouteGroupBuilder apiGroup = app.MapGroup("/api");
+        apiGroup.MapAuthApiEndpoints();
         apiGroup.MapClipsEndpoints();
         apiGroup.MapClipSearchEndpoints();
         apiGroup.MapClipBinEndpoints();
@@ -302,6 +304,13 @@ internal static class ReelshelfApiConfiguration
         builder.Services.AddSingleton<AccountDeletionSignal>();
         builder.Services.AddScoped<IAccountDeletionStore, AccountDeletionStatements>();
         builder.Services.AddScoped<AccountDeletionService>();
+        builder.Services.AddScoped<IAccountDeletionRequester>(sp => sp.GetRequiredService<AccountDeletionService>());
+        // Apple refresh tokens queued for revocation on unlink and account deletion (V72).
+        builder.Services.AddSingleton<TokenRevocationSignal>();
+        builder.Services.AddScoped<IPendingTokenRevocationStore, PendingTokenRevocationStatements>();
+        builder.Services.AddScoped<TokenRevocationService>();
+        builder.Services.AddScoped<IAppleAccountStore>(sp => sp.GetRequiredService<UserStatements>());
+        builder.Services.AddScoped<AppleNotificationService>();
 
         string? resendApiKey = builder.Configuration["Resend:ApiKey"] ?? builder.Configuration["ResendApiKey"];
         if (!string.IsNullOrWhiteSpace(resendApiKey))
@@ -468,6 +477,7 @@ internal static class ReelshelfApiConfiguration
             builder.Services.AddHostedService<ClipTranscriptionBackgroundService>();
             builder.Services.AddHostedService<ClipSummaryBackgroundService>();
             builder.Services.AddHostedService<AccountDeletionBackgroundService>();
+            builder.Services.AddHostedService<PendingTokenRevocationBackgroundService>();
             builder.Services.AddHostedService<ClipBinSweepService>();
             builder.Services.AddHostedService<AacBackfillService>();
             builder.Services.AddHostedService<OpsCostsBackgroundService>();

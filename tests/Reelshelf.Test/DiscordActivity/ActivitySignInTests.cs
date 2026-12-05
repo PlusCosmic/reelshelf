@@ -208,7 +208,8 @@ public class ActivitySignInTests
         public Task<UserStatements.UserIdentityRow?> LinkIdentity(Guid userId, ExternalIdentity identity) => throw new NotSupportedException();
         public Task<IAccountScope> LockAccount(Guid userId) => throw new NotSupportedException();
         public Task UpdateIdentityProfile(Guid identityId, ExternalIdentity identity) => throw new NotSupportedException();
-        public Task UpdateUserProfile(Guid userId, string? username, string? globalName, string? avatarUrl) => throw new NotSupportedException();
+        public Task UpdateUserProfile(Guid userId, string provider, string? username, string? globalName, string? avatarUrl) => throw new NotSupportedException();
         public Task DeleteIdentity(Guid identityId) => throw new NotSupportedException();
+        public Task<bool> QueueTokenRevocation(Guid identityId) => throw new NotSupportedException();
     }
 }

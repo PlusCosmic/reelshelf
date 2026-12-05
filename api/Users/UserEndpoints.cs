@@ -147,12 +147,19 @@ public static class UserEndpoints
     }
 
     /// <summary>The feature flags on for the caller (ADR-0009), which the frontend reads to show what is being rolled out.</summary>
-    private static async Task<Ok<FeatureFlagsResponse>> GetFeatures(
+    internal static async Task<Ok<FeatureFlagsResponse>> GetFeatures(
         AuthenticatedUser user,
         FeatureFlagService featureFlags,
+        Auth.Apple.AppleConfiguration apple,
         CancellationToken cancellationToken)
     {
-        return TypedResults.Ok(new FeatureFlagsResponse(await featureFlags.GetEnabledAsync(user, cancellationToken)));
+        List<string> enabled = await featureFlags.GetEnabledAsync(user, cancellationToken);
+        if (!apple.IsEnabled)
+        {
+            enabled.Remove(FeatureFlagKeys.AppleSignIn);
+        }
+
+        return TypedResults.Ok(new FeatureFlagsResponse(enabled));
     }
 
     private static async Task<Ok<List<LinkedIdentity>>> GetLinkedIdentities(

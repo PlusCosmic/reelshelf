@@ -13,8 +13,14 @@
  */
 
 import * as runtime from "../runtime";
-import type { DevLoginRequest, DevLoginResponse } from "../models/index";
+import type {
+  AuthProvidersResponse,
+  DevLoginRequest,
+  DevLoginResponse,
+} from "../models/index";
 import {
+  AuthProvidersResponseFromJSON,
+  AuthProvidersResponseToJSON,
   DevLoginRequestFromJSON,
   DevLoginRequestToJSON,
   DevLoginResponseFromJSON,
@@ -87,6 +93,41 @@ export class AuthEndpointsApi extends runtime.BaseAPI {
     initOverrides?: RequestInit | runtime.InitOverrideFunction,
   ): Promise<DevLoginResponse> {
     const response = await this.devLoginRaw(requestParameters, initOverrides);
+    return await response.value();
+  }
+
+  /**
+   */
+  async getAuthProvidersRaw(
+    initOverrides?: RequestInit | runtime.InitOverrideFunction,
+  ): Promise<runtime.ApiResponse<AuthProvidersResponse>> {
+    const queryParameters: any = {};
+
+    const headerParameters: runtime.HTTPHeaders = {};
+
+    let urlPath = `/api/auth/providers`;
+
+    const response = await this.request(
+      {
+        path: urlPath,
+        method: "GET",
+        headers: headerParameters,
+        query: queryParameters,
+      },
+      initOverrides,
+    );
+
+    return new runtime.JSONApiResponse(response, (jsonValue) =>
+      AuthProvidersResponseFromJSON(jsonValue),
+    );
+  }
+
+  /**
+   */
+  async getAuthProviders(
+    initOverrides?: RequestInit | runtime.InitOverrideFunction,
+  ): Promise<AuthProvidersResponse> {
+    const response = await this.getAuthProvidersRaw(initOverrides);
     return await response.value();
   }
 

@@ -17,6 +17,7 @@ import {
 import { BrandLogo } from "@/components/Reelshelf/BrandLogo";
 import { commonCopy } from "@/copy/common";
 import { landingCopy } from "@/copy/landing";
+import { useAuthProviders } from "@/hooks/auth.queries";
 import { useLandingShelf } from "@/hooks/landingShelf.queries";
 import { Bookcase } from "./Bookcase";
 import { LandingSideShelves } from "./LandingSideShelves";
@@ -207,6 +208,8 @@ export function LandingPage({
   onToggleTheme?: () => void;
 }) {
   const nextTheme = theme === "dark" ? "light" : "dark";
+  const { data: authProviders } = useAuthProviders();
+  const includeApple = authProviders?.includes("apple") ?? false;
 
   return (
     <div className="rs-landing">
@@ -306,7 +309,7 @@ export function LandingPage({
             </h2>
           </div>
           <ol className="rs-landing-steps">
-            {landingCopy.steps.items.map((step, index) => (
+            {landingCopy.steps.items(includeApple).map((step, index) => (
               <li className="rs-landing-step" key={step.title}>
                 <span className="rs-landing-step-number">{index + 1}</span>
                 <h3>{step.title}</h3>

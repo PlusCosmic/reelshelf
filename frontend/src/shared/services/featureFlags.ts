@@ -16,6 +16,8 @@ export const featureFlagKeys = [
   "ops-monitor",
   /** Streaming transcode: upload container header parts first and start encoding before remaining parts finish. */
   "streaming-transcode",
+  /** Sign in with Apple on the web: gates linking Apple in Settings per account and Apple on /sign-in once global. */
+  "apple-sign-in",
 ] as const;
 
 export type FeatureFlagKey = (typeof featureFlagKeys)[number];

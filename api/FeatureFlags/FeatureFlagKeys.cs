@@ -40,8 +40,15 @@ public static class FeatureFlagKeys
     /// </summary>
     public const string StreamingTranscode = "streaming-transcode";
 
+    /// <summary>
+    /// Sign in with Apple on the web: gates linking Apple in Settings per account, and showing Apple on the anonymous
+    /// sign-in page once rolled out globally (and all five Apple keys are configured).
+    /// </summary>
+    public const string AppleSignIn = "apple-sign-in";
+
     /// <summary>The flags <c>GET /api/me/features</c> answers about; a key PostHog has but this list lacks is ignored.</summary>
-    public static readonly IReadOnlyList<string> All = [PaidPlans, DesktopUploader, ClipSearch, OpsMonitor, StreamingTranscode];
+    public static readonly IReadOnlyList<string> All =
+        [PaidPlans, DesktopUploader, ClipSearch, OpsMonitor, StreamingTranscode, AppleSignIn];
 
     public static bool IsKnown(string key)
     {

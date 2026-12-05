@@ -416,7 +416,17 @@ public class ContentReportStatementsTests
                     username text NOT NULL,
                     display_name text,
                     email text,
+                    refresh_token text,
                     linked_at timestamptz NOT NULL DEFAULT clock_timestamp()
+                );
+                CREATE TABLE pending_token_revocation (
+                    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+                    provider text NOT NULL,
+                    refresh_token text NOT NULL,
+                    created_at timestamptz NOT NULL DEFAULT now(),
+                    attempts integer NOT NULL DEFAULT 0,
+                    last_error text,
+                    next_attempt_at timestamptz NOT NULL DEFAULT now()
                 );
                 CREATE TABLE account_access_change (
                     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),

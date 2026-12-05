@@ -214,6 +214,67 @@ public class AccountLinkingServiceTests
             (googleStore.Users[harryGoogle.User.Id].Username, googleStore.Users[harryGoogle.User.Id].GlobalName));
     }
 
+    private static readonly ExternalIdentity AppleHarry = new(AuthProvider.Apple, "000123.abc.4567", "harry@privaterelay.appleid.com",
+        "Harry Smith", AvatarUrl: null, "harry@privaterelay.appleid.com");
+
+    [Fact]
+    public async Task SignIn_WithApple_SuggestsUsername_AndRepeatSignInWithoutNameOrEmailKeepsTheStoredProfile()
+    {
+        FakeStore store = new();
+        AccountLinkingService service = new(store);
+
+        SignInOutcome created = await service.SignIn(AppleHarry);
+        Assert.True(created.Created);
+        Assert.Equal(("harrysmith", "Harry Smith"), (created.User.Username, created.User.GlobalName));
+
+        // Apple sends the name only on the first authorisation, and the email only while the user shares it.
+        SignInOutcome again = await service.SignIn(AppleHarry with
+        {
+            Username = AppleHarry.ProviderUserId, DisplayName = null, Email = null
+        });
+        Assert.Equal(created.User.Id, again.User.Id);
+        Assert.Equal("Harry Smith", again.User.GlobalName);
+        UserStatements.UserIdentityRow identity = Assert.Single(store.Identities.Values);
+        Assert.Equal(("harry@privaterelay.appleid.com", "Harry Smith", "harry@privaterelay.appleid.com"),
+            (identity.Username, identity.DisplayName, identity.Email));
+
+        // Discord keeps overwriting with what it sends, including nothing.
+        SignInOutcome discord = await service.SignIn(DiscordHarry);
+        await service.SignIn(DiscordHarry with { DisplayName = null });
+        Assert.Null(store.Users[discord.User.Id].GlobalName);
+    }
+
+    [Fact]
+    public async Task Unlink_Apple_QueuesItsTokenForRevocationUnderTheLock_UnlessAppleAlreadyRevokedIt()
+    {
+        FakeStore store = new();
+        TokenRevocationSignal signal = new();
+        AccountLinkingService service = new(store, signal);
+        SignInOutcome harry = await service.SignIn(DiscordHarry);
+
+        Assert.Equal(LinkOutcome.Linked, await service.Link(harry.User.Id, AppleHarry));
+        Guid appleId = store.Identities.Values.Single(i => i.Provider == AuthProvider.Apple).Id;
+        store.WithRefreshToken.Add(appleId);
+
+        Assert.Equal(UnlinkOutcome.Unlinked, await service.Unlink(harry.User.Id, AuthProvider.Apple));
+        Assert.Equal([appleId], store.QueuedRevocations);
+        Assert.True(await signal.WaitAsync(TimeSpan.Zero, CancellationToken.None));
+
+        // Apple's own notification: its token is already dead, so nothing is queued.
+        await service.Link(harry.User.Id, AppleHarry);
+        Guid relinked = store.Identities.Values.Single(i => i.Provider == AuthProvider.Apple).Id;
+        store.WithRefreshToken.Add(relinked);
+        Assert.Equal(UnlinkOutcome.Unlinked,
+            await service.Unlink(harry.User.Id, AuthProvider.Apple, revokeProviderToken: false));
+        Assert.Equal([appleId], store.QueuedRevocations);
+        Assert.False(await signal.WaitAsync(TimeSpan.Zero, CancellationToken.None));
+
+        // Other providers have nothing to revoke.
+        await service.Link(harry.User.Id, TwitchHarry);
+        Assert.Equal(UnlinkOutcome.Unlinked, await service.Unlink(harry.User.Id, AuthProvider.Twitch));
+        Assert.Equal([appleId], store.QueuedRevocations);
+    }
+
     private sealed class FakeStore : IUserIdentityStore
     {
         private DateTimeOffset _clock = new(2026, 9, 1, 0, 0, 0, TimeSpan.Zero);
@@ -306,17 +367,19 @@ public class AccountLinkingServiceTests
             }
         }
 
+        // Mirrors UserStatements: providers that send their profile once keep stored values a sign-in leaves out.
         public Task UpdateIdentityProfile(Guid identityId, ExternalIdentity identity)
         {
             UserStatements.UserIdentityRow row = Identities[identityId];
-            row.Username = identity.Username;
-            row.DisplayName = identity.DisplayName;
-            row.AvatarUrl = identity.AvatarUrl;
-            row.Email = identity.Email;
+            bool keep = AuthProvider.KeepsMissingProfile(identity.Provider);
+            row.Username = keep && identity.Email is null ? row.Username : identity.Username;
+            row.DisplayName = keep ? identity.DisplayName ?? row.DisplayName : identity.DisplayName;
+            row.AvatarUrl = keep ? identity.AvatarUrl ?? row.AvatarUrl : identity.AvatarUrl;
+            row.Email = keep ? identity.Email ?? row.Email : identity.Email;
             return Task.CompletedTask;
         }
 
-        public Task UpdateUserProfile(Guid userId, string? username, string? globalName, string? avatarUrl)
+        public Task UpdateUserProfile(Guid userId, string provider, string? username, string? globalName, string? avatarUrl)
         {
             UserStatements.UserRow user = Users[userId];
             if (username is not null && user.UsernameChosenAt is null)
@@ -324,8 +387,9 @@ public class AccountLinkingServiceTests
                 user.Username = username;
             }
 
-            user.GlobalName = globalName;
-            user.AvatarUrl = avatarUrl;
+            bool keep = AuthProvider.KeepsMissingProfile(provider);
+            user.GlobalName = keep ? globalName ?? user.GlobalName : globalName;
+            user.AvatarUrl = keep ? avatarUrl ?? user.AvatarUrl : avatarUrl;
             return Task.CompletedTask;
         }
 
@@ -333,6 +397,29 @@ public class AccountLinkingServiceTests
         {
             Identities.Remove(identityId);
             return Task.CompletedTask;
+        }
+
+        /// <summary>Identities whose stored Apple token was queued for revocation, in order.</summary>
+        public List<Guid> QueuedRevocations { get; } = [];
+
+        /// <summary>Identities holding a stored provider refresh token.</summary>
+        public HashSet<Guid> WithRefreshToken { get; } = [];
+
+        public Task<bool> QueueTokenRevocation(Guid identityId)
+        {
+            if (_activeScopes == 0)
+            {
+                throw new InvalidOperationException("QueueTokenRevocation ran outside the account lock");
+            }
+
+            bool queued = Identities.TryGetValue(identityId, out UserStatements.UserIdentityRow? row) &&
+                          row.Provider == AuthProvider.Apple && WithRefreshToken.Contains(identityId);
+            if (queued)
+            {
+                QueuedRevocations.Add(identityId);
+            }
+
+            return Task.FromResult(queued);
         }
 
         private UserStatements.UserIdentityRow Insert(Guid userId, ExternalIdentity identity)

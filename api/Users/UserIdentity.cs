@@ -6,8 +6,9 @@ public static class AuthProvider
     public const string Discord = "discord";
     public const string Twitch = "twitch";
     public const string Google = "google";
+    public const string Apple = "apple";
 
-    public static readonly IReadOnlyList<string> All = [Discord, Twitch, Google];
+    public static readonly IReadOnlyList<string> All = [Discord, Twitch, Google, Apple];
 
     /// <summary>The provider's name as people know it, for mail and messages.</summary>
     public static string Label(string provider)
@@ -16,18 +17,28 @@ public static class AuthProvider
         {
             Twitch => "Twitch",
             Google => "Google",
+            Apple => "Apple",
             _ => "Discord"
         };
     }
 
     /// <summary>
-    /// Whether the provider has usernames of its own. Google doesn't: its identity's username is the account's
-    /// email address, which must never become the account's (public) username, so an account whose primary
-    /// identity is Google picks its own instead (<see cref="Usernames"/>).
+    /// Whether the provider has usernames of its own. Google and Apple don't: their identity's username is the
+    /// account's email address, which must never become the account's (public) username, so an account whose
+    /// primary identity is one of them picks its own instead (<see cref="Usernames"/>).
     /// </summary>
     public static bool ProvidesUsername(string provider)
     {
-        return provider != Google;
+        return provider is not (Google or Apple);
+    }
+
+    /// <summary>
+    /// Whether the provider reports its profile only on the first authorisation. Apple sends the user's name once,
+    /// and its email only while the user shares it, so a later sign-in without them keeps what is stored.
+    /// </summary>
+    public static bool KeepsMissingProfile(string provider)
+    {
+        return provider == Apple;
     }
 
     public static bool IsKnown(string? provider)
@@ -56,8 +67,8 @@ public sealed record ExternalIdentity(
     ProviderTokens? Tokens = null);
 
 /// <summary>
-/// The provider's user access token as issued at sign-in, kept so the app can call the provider on the
-/// user's behalf later (Twitch clip downloads). Null on identities whose provider we never call back.
+/// The provider's user tokens as issued at sign-in, kept so the app can call the provider on the user's behalf
+/// later (Twitch clip downloads) or revoke them (Apple). Null on identities whose provider we never call back.
 /// </summary>
 public sealed record ProviderTokens(
     string AccessToken,

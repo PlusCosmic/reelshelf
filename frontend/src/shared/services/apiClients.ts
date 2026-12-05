@@ -1,5 +1,6 @@
 import {
   AdminAccountEndpointsApi,
+  AuthEndpointsApi,
   BillingEndpointsApi,
   ClipBinEndpointsApi,
   ClipSearchEndpointsApi,
@@ -56,6 +57,10 @@ export function createLandingShelfApi() {
 
 export function createUserApi() {
   return new UserEndpointsApi(new ClipsConfiguration(clientOptions));
+}
+
+export function createAuthApi() {
+  return new AuthEndpointsApi(new ClipsConfiguration(clientOptions));
 }
 
 export function createContentReportApi() {

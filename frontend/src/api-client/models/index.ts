@@ -21,6 +21,7 @@ export * from "./AdminAccountDetail";
 export * from "./AdminAccountIdentity";
 export * from "./AdminContentReport";
 export * from "./AdminContentReportEvidence";
+export * from "./AuthProvidersResponse";
 export * from "./BackfillClipSummaryRequest";
 export * from "./BackfillLegendDetectionRequest";
 export * from "./BillingRedirect";

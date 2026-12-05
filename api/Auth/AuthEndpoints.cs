@@ -5,7 +5,9 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.WebUtilities;
+using Reelshelf.Auth.Apple;
 using Reelshelf.Email;
+using Reelshelf.FeatureFlags;
 using Reelshelf.Users;
 
 namespace Reelshelf.Auth;
@@ -53,13 +55,61 @@ public static class AuthEndpoints
         group.MapGet("post-login-redirect", PostLoginRedirect).WithName("PostLoginRedirect").AllowAnonymous();
         group.MapPost("dev-login", DevLogin).WithName("DevLogin").AllowAnonymous();
         group.MapPost("logout", Logout).WithName("Logout").AllowAnonymous();
+        group.MapAppleNotifications();
+
+        if (!app.ServiceProvider.GetRequiredService<AppleConfiguration>().IsEnabled)
+        {
+            app.ServiceProvider.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(AuthEndpoints))
+                .LogWarning("Sign in with Apple is switched off: set {Keys} to enable it",
+                    "AppleServicesId, AppleBundleId, AppleTeamId, AppleKeyId and ApplePrivateKey");
+        }
     }
 
-    /// <summary>Starts a sign-in with <paramref name="provider"/>; unknown providers are a 404.</summary>
-    public static Results<ChallengeHttpResult, NotFound> Login(string provider, string? returnUrl)
+    /// <summary>JSON auth metadata endpoints under <c>/api/auth</c>.</summary>
+    public static void MapAuthApiEndpoints(this IEndpointRouteBuilder app)
     {
-        string? scheme = AuthProvider.Normalize(provider);
+        RouteGroupBuilder group = app.MapGroup("auth");
+        group.MapGet("providers", GetProviders).WithName("GetAuthProviders").AllowAnonymous();
+    }
+
+    /// <summary>
+    /// Sign-in providers offered on the anonymous sign-in page. Apple appears only once configured and rolled out
+    /// globally through <see cref="FeatureFlagKeys.AppleSignIn"/>.
+    /// </summary>
+    public static async Task<Ok<AuthProvidersResponse>> GetProviders(
+        AppleConfiguration apple,
+        FeatureFlagService featureFlags,
+        CancellationToken cancellationToken)
+    {
+        List<string> providers = [AuthProvider.Discord, AuthProvider.Twitch, AuthProvider.Google];
+        if (apple.IsEnabled &&
+            await featureFlags.IsEnabledForAnonymousAsync(FeatureFlagKeys.AppleSignIn, cancellationToken))
+        {
+            providers.Add(AuthProvider.Apple);
+        }
+
+        return TypedResults.Ok(new AuthProvidersResponse(providers));
+    }
+
+    /// <summary>
+    /// Starts a sign-in with <paramref name="provider"/>; unknown providers, and Apple when unconfigured or behind
+    /// an off <see cref="FeatureFlagKeys.AppleSignIn"/> flag, are a 404.
+    /// </summary>
+    public static async Task<Results<ChallengeHttpResult, NotFound>> Login(
+        string provider,
+        string? returnUrl,
+        IAuthenticationSchemeProvider schemes,
+        FeatureFlagService featureFlags,
+        CancellationToken cancellationToken)
+    {
+        string? scheme = await ConfiguredScheme(provider, schemes);
         if (scheme is null)
+        {
+            return TypedResults.NotFound();
+        }
+
+        if (scheme == AuthProvider.Apple &&
+            !await featureFlags.IsEnabledForAnonymousAsync(FeatureFlagKeys.AppleSignIn, cancellationToken))
         {
             return TypedResults.NotFound();
         }
@@ -67,16 +117,25 @@ public static class AuthEndpoints
         return TypedResults.Challenge(BuildChallengeProperties(scheme, returnUrl, linkUserId: null), [scheme]);
     }
 
+    private static async Task<string?> ConfiguredScheme(string provider, IAuthenticationSchemeProvider schemes)
+    {
+        string? scheme = AuthProvider.Normalize(provider);
+        return scheme is not null && await schemes.GetSchemeAsync(scheme) is not null ? scheme : null;
+    }
+
     /// <summary>
     /// Attaches a second provider to the signed-in account. The account id travels in the protected
     /// authentication properties and is checked against the session again when the provider returns.
     /// </summary>
-    public static Results<ChallengeHttpResult, NotFound, UnauthorizedHttpResult> Link(
+    public static async Task<Results<ChallengeHttpResult, NotFound, UnauthorizedHttpResult>> Link(
         string provider,
         string? returnUrl,
-        ClaimsPrincipal user)
+        ClaimsPrincipal user,
+        IAuthenticationSchemeProvider schemes,
+        FeatureFlagService featureFlags,
+        CancellationToken cancellationToken)
     {
-        string? scheme = AuthProvider.Normalize(provider);
+        string? scheme = await ConfiguredScheme(provider, schemes);
         if (scheme is null)
         {
             return TypedResults.NotFound();
@@ -86,6 +145,12 @@ public static class AuthEndpoints
         if (currentUserId is null)
         {
             return TypedResults.Unauthorized();
+        }
+
+        if (scheme == AuthProvider.Apple &&
+            !await featureFlags.IsEnabledAsync(FeatureFlagKeys.AppleSignIn, currentUserId.Value, cancellationToken))
+        {
+            return TypedResults.NotFound();
         }
 
         return TypedResults.Challenge(BuildChallengeProperties(scheme, returnUrl, currentUserId), [scheme]);
@@ -368,3 +433,5 @@ public sealed record DevLoginRequest(
     string? ReturnUrl = null);
 
 public sealed record DevLoginResponse(string RedirectUrl);
+
+public sealed record AuthProvidersResponse(IReadOnlyList<string> Providers);

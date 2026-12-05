@@ -131,13 +131,31 @@ public static class AccountEmails
         string text =
             "Your Reelshelf account and everything in it, including your clips, collections and share links, " +
             "are being permanently deleted. This can't be undone.\n\n" +
-            "If you didn't ask for this, someone may have got into your Discord, Twitch or Google account. Secure it now.\n";
+            "If you didn't ask for this, someone may have got into your Discord, Twitch, Google or Apple account. Secure it now.\n";
 
         return new EmailMessage(to, subject, text, Wrap(subject,
             "<p>Your Reelshelf account and everything in it, including your clips, collections and share links, " +
             "are being permanently deleted. This can't be undone.</p>" +
-            "<p>If you didn't ask for this, someone may have got into your Discord, Twitch or Google account. Secure it now.</p>",
+            "<p>If you didn't ask for this, someone may have got into your Discord, Twitch, Google or Apple account. Secure it now.</p>",
             footer: "Sent by Reelshelf."));
+    }
+
+    /// <summary>
+    /// The owner stopped using Sign in with Apple with Reelshelf, and Apple was the account's only sign-in. The account
+    /// is untouched; signing in with Apple again opens it.
+    /// </summary>
+    public static EmailMessage AppleConsentRevoked(string to, string settingsUrl)
+    {
+        string subject = "You stopped using Sign in with Apple for Reelshelf";
+        string text =
+            "You stopped using your Apple ID with Reelshelf. Your account and clips are still here, and nothing was deleted.\n\n" +
+            "To get back in, sign in with Apple again. Once you're in, you can link Discord, Twitch or Google too, " +
+            $"so you always have another way to sign in: {settingsUrl}\n";
+
+        return new EmailMessage(to, subject, text, Wrap(subject,
+            "<p>You stopped using your Apple ID with Reelshelf. Your account and clips are still here, and nothing was deleted.</p>" +
+            "<p>To get back in, sign in with Apple again. Once you're in, you can " +
+            $"<a href=\"{Encode(settingsUrl)}\">link Discord, Twitch or Google</a> too, so you always have another way to sign in.</p>"));
     }
 
     /// <summary>To an Admin: a shared clip was reported for something serious, and its link is hidden until reviewed.</summary>

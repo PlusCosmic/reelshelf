@@ -8,11 +8,11 @@ import { useEffect } from "react";
 import { IconChevronLeft } from "@tabler/icons-react";
 import { BrandLogo } from "@/components/Reelshelf/BrandLogo";
 import { LegalContact } from "@/components/Reelshelf/LegalPage";
-import { ProviderIcon } from "@/components/Reelshelf/ProviderIcon";
+import { SignInOptions } from "@/components/Reelshelf/SignInOptions";
 import { commonCopy } from "@/copy/common";
 import { signInCopy } from "@/copy/signIn";
-import { useCurrentUser } from "@/hooks/queries";
-import { authProviders, startLogin } from "@/shared/services/auth";
+import { useAuthProviders, useCurrentUser } from "@/hooks/queries";
+import { defaultAuthProviders } from "@/shared/services/auth";
 
 type SignInSearch = {
   auth_error?: string;
@@ -43,6 +43,7 @@ export const Route = createFileRoute("/sign-in")({
 
 function SignInRoute() {
   const { data: user, isLoading } = useCurrentUser();
+  const { data: providers } = useAuthProviders();
   const search = Route.useSearch();
 
   // A successful provider round-trip lands back here; send the signed-in user on to their shelf, or back to the
@@ -68,26 +69,10 @@ function SignInRoute() {
       </header>
 
       <section className="rs-signin-card" aria-busy={isLoading}>
-        <div>
-          <span className="rs-eyebrow">{signInCopy.eyebrow}</span>
-          <h1 className="rs-display rs-signin-title">{signInCopy.title}</h1>
-          <p className="rs-signin-copy">{signInCopy.intro}</p>
-        </div>
-
-        <div className="rs-signin-providers">
-          {authProviders.map((provider) => (
-            <button
-              key={provider.id}
-              className="rs-provider-login rs-signin-provider"
-              data-provider={provider.id}
-              type="button"
-              onClick={() => startLogin(provider.id, returnUrl)}
-            >
-              <ProviderIcon provider={provider.id} size={22} />
-              {signInCopy.continueWith(provider.label)}
-            </button>
-          ))}
-        </div>
+        <SignInOptions
+          returnUrl={returnUrl}
+          providers={providers ?? defaultAuthProviders}
+        />
 
         {search.account_deleted ? (
           <p className="rs-signin-copy" role="status">

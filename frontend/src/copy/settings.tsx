@@ -162,7 +162,7 @@ export const settingsCopy = {
     collections:
       "your share links, and the collections you made, including for their collaborators",
     paidPlan: "your paid plan, which is cancelled straight away",
-    signIns: "your linked Discord, Twitch and Google sign-ins",
+    signIns: "your linked Discord, Twitch, Google and Apple sign-ins",
     confirm: (phrase: string) => (
       <>
         Type <strong>{phrase}</strong> to confirm
