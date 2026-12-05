@@ -1,0 +1,75 @@
+name: Mobile (Android)
+
+on:
+  pull_request:
+    paths:
+      - "mobile/android/**"
+      - "frontend/src/api-client/Reelshelf.json"
+      - ".github/workflows/mobile-android.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "mobile/android/**"
+      - "frontend/src/api-client/Reelshelf.json"
+      - ".github/workflows/mobile-android.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-android-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    name: Android
+    runs-on: ubuntu-latest
+    # A cold run takes about ten minutes; anything much longer is stuck.
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: mobile/android
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # openapi-generator-cli comes from the repository's dependencies, at the web client's version.
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+
+      - name: Install dependencies
+        working-directory: .
+        run: bun install --frozen-lockfile
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      # Caches Gradle and checks gradle-wrapper.jar against Gradle's published checksums.
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Check the Kotlin API client matches the OpenAPI document
+        run: |
+          ./scripts/generate-api-client.sh
+          git diff --exit-code -- .
+          test -z "$(git status --porcelain -- .)"
+
+      # The Android SDK is preinstalled on ubuntu-latest (ANDROID_HOME); AGP fetches any platform it lacks.
+      - name: Test, lint and build
+        run: ./gradlew :core:test :app:testDebugUnitTest :app:lintDebug :app:assembleDebug --stacktrace
+
+      - name: Upload reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-reports
+          path: |
+            mobile/android/*/build/reports/
+            mobile/android/*/build/test-results/
+          retention-days: 7

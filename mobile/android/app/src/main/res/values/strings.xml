@@ -1,0 +1,260 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Every word the app shows. House style: frontend/src/copy/README.md (British English, sentence case, no
+     exclamation marks, "permanently" and "can't be undone" on destructive actions). -->
+<resources>
+    <string name="app_name" translatable="false">Reelshelf</string>
+    <string name="share_target_label">Add to Reelshelf</string>
+
+    <!-- Common -->
+    <string name="action_try_again">Try again</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_save">Save</string>
+    <string name="action_back">Back</string>
+    <string name="action_close">Close</string>
+    <string name="action_undo">Undo</string>
+    <string name="action_done">Done</string>
+    <string name="saved">Saved.</string>
+    <plurals name="clip_count">
+        <item quantity="one">%1$s clip</item>
+        <item quantity="other">%1$s clips</item>
+    </plurals>
+
+    <!-- Sign-in -->
+    <string name="sign_in_eyebrow">Sign in or create an account</string>
+    <string name="sign_in_returning_eyebrow">Welcome back</string>
+    <string name="sign_in_title_start">Open your </string>
+    <string name="sign_in_title_emphasis">shelf</string>
+    <string name="sign_in_title_end">.</string>
+    <string name="sign_in_continue_with">Continue with %1$s</string>
+    <string name="sign_in_last_used">Last used</string>
+    <string name="sign_in_other_providers">or use another account</string>
+    <string name="sign_in_legal">By continuing you agree to the %1$s and %2$s.</string>
+    <string name="sign_in_terms">terms of service</string>
+    <string name="sign_in_privacy">privacy policy</string>
+    <string name="sign_in_finishing">Signing in…</string>
+    <string name="sign_in_failed">Sign-in didn\'t finish, so nothing changed. Try again.</string>
+    <string name="sign_in_suspended">This account has been suspended for breaking our terms of service. If you think we\'ve got that wrong, email support@reelshelf.app.</string>
+    <string name="sign_in_account_deleted">Your account has been deleted. We\'re removing its clips now.</string>
+    <string name="sign_in_unavailable">Reelshelf for Android isn\'t available for your account yet.</string>
+    <string name="sign_in_no_browser">There\'s no browser on this phone to sign in with.</string>
+
+    <!-- Onboarding -->
+    <string name="onboarding_username_eyebrow">Welcome to Reelshelf</string>
+    <string name="onboarding_username_title">Pick a username.</string>
+    <string name="onboarding_username_submit">Use this username</string>
+    <string name="onboarding_email_eyebrow">One more thing</string>
+    <string name="onboarding_email_title">Where should we reach you?</string>
+    <string name="onboarding_email_copy">Only for things about your account, like a new sign-in being linked or a warning before any clips are deleted. No newsletters.</string>
+    <string name="onboarding_email_submit">Use this address</string>
+    <string name="username_label">Username</string>
+    <string name="username_invalid">2 to 32 letters, numbers, underscores or full stops.</string>
+    <string name="username_taken">That username is taken.</string>
+    <string name="username_save_failed">Couldn\'t save that username.</string>
+    <string name="email_label">Email</string>
+    <string name="email_save_failed">Couldn\'t save that address.</string>
+
+    <!-- Update required -->
+    <string name="update_title">Update Reelshelf</string>
+    <string name="update_body">This version is too old to talk to Reelshelf. Update it to carry on; your clips and uploads are safe.</string>
+    <string name="update_open_store">Open Google Play</string>
+
+    <!-- Navigation -->
+    <string name="nav_shelf">Shelf</string>
+    <string name="nav_bin">Bin</string>
+    <string name="nav_settings">Settings</string>
+    <string name="add_clips">Add clips</string>
+
+    <!-- Shelf -->
+    <string name="shelf_title">Your shelf</string>
+    <string name="shelf_empty_title">Your shelf is empty</string>
+    <string name="shelf_empty_body">Add clips with the + button and their game joins the shelf.</string>
+    <string name="shelf_load_failed">Your library didn\'t load.</string>
+    <string name="shelf_igdb_credit">Game covers and data from IGDB</string>
+
+    <!-- Book -->
+    <string name="book_empty">No clips in this book yet</string>
+    <string name="book_load_failed">Your clips didn\'t load.</string>
+    <string name="book_any_legend">Any legend</string>
+    <string name="clip_processing">Processing</string>
+    <string name="clip_processing_percent">Processing %1$d%%</string>
+    <string name="clip_failed">Didn\'t process</string>
+    <string name="clip_still_processing">This clip is still processing. It\'ll play as soon as it\'s ready.</string>
+    <string name="clip_failed_detail">This clip couldn\'t be processed. Try uploading it again.</string>
+
+    <!-- Player -->
+    <string name="player_rename">Rename</string>
+    <string name="player_share">Share</string>
+    <string name="player_move_to_bin">Move to bin</string>
+    <string name="player_mute">Mute</string>
+    <string name="player_unmute">Unmute</string>
+    <string name="player_load_failed">This clip didn\'t load.</string>
+    <string name="rename_title">Rename clip</string>
+    <string name="rename_label">Title</string>
+    <string name="rename_failed">That didn\'t rename. Try again.</string>
+    <string name="share_sheet_title">Share clip</string>
+    <string name="share_link">Share link</string>
+    <string name="share_link_note">Anyone with the link can watch this clip.</string>
+    <string name="share_link_failed">The link wasn\'t made. Try again.</string>
+    <string name="share_making_link">Making a link…</string>
+    <string name="save_to_photos">Save to Photos</string>
+    <string name="saving_to_photos">Saving to Photos…</string>
+    <string name="saving_to_photos_percent">Saving to Photos… %1$d%%</string>
+    <string name="saved_to_photos">Saved to Photos.</string>
+    <string name="save_to_photos_failed">The clip didn\'t save. Try again.</string>
+
+    <!-- Bin -->
+    <string name="bin_title">Bin</string>
+    <string name="bin_intro">Deleted clips wait here for %1$s, then they\'re permanently deleted. They still count towards your plan until then.</string>
+    <plurals name="days">
+        <item quantity="one">%1$d day</item>
+        <item quantity="other">%1$d days</item>
+    </plurals>
+    <string name="bin_empty">The bin is empty.</string>
+    <string name="bin_load_failed">The bin didn\'t load.</string>
+    <string name="bin_restore">Put back</string>
+    <string name="bin_delete_now">Delete now…</string>
+    <string name="bin_empty_bin">Empty the bin…</string>
+    <string name="bin_selected">%1$s selected</string>
+    <string name="bin_select">Select %1$s</string>
+    <string name="bin_clear_selection">Clear</string>
+    <string name="bin_deletes_soon">Deleted within a day</string>
+    <plurals name="bin_deletes_in">
+        <item quantity="one">Deleted in %1$d day</item>
+        <item quantity="other">Deleted in %1$d days</item>
+    </plurals>
+    <string name="bin_confirm_empty_title">Empty the bin?</string>
+    <string name="bin_confirm_delete_title">Permanently delete %1$s?</string>
+    <string name="bin_confirm_body_one">This clip and its video will be permanently deleted. This can\'t be undone.</string>
+    <string name="bin_confirm_body_many">These clips and their videos will be permanently deleted. This can\'t be undone.</string>
+    <string name="bin_confirm">Permanently delete</string>
+    <string name="bin_restore_failed">Those clips weren\'t put back. Try again.</string>
+    <string name="bin_delete_failed">Some clips weren\'t deleted. They\'re still in the bin; try again.</string>
+    <string name="bin_held">%1$s can\'t be deleted right now and will stay in the bin.</string>
+    <string name="binned_one">Clip moved to the bin.</string>
+    <string name="bin_failed">Nothing was moved to the bin. Try again.</string>
+    <string name="restored">Clip put back.</string>
+    <string name="restored_many">%1$s put back.</string>
+    <string name="undo_failed">That clip wasn\'t put back. Put it back from the bin.</string>
+
+    <!-- Upload sheet -->
+    <string name="upload_title">Add clips</string>
+    <string name="upload_preparing">Getting your clips ready…</string>
+    <string name="upload_prepare_failed">Those clips couldn\'t be read. Try sharing them again.</string>
+    <string name="upload_book">Book</string>
+    <string name="upload_add_game">Add a game</string>
+    <string name="upload_search_games">Search games</string>
+    <string name="upload_search_failed">The search didn\'t work. Try again.</string>
+    <string name="upload_no_games">No games match.</string>
+    <string name="upload_add_game_failed">That game wasn\'t added. Try again.</string>
+    <string name="upload_pick_book">Pick a book for these clips.</string>
+    <string name="upload_trim">Trim</string>
+    <string name="upload_trimmed">Trimmed to %1$s</string>
+    <string name="upload_must_trim_too_long">Your plan keeps clips up to %1$s. Trim it to fit.</string>
+    <string name="upload_must_trim_budget">Your library has %1$s left. Trim it to fit.</string>
+    <string name="upload_library_full_title">Your library is full</string>
+    <string name="upload_library_full_body">Delete some clips to add more.</string>
+    <string name="upload_clip_library_full">No room left for this clip.</string>
+    <string name="upload_remove_clip">Remove %1$s</string>
+    <string name="upload_submit">Upload</string>
+    <plurals name="upload_submit_count">
+        <item quantity="one">Upload %1$s clip</item>
+        <item quantity="other">Upload %1$s clips</item>
+    </plurals>
+    <string name="upload_trimming">Trimming…</string>
+    <string name="upload_trim_failed">%1$s couldn\'t be trimmed. Try again.</string>
+    <string name="upload_plan_failed">Your plan didn\'t load. Try again.</string>
+    <string name="upload_queued">Uploading in the background.</string>
+    <string name="upload_signed_out">Sign in to Reelshelf to add clips.</string>
+    <string name="upload_open_app">Open Reelshelf</string>
+    <string name="trim_title">Trim clip</string>
+    <string name="trim_start">Start %1$s</string>
+    <string name="trim_end">End %1$s</string>
+    <string name="trim_length">%1$s of %2$s</string>
+    <string name="trim_play">Play selection</string>
+    <string name="trim_pause">Pause</string>
+
+    <!-- Upload notifications -->
+    <string name="notification_channel_uploads">Uploads</string>
+    <string name="notification_channel_uploads_description">Clips on their way to your library.</string>
+    <string name="notification_channel_results">Finished uploads</string>
+    <string name="notification_channel_results_description">What happened to each batch of clips.</string>
+    <string name="notification_uploading">Uploading %1$d of %2$d</string>
+    <string name="notification_preparing">Getting uploads ready…</string>
+    <plurals name="notification_uploaded">
+        <item quantity="one">%1$s clip uploaded</item>
+        <item quantity="other">%1$s clips uploaded</item>
+    </plurals>
+    <string name="notification_nothing_uploaded">No clips were uploaded</string>
+    <plurals name="notification_duplicates">
+        <item quantity="one">%1$s was already in your library</item>
+        <item quantity="other">%1$s were already in your library</item>
+    </plurals>
+    <plurals name="notification_too_long">
+        <item quantity="one">%1$s was too long for your plan</item>
+        <item quantity="other">%1$s were too long for your plan</item>
+    </plurals>
+    <plurals name="notification_library_full">
+        <item quantity="one">%1$s didn\'t fit: your library is full</item>
+        <item quantity="other">%1$s didn\'t fit: your library is full</item>
+    </plurals>
+    <plurals name="notification_failed">
+        <item quantity="one">%1$s didn\'t upload</item>
+        <item quantity="other">%1$s didn\'t upload</item>
+    </plurals>
+    <plurals name="notification_update_required">
+        <item quantity="one">%1$s needs a newer Reelshelf</item>
+        <item quantity="other">%1$s need a newer Reelshelf</item>
+    </plurals>
+
+    <!-- Settings -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_account">Account</string>
+    <string name="settings_appearance">Appearance</string>
+    <string name="settings_theme_system">System</string>
+    <string name="settings_theme_light">Light</string>
+    <string name="settings_theme_dark">Dark</string>
+    <string name="settings_colour_scheme">Colour scheme</string>
+    <string name="scheme_stacks">Stacks</string>
+    <string name="scheme_oxblood">Oxblood</string>
+    <string name="scheme_ink">Ink</string>
+    <string name="scheme_walnut">Walnut</string>
+    <string name="scheme_graphite">Graphite</string>
+    <string name="settings_colour_scheme_failed">Your colour scheme wasn\'t saved. Try again.</string>
+    <string name="settings_plan">Plan</string>
+    <string name="settings_plan_tier">%1$s plan</string>
+    <string name="settings_plan_minutes">%1$s of %2$s minutes</string>
+    <string name="settings_plan_unlimited">%1$s minutes · no limit</string>
+    <string name="settings_plan_window">%1$s of %2$s minutes added in the last 30 days</string>
+    <string name="settings_plan_load_failed">Your plan didn\'t load.</string>
+    <string name="settings_linked">Linked sign-ins</string>
+    <string name="settings_linked_load_failed">Your linked accounts didn\'t load.</string>
+    <string name="settings_linked_handle">%1$s · @%2$s</string>
+    <string name="settings_linked_primary">primary</string>
+    <string name="settings_unlink">Unlink</string>
+    <string name="settings_cant_unlink">Link another sign-in before removing this one</string>
+    <string name="settings_unlink_failed">That didn\'t unlink. Try again.</string>
+    <string name="settings_link">Link %1$s</string>
+    <string name="settings_linked_done">%1$s is now linked to your account.</string>
+    <string name="settings_link_already">%1$s was already linked.</string>
+    <string name="settings_link_failed">Linking didn\'t finish, so nothing changed.</string>
+    <string name="settings_link_provider_already_linked">Your account already has a sign-in from there. Unlink it first.</string>
+    <string name="settings_link_other_account">That sign-in already belongs to another Reelshelf account.</string>
+    <string name="settings_devices">Devices</string>
+    <string name="settings_devices_load_failed">Your devices didn\'t load.</string>
+    <string name="settings_device_current">This phone</string>
+    <string name="settings_device_last_used">Last used %1$s</string>
+    <string name="settings_device_remove">Remove</string>
+    <string name="settings_device_remove_failed">That device wasn\'t removed. Try again.</string>
+    <string name="settings_sign_out">Sign out</string>
+    <string name="settings_delete_account">Delete account…</string>
+    <string name="delete_title">Delete your account?</string>
+    <string name="delete_intro">This permanently deletes, and can\'t be undone:</string>
+    <string name="delete_clips">every clip you\'ve uploaded or imported, with its tags, detections and transcripts</string>
+    <string name="delete_collections">your share links, and the collections you made, including for their collaborators</string>
+    <string name="delete_paid_plan">your paid plan, which is cancelled straight away</string>
+    <string name="delete_sign_ins">your linked Discord, Twitch, Google and Apple sign-ins</string>
+    <string name="delete_confirm_label">Type %1$s to confirm</string>
+    <string name="delete_confirm_phrase" translatable="false">delete my account</string>
+    <string name="delete_submit">Permanently delete my account</string>
+    <string name="delete_failed">Your account couldn\'t be deleted. Try again.</string>
+</resources>
