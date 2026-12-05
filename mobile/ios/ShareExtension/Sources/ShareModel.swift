@@ -101,10 +101,7 @@ final class ShareModel {
     }
 
     func cancel() {
-        if let sheet {
-            removeStaged(except: [])
-            _ = sheet
-        }
+        removeStaged(except: [])
         context?.cancelRequest(withError: CocoaError(.userCancelled))
     }
 

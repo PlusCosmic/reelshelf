@@ -19,10 +19,19 @@ final class UploadCenter {
     /// Clips still on their way (not finished).
     var active: [UploadJob] { jobs.filter { !$0.isFinished } }
 
+    /// Wires the engine up as the app starts, before any scene: iOS may launch the app in the background only to
+    /// deliver upload events, and the batch notification must still go out then.
     func attach(client: Client) {
         let engine = UploadEngine(store: store, api: ClientUploadAPI(client: client), transfer: appSession)
         self.engine = engine
         configure(appSession)
+        Task {
+            await engine.setHandlers(
+                onBatchFinished: { summary in await UploadCenter.notify(summary) },
+                onChange: { [weak self] in await self?.reload() },
+                onStop: { _ in }
+            )
+        }
     }
 
     /// Wires a background session's results into the engine.
@@ -43,11 +52,6 @@ final class UploadCenter {
     func start() async {
         guard let engine, !started else { return }
         started = true
-        await engine.setHandlers(
-            onBatchFinished: { summary in await UploadCenter.notify(summary) },
-            onChange: { [weak self] in await self?.reload() },
-            onStop: { _ in }
-        )
         _ = sharedSessionForEvents()
         await engine.reconcile()
         await ReencodeWorker.run(store: store, engine: engine)

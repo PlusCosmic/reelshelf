@@ -108,8 +108,8 @@ public final class UploadJobStore: Sendable {
 
     private static func makeEncoder() -> JSONEncoder {
         let encoder = JSONEncoder()
-        // Seconds as a double, so dates read back exactly.
-        encoder.dateEncodingStrategy = .secondsSince1970
+        // Dates keep Foundation's own encoding (seconds since 2001 as a double), so they read back exactly.
+        encoder.dateEncodingStrategy = .deferredToDate
         encoder.outputFormatting = [.sortedKeys]
         return encoder
     }
@@ -117,7 +117,7 @@ public final class UploadJobStore: Sendable {
     private static func decode(_ url: URL) -> UploadJob? {
         guard let data = try? Data(contentsOf: url) else { return nil }
         let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .secondsSince1970
+        decoder.dateDecodingStrategy = .deferredToDate
         return try? decoder.decode(UploadJob.self, from: data)
     }
 
