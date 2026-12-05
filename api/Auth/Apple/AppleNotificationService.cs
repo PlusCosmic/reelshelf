@@ -1,3 +1,4 @@
+using Reelshelf.AppSessions;
 using Reelshelf.Email;
 using Reelshelf.Users;
 
@@ -12,6 +13,7 @@ public sealed class AppleNotificationService(
     IAppleAccountStore store,
     AccountLinkingService accountLinking,
     IAccountDeletionRequester accountDeletion,
+    IAppSessionRevoker appSessions,
     IEmailSender emailSender,
     IConfiguration configuration,
     ILogger<AppleNotificationService> logger)
@@ -41,7 +43,7 @@ public sealed class AppleNotificationService(
     /// <summary>
     /// The user stopped using Apple with Reelshelf, and Apple has revoked its tokens. An account with another sign-in
     /// simply loses Apple. One with only Apple keeps its identity, so signing in with the same Apple id again returns
-    /// to it, but drops the dead refresh token, and its owner is told how to get back in.
+    /// to it, but drops the dead refresh token and signs its phone apps out, and its owner is told how to get back in.
     /// </summary>
     public async Task HandleConsentRevoked(string appleSubject)
     {
@@ -58,8 +60,11 @@ public sealed class AppleNotificationService(
         }
 
         await store.UpdateIdentityTokens(identity.Id, tokens: null);
-        logger.LogInformation("Cleared the Apple tokens of account {UserId} after its owner stopped using Apple",
-            identity.UserId);
+        int signedOut = await appSessions.RevokeAllForUser(identity.UserId);
+        logger.LogInformation(
+            "Cleared the Apple tokens of account {UserId} and signed out {AppSessions} app sessions after its owner " +
+            "stopped using Apple",
+            identity.UserId, signedOut);
 
         UserStatements.UserRow? user = await store.GetUserById(identity.UserId);
         if (!string.IsNullOrEmpty(user?.Email))

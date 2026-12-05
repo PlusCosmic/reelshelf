@@ -18,6 +18,8 @@ export const featureFlagKeys = [
   "streaming-transcode",
   /** Sign in with Apple on the web: gates linking Apple in Settings per account and Apple on /sign-in once global. */
   "apple-sign-in",
+  /** The iOS and Android apps: signing in to them, and Settings → Devices listing the phones signed in. */
+  "mobile-app",
 ] as const;
 
 export type FeatureFlagKey = (typeof featureFlagKeys)[number];

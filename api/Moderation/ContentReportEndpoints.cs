@@ -51,9 +51,9 @@ public static class ContentReportEndpoints
             .AllowAnonymous()
             .RequireRateLimiting(RateLimitPolicies.ContentReport);
 
-        // The monitor app's device token works here too; RequirePermission keeps it to Admins.
+        // The site cookie or the monitor app's device token, never an app session (CookieOrMonitorDevice alone, with no
+        // default policy beside it); RequirePermission keeps it to Admins.
         RouteGroupBuilder admin = app.MapGroup("admin/reports")
-            .RequireAuthorization()
             .RequireAuthorization(AuthorizationPolicies.CookieOrMonitorDevice)
             .RequirePermission(Permissions.AdminReports);
 

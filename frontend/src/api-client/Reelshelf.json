@@ -26,11 +26,42 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "client",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "code_challenge",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "intent",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
           "404": {
             "description": "Not Found"
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         }
       }
@@ -4544,6 +4575,235 @@
           }
         }
       }
+    },
+    "/api/app/sessions": {
+      "post": {
+        "tags": [
+          "AppSessionEndpoints"
+        ],
+        "operationId": "CreateAppSession",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AppSessionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppSessionResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppAuthError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppAuthError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/app/sessions/apple": {
+      "post": {
+        "tags": [
+          "AppSessionEndpoints"
+        ],
+        "operationId": "CreateAppleAppSession",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AppleAppSessionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppSessionResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppAuthError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppAuthError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/app/sessions/current": {
+      "delete": {
+        "tags": [
+          "AppSessionEndpoints"
+        ],
+        "operationId": "SignOutCurrentAppSession",
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppAuthError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/app/links": {
+      "post": {
+        "tags": [
+          "AppSessionEndpoints"
+        ],
+        "operationId": "LinkAppIdentity",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AppLinkRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppLinkResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppAuthError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppAuthError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/app/links/apple": {
+      "post": {
+        "tags": [
+          "AppSessionEndpoints"
+        ],
+        "operationId": "LinkAppleFromApp",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AppleAppLinkRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppLinkResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppAuthError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppAuthError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -5308,6 +5568,155 @@
             ]
           },
           "delete_after": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "AppAuthError": {
+        "required": [
+          "error",
+          "message"
+        ],
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "AppleAppLinkRequest": {
+        "required": [
+          "identity_token",
+          "authorization_code",
+          "nonce",
+          "full_name"
+        ],
+        "type": "object",
+        "properties": {
+          "identity_token": {
+            "type": "string"
+          },
+          "authorization_code": {
+            "type": "string"
+          },
+          "nonce": {
+            "type": "string"
+          },
+          "full_name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "AppleAppSessionRequest": {
+        "required": [
+          "identity_token",
+          "authorization_code",
+          "nonce",
+          "full_name",
+          "device_name"
+        ],
+        "type": "object",
+        "properties": {
+          "identity_token": {
+            "type": "string"
+          },
+          "authorization_code": {
+            "type": "string"
+          },
+          "nonce": {
+            "type": "string"
+          },
+          "full_name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "device_name": {
+            "type": "string"
+          }
+        }
+      },
+      "AppLinkRequest": {
+        "required": [
+          "code",
+          "code_verifier"
+        ],
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "code_verifier": {
+            "type": "string"
+          }
+        }
+      },
+      "AppLinkResponse": {
+        "required": [
+          "provider",
+          "outcome"
+        ],
+        "type": "object",
+        "properties": {
+          "provider": {
+            "type": "string"
+          },
+          "outcome": {
+            "type": "string"
+          }
+        }
+      },
+      "AppSessionRequest": {
+        "required": [
+          "code",
+          "code_verifier",
+          "device_name"
+        ],
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "code_verifier": {
+            "type": "string"
+          },
+          "device_name": {
+            "type": "string"
+          }
+        }
+      },
+      "AppSessionResponse": {
+        "required": [
+          "token",
+          "session_id",
+          "client",
+          "device_name",
+          "created_at"
+        ],
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "client": {
+            "type": "string"
+          },
+          "device_name": {
+            "type": "string"
+          },
+          "created_at": {
             "type": "string",
             "format": "date-time"
           }
@@ -6944,7 +7353,9 @@
           "name",
           "created_at",
           "last_used_at",
-          "client"
+          "client",
+          "kind",
+          "is_current"
         ],
         "type": "object",
         "properties": {
@@ -6965,6 +7376,12 @@
           },
           "client": {
             "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "is_current": {
+            "type": "boolean"
           }
         }
       },
@@ -10958,6 +11375,9 @@
     },
     {
       "name": "DeviceEndpoints"
+    },
+    {
+      "name": "AppSessionEndpoints"
     }
   ]
 }

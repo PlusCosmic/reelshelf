@@ -208,7 +208,9 @@ public class BillingWebhookEndpointTests
             builder.Logging.ClearProviders();
             builder.Services.AddAuthentication("Test")
                 .AddScheme<AuthenticationSchemeOptions, TestAuthHandler>("Test", _ => { });
-            builder.Services.AddAuthorization();
+            // Billing is cookie-only; here the test scheme stands in for the cookie.
+            builder.Services.AddAuthorizationBuilder().AddPolicy(Reelshelf.Auth.AuthorizationPolicies.CookieOnly,
+                policy => policy.AddAuthenticationSchemes("Test").RequireAuthenticatedUser());
             builder.AddReelshelfRateLimiting();
             builder.Services.AddSingleton<IFeatureFlagEvaluator, NoFeatureFlagEvaluator>();
             builder.Services.AddSingleton<IFeatureFlagSubjects, StubSubjects>();

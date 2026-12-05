@@ -8,7 +8,7 @@ public static class ClipSummaryEndpoints
     {
         // Admin-only: summaries are search data, never shown to clip owners (ADR-0005), and every run is paid.
         RouteGroupBuilder group = app.MapGroup("clip-summary")
-            .RequireAuthorization()
+            .RequireAuthorization(AuthorizationPolicies.CookieOnly)
             .RequirePermission(Permissions.AdminUsers);
 
         group.MapGet("usage", GetUsage).WithName("GetClipSummaryUsage");

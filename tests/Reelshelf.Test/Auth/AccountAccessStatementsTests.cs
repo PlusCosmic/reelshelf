@@ -191,10 +191,13 @@ public class AccountAccessStatementsTests
             return new TestDatabase(connection, schema);
         }
 
-        /// <summary>Runs V50 and V52 as Evolve does, each in its own transaction.</summary>
+        /// <summary>Runs V50, V52 and V74 (suspending signs the phone apps out) as Evolve does, each in its own transaction.</summary>
         public async Task MigrateAsync()
         {
-            foreach (string file in new[] { "V50__database_backed_access.sql", "V52__clip_removal_and_suspension.sql" })
+            foreach (string file in new[]
+                     {
+                         "V50__database_backed_access.sql", "V52__clip_removal_and_suspension.sql", "V74__app_sessions.sql"
+                     })
             {
                 string sql = await File.ReadAllTextAsync(Path.Combine(RepositoryRoot(), "migrations", "db",
                     "migrations", file));

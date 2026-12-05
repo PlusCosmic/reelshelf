@@ -49,7 +49,8 @@ internal sealed class DeviceApi : IAsyncDisposable
 
     public IServiceProvider Services => _app.Services;
 
-    public static async Task<DeviceApi> StartAsync(IDictionary<string, string?>? settings = null)
+    public static async Task<DeviceApi> StartAsync(IDictionary<string, string?>? settings = null,
+        Action<IServiceCollection>? configureServices = null)
     {
         DefaultTypeMap.MatchNamesWithUnderscores = true;
         string schema = $"device_test_{Guid.NewGuid():N}";
@@ -96,6 +97,8 @@ internal sealed class DeviceApi : IAsyncDisposable
             ["R2:MediaBaseUrl"] = FakeR2Client.Options.MediaBaseUrl,
             ["FrontendOrigin"] = "https://reelshelf.test",
             ["FeatureFlags:Overrides:desktop-uploader"] = "true",
+            // The app sign-in tests redeem many codes from one address.
+            ["AppSessions:SignInsPerMinute"] = "10000",
             ["Bin:SweepEnabled"] = "false"
         };
         foreach ((string key, string? value) in settings ?? new Dictionary<string, string?>())
@@ -117,6 +120,7 @@ internal sealed class DeviceApi : IAsyncDisposable
 
         FakeR2Client r2 = new();
         builder.Services.AddSingleton(r2.Storage());
+        configureServices?.Invoke(builder.Services);
 
         WebApplication app = builder.Build();
         app.UseReelshelfApi();
@@ -183,13 +187,47 @@ internal sealed class DeviceApi : IAsyncDisposable
         return $"{options.Cookie.Name}={options.TicketDataFormat.Protect(ticket)}";
     }
 
+    /// <summary>
+    /// The value of the external cookie a provider's callback leaves before <c>/auth/post-login-redirect</c>, for an
+    /// identity with the given challenge <paramref name="items"/> (as the sign-in's protected properties carry them).
+    /// </summary>
+    public string ExternalCookieFor(string provider, string providerUserId, string username,
+        IDictionary<string, string?> items, string? email = null)
+    {
+        CookieAuthenticationOptions options = _app.Services
+            .GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>()
+            .Get(Reelshelf.Auth.AuthenticationSetup.ExternalScheme);
+        List<Claim> claims =
+        [
+            new(ClaimTypes.NameIdentifier, providerUserId),
+            new(ClaimTypes.Name, username)
+        ];
+        if (email is not null)
+        {
+            claims.Add(new Claim(Reelshelf.Auth.AuthenticationSetup.EmailClaim, email));
+        }
+
+        AuthenticationProperties properties = new(new Dictionary<string, string?>(items)
+        {
+            [Reelshelf.Auth.AuthenticationSetup.ProviderItem] = provider
+        });
+        AuthenticationTicket ticket = new(new ClaimsPrincipal(new ClaimsIdentity(claims, provider)), properties,
+            Reelshelf.Auth.AuthenticationSetup.ExternalScheme);
+        return $"{options.Cookie.Name}={options.TicketDataFormat.Protect(ticket)}";
+    }
+
     public async Task<HttpResponseMessage> SendAsync(HttpMethod method, string path, Guid? cookieUser = null,
-        string? deviceToken = null, object? json = null, string? client = null)
+        string? deviceToken = null, object? json = null, string? client = null, string? cookie = null)
     {
         HttpRequestMessage request = new(method, path);
         if (cookieUser is { } userId)
         {
             request.Headers.Add("Cookie", CookieFor(userId));
+        }
+
+        if (cookie is not null)
+        {
+            request.Headers.Add("Cookie", cookie);
         }
 
         if (deviceToken is not null)

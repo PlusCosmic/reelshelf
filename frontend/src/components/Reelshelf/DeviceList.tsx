@@ -7,10 +7,17 @@ import type { DeviceSummary } from "@/shared/services/devices";
 const copy = deviceCopy.devices;
 
 /**
- * Settings → Devices (W2): the computers running the desktop uploader or the monitor app, each saying which, each removable after an inline confirmation,
- * and the link to the uploader's Store listing.
+ * Settings → Devices (W2): the computers running the desktop uploader or the monitor app and the phones signed in to the
+ * iOS or Android app, each saying which, each removable after an inline confirmation, and (with the desktop-uploader
+ * flag) the link to the uploader's Store listing.
  */
-export function DeviceList({ now }: { now?: Date }) {
+export function DeviceList({
+  now,
+  showUploaderLink,
+}: {
+  now?: Date;
+  showUploaderLink: boolean;
+}) {
   const devices = useDevices();
 
   return (
@@ -33,12 +40,14 @@ export function DeviceList({ now }: { now?: Date }) {
           ))}
         </ul>
       ) : null}
-      <p className="rs-sidebar-copy">
-        {copy.store}{" "}
-        <a href={uploaderStoreUrl} target="_blank" rel="noopener noreferrer">
-          {copy.storeLink}
-        </a>
-      </p>
+      {showUploaderLink ? (
+        <p className="rs-sidebar-copy">
+          {copy.store}{" "}
+          <a href={uploaderStoreUrl} target="_blank" rel="noopener noreferrer">
+            {copy.storeLink}
+          </a>
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -67,7 +76,7 @@ function DeviceRow({ device, now }: { device: DeviceSummary; now?: Date }) {
         </span>
         {confirming ? (
           <span className="rs-device-confirm" role="alert">
-            {copy.confirm(device.name)}
+            {copy.confirm(device.name, device.client)}
           </span>
         ) : null}
         {failed ? (

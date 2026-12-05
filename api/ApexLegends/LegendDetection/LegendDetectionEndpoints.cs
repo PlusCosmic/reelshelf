@@ -11,7 +11,7 @@ public static class LegendDetectionEndpoints
     {
         // Admin-only endpoints: mutating labels, queueing manual/backfill runs, archiving, deleting evals, setting prices.
         RouteGroupBuilder adminGroup = app.MapGroup("legend-detection")
-            .RequireAuthorization()
+            .RequireAuthorization(AuthorizationPolicies.CookieOnly)
             .RequirePermission(Permissions.AdminUsers);
 
         adminGroup.MapGet("clips", GetClipsForReview).WithName("GetLegendDetectionReviewClips");

@@ -45,6 +45,10 @@ public class AccountDeletionStatements(NpgsqlConnection connection) : IAccountDe
         // in with them again creates a new, empty account.
         await connection.ExecuteAsync("DELETE FROM user_identity WHERE user_id = @userId", new { userId }, transaction);
 
+        // The phone apps are signed out with it. Their scheme refuses an account being deleted anyway; revoking also lets
+        // the sweep delete the sessions.
+        await connection.ExecuteAsync(AppSessions.AppSessionStatements.RevokeAllForUserSql, new { userId }, transaction);
+
         await transaction.CommitAsync();
         return new AccountDeletionRequest(emails[0], QueuedTokenRevocation: queued > 0);
     }

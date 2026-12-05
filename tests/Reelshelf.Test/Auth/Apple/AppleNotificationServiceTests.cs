@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
+using Reelshelf.AppSessions;
 using Reelshelf.Auth.Apple;
 using Reelshelf.Email;
 using Reelshelf.Users;
@@ -23,6 +24,7 @@ public class AppleNotificationServiceTests
         Assert.Empty(test.Store.QueuedRevocations);
         Assert.Empty(test.Sender.Sent);
         Assert.Empty(test.Deletion.Requests);
+        Assert.Empty(test.AppSessions.RevokedFor);
     }
 
     [Fact]
@@ -42,6 +44,8 @@ public class AppleNotificationServiceTests
         Assert.Contains("https://reelshelf.example/settings", message.Text);
         Assert.Empty(test.Deletion.Requests);
         Assert.Equal(user, test.Store.Identities[identity].UserId);
+        // Its phone apps are signed out: Apple no longer vouches for the person holding them.
+        Assert.Equal([user], test.AppSessions.RevokedFor);
 
         // Without an account email there's no one to tell.
         Harness noEmail = new();
@@ -120,12 +124,13 @@ public class AppleNotificationServiceTests
             IConfiguration configuration = new ConfigurationBuilder()
                 .AddInMemoryCollection(new Dictionary<string, string?> { ["FrontendOrigin"] = "https://reelshelf.example/" })
                 .Build();
-            Service = new AppleNotificationService(Store, new AccountLinkingService(Store), Deletion, Sender, configuration,
-                NullLogger<AppleNotificationService>.Instance);
+            Service = new AppleNotificationService(Store, new AccountLinkingService(Store), Deletion, AppSessions, Sender,
+                configuration, NullLogger<AppleNotificationService>.Instance);
         }
 
         public FakeStore Store { get; } = new();
         public FakeDeletion Deletion { get; } = new();
+        public FakeAppSessions AppSessions { get; } = new();
         public FakeSender Sender { get; } = new();
         public AppleNotificationService Service { get; }
 
@@ -216,6 +221,17 @@ public class AppleNotificationServiceTests
         {
             public Task CommitAsync() => Task.CompletedTask;
             public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        }
+    }
+
+    private sealed class FakeAppSessions : IAppSessionRevoker
+    {
+        public List<Guid> RevokedFor { get; } = [];
+
+        public Task<int> RevokeAllForUser(Guid userId)
+        {
+            RevokedFor.Add(userId);
+            return Task.FromResult(1);
         }
     }
 

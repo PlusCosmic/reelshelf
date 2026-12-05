@@ -57,7 +57,7 @@ public sealed class DeviceTokenAuthentication(
             return AuthenticateResult.Fail("Unknown or revoked device token");
         }
 
-        string? clientVersion = ClientVersion(Request.Headers[ClientHeader].ToString());
+        string? clientVersion = ReadClientVersion(Request.Headers[ClientHeader].ToString());
         if (row.LastUsedAt < DateTimeOffset.UtcNow - deviceOptions.CurrentValue.LastUsedPrecision)
         {
             await statements.MarkUsed(row.Id, clientVersion ?? row.ClientVersion);
@@ -84,7 +84,8 @@ public sealed class DeviceTokenAuthentication(
     public static Guid? DeviceId(ClaimsPrincipal user) =>
         Guid.TryParse(user.FindFirst(DeviceIdClaim)?.Value, out Guid id) ? id : null;
 
-    private static string? ClientVersion(string header)
+    /// <summary>The <see cref="ClientHeader"/> as stored: trimmed, capped, null when blank.</summary>
+    internal static string? ReadClientVersion(string header)
     {
         string trimmed = header.Trim();
         return trimmed.Length == 0 ? null : trimmed[..Math.Min(trimmed.Length, MaxClientVersionLength)];

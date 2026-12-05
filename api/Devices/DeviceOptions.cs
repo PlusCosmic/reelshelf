@@ -33,3 +33,27 @@ public sealed class UploaderOptions
     /// </summary>
     public string MinimumVersion { get; set; } = "0.0";
 }
+
+/// <summary>The iOS app as a client of the API (<c>Ios:*</c>).</summary>
+public sealed class IosAppOptions
+{
+    public const string SectionName = "Ios";
+
+    /// <summary>
+    /// The oldest iOS app version the API serves; a request from an older one (<c>X-Reelshelf-Client:
+    /// ios/&lt;version&gt;</c>) answers 426. The default refuses nothing.
+    /// </summary>
+    public string MinimumVersion { get; set; } = "0.0";
+}
+
+/// <summary>The Android app as a client of the API (<c>Android:*</c>).</summary>
+public sealed class AndroidAppOptions
+{
+    public const string SectionName = "Android";
+
+    /// <summary>
+    /// The oldest Android app version the API serves; a request from an older one (<c>X-Reelshelf-Client:
+    /// android/&lt;version&gt;</c>) answers 426. The default refuses nothing.
+    /// </summary>
+    public string MinimumVersion { get; set; } = "0.0";
+}

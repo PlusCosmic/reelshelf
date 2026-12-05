@@ -10,6 +10,7 @@ using Microsoft.OpenApi;
 using Npgsql;
 using Reelshelf.ApexLegends;
 using Reelshelf.ApexLegends.LegendDetection;
+using Reelshelf.AppSessions;
 using Reelshelf.Auth;
 using Reelshelf.Auth.Apple;
 using Reelshelf.Billing;
@@ -95,7 +96,7 @@ internal static class ReelshelfApiConfiguration
 
         app.UseExceptionHandler();
         app.UseCors();
-        // An uploader too old for this API is told so before anything else runs (ADR-0010).
+        // An uploader or phone app too old for this API is told so before anything else runs (ADR-0010).
         app.UseClientVersionGate();
         app.UseAuthentication();
         app.UseAuthorization();
@@ -108,6 +109,8 @@ internal static class ReelshelfApiConfiguration
     {
         // Auth endpoints stay at root level (not under /api) for OAuth callback compatibility.
         app.MapAuthEndpoints(app.Configuration);
+        // The phone apps' association files, at the root where Apple and Android look for them.
+        app.MapWellKnownEndpoints();
 
         RouteGroupBuilder apiGroup = app.MapGroup("/api");
         apiGroup.MapAuthApiEndpoints();
@@ -134,6 +137,7 @@ internal static class ReelshelfApiConfiguration
         apiGroup.MapDiscordActivityEndpoints();
         apiGroup.MapWorkerEndpoints();
         apiGroup.MapDeviceEndpoints();
+        apiGroup.MapAppSessionEndpoints();
         apiGroup.MapPlaybackEndpoints();
 
         // OpenAPI is useful during development and explicit client-generation jobs, but should not be public by default.
@@ -284,6 +288,9 @@ internal static class ReelshelfApiConfiguration
         builder.AddLegendEvalAuthentication();
         // The desktop uploader's device tokens (ADR-0010), accepted only where CookieOrDevice is required.
         builder.AddDevices();
+        // The iOS and Android apps' sessions, and every authorization policy: the default accepts the cookie or an app
+        // session.
+        builder.AddAppSessions();
         builder.AddReelshelfRateLimiting();
     }
 

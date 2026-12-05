@@ -8,10 +8,22 @@ namespace Reelshelf.Devices;
 /// <param name="Client">The app asking: <c>uploader</c> or <c>monitor</c> (<see cref="DeviceClients"/>).</param>
 public sealed record DeviceAuthorizationRequest(string DeviceName, DateTimeOffset ExpiresAt, string Client);
 
-/// <summary>A device signed in to the account, as Settings → Devices lists it.</summary>
-/// <param name="Client">The app it signed in: <c>uploader</c> or <c>monitor</c> (<see cref="DeviceClients"/>).</param>
+/// <summary>A desktop app or phone signed in to the account, as Settings → Devices lists it.</summary>
+/// <param name="Client">
+/// The app it signed in: <c>uploader</c> or <c>monitor</c> (<see cref="DeviceClients"/>) for a device token, <c>ios</c>
+/// or <c>android</c> (<see cref="AppSessions.AppClients"/>) for an app session.
+/// </param>
+/// <param name="Kind">What signed it in: a <c>device</c> token (ADR-0010) or an <c>app_session</c>.</param>
+/// <param name="IsCurrent">Whether it is the device asking, when an app lists its own account's devices.</param>
 public sealed record DeviceSummary(Guid Id, string Name, DateTimeOffset CreatedAt, DateTimeOffset LastUsedAt,
-    string Client);
+    string Client, string Kind, bool IsCurrent);
+
+/// <summary>The kinds of sign-in Settings → Devices lists.</summary>
+public static class DeviceKinds
+{
+    public const string Device = "device";
+    public const string AppSession = "app_session";
+}
 
 /// <summary>What deciding a sign-in request did.</summary>
 public enum DeviceDecisionOutcome
@@ -181,7 +193,8 @@ public sealed class DeviceStatements(NpgsqlConnection connection)
             WHERE app_user_id = @userId AND revoked_at IS NULL
             ORDER BY created_at DESC, id
             """, new { userId }))
-            .Select(row => new DeviceSummary(row.Id, row.Name, row.CreatedAt, row.LastUsedAt, row.Client))
+            .Select(row => new DeviceSummary(row.Id, row.Name, row.CreatedAt, row.LastUsedAt, row.Client,
+                DeviceKinds.Device, IsCurrent: false))
             .ToList();
     }
 
