@@ -249,9 +249,9 @@ a {
 }
 
 /*
- * Bookcases in the margins beside the hero: packed against the window's edges below the header,
- * sizing to the hero clearance rather than the wider shelf card below, and scaling down on narrower
- * viewports so a few spines always frame the page without crowding the content.
+ * Bookcases in the margins beside the hero on laptop and desktop screens (960px and up): packed
+ * against the window's edges below the header and sized to the hero clearance rather than the wider
+ * shelf card below.
  */
 .rs-landing-sides {
   position: absolute;
@@ -365,39 +365,13 @@ a {
 @media (max-width: 1100px) {
   .rs-landing-side {
     --side-scale: 0.85;
-    width: clamp(72px, calc((100% - 780px) / 2), 136px);
+    width: clamp(88px, calc((100% - 780px) / 2), 136px);
   }
 }
 
-@media (max-width: 900px) {
+@media (max-width: 959px) {
   .rs-landing-sides {
-    height: 760px;
-  }
-
-  .rs-landing-side {
-    --side-scale: 0.68;
-    width: clamp(56px, 11vw, 108px);
-    padding-top: 100px;
-    opacity: 0.55;
-    mask-image:
-      linear-gradient(var(--side-fade), #000 0%, transparent),
-      linear-gradient(#000 420px, transparent);
-  }
-}
-
-@media (max-width: 600px) {
-  .rs-landing-sides {
-    height: 620px;
-  }
-
-  .rs-landing-side {
-    --side-scale: 0.48;
-    width: clamp(38px, 11vw, 60px);
-    padding-top: 88px;
-    opacity: 0.35;
-    mask-image:
-      linear-gradient(var(--side-fade), #000 0%, transparent),
-      linear-gradient(#000 320px, transparent);
+    display: none;
   }
 }
 
@@ -6604,10 +6578,21 @@ html:has(.rs-library-route) {
 }
 
 @media (max-width: 600px) {
+  .rs-landing-hero {
+    padding-bottom: 36px;
+  }
+
   .rs-landing-previews {
     height: 140px;
     transform: scale(0.6);
     transform-origin: top center;
+  }
+
+  .rs-landing-shelf-demo {
+    margin: 0 -16px;
+    border-left: 0;
+    border-right: 0;
+    border-radius: 0;
   }
 }
 
