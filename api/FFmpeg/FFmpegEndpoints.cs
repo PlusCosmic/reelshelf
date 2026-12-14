@@ -43,7 +43,7 @@ public static class FFmpegEndpoints
 
         // Only videos the caller may view can be downloaded; a video id alone is not an entitlement.
         ClipsStatements.ClipRow? clip = await clipsStatements.GetClipByVideoId(videoId);
-        if (clip is null || (clip.OwnerId != user.Id && !await clipsStatements.UserCanAccessClip(clip.Id, user.Id)))
+        if (clip is null || clip.OwnerId != user.Id)
         {
             return TypedResults.NotFound("Video not found");
         }

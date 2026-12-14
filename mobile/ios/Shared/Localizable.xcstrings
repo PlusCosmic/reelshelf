@@ -485,17 +485,6 @@
         }
       }
     },
-    "deleteAccount.collections": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "your share links, and the collections you made, including for their collaborators"
-          }
-        }
-      }
-    },
     "deleteAccount.confirm": {
       "extractionState": "manual",
       "localizations": {
@@ -547,6 +536,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "your paid plan, which is cancelled straight away"
+          }
+        }
+      }
+    },
+    "deleteAccount.shareLinks": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "your share links"
           }
         }
       }

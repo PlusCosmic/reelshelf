@@ -372,15 +372,6 @@ function TwitchClipCard({
         <div className="rs-twitch-card-status">
           <TwitchStatusBadge status={row.status} />
           {row.error ? <small>{row.error}</small> : null}
-          {row.status === "saved" && row.sessionPlaylistId ? (
-            <Link
-              className="rs-bulk-session-link"
-              to="/collections/$playlistId"
-              params={{ playlistId: row.sessionPlaylistId }}
-            >
-              {twitchImportCopy.card.openCollection}
-            </Link>
-          ) : null}
           {row.status === "error" ? (
             <Button size="sm" onClick={onRetry}>
               {twitchImportCopy.card.retry}

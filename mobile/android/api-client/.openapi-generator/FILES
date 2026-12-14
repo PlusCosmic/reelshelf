@@ -19,7 +19,6 @@ src/main/kotlin/app/reelshelf/api/apis/OpsEndpointsApi.kt
 src/main/kotlin/app/reelshelf/api/apis/OverLimitEndpointsApi.kt
 src/main/kotlin/app/reelshelf/api/apis/PlanEndpointsApi.kt
 src/main/kotlin/app/reelshelf/api/apis/PlaybackEndpointsApi.kt
-src/main/kotlin/app/reelshelf/api/apis/PlaylistEndpointsApi.kt
 src/main/kotlin/app/reelshelf/api/apis/SharedClipsEndpointsApi.kt
 src/main/kotlin/app/reelshelf/api/apis/TwitchClipsEndpointsApi.kt
 src/main/kotlin/app/reelshelf/api/apis/UserEndpointsApi.kt
@@ -54,8 +53,6 @@ src/main/kotlin/app/reelshelf/api/models/ActivityMedia.kt
 src/main/kotlin/app/reelshelf/api/models/ActivityParticipantResponse.kt
 src/main/kotlin/app/reelshelf/api/models/ActivitySessionResponse.kt
 src/main/kotlin/app/reelshelf/api/models/ActivityTokenRequest.kt
-src/main/kotlin/app/reelshelf/api/models/AddClipToPlaylistRequest.kt
-src/main/kotlin/app/reelshelf/api/models/AddCollaboratorRequest.kt
 src/main/kotlin/app/reelshelf/api/models/AddCustomCategoryRequest.kt
 src/main/kotlin/app/reelshelf/api/models/AddGameFromIgdbRequest.kt
 src/main/kotlin/app/reelshelf/api/models/AddTagRequest.kt
@@ -109,8 +106,6 @@ src/main/kotlin/app/reelshelf/api/models/CompletedUpload.kt
 src/main/kotlin/app/reelshelf/api/models/CompletedUploadPart.kt
 src/main/kotlin/app/reelshelf/api/models/ContentReportRequest.kt
 src/main/kotlin/app/reelshelf/api/models/CreateClipResponse.kt
-src/main/kotlin/app/reelshelf/api/models/CreateGamingSessionPlaylistRequest.kt
-src/main/kotlin/app/reelshelf/api/models/CreatePlaylistRequest.kt
 src/main/kotlin/app/reelshelf/api/models/CurrentUserResponse.kt
 src/main/kotlin/app/reelshelf/api/models/DeleteAccountRequest.kt
 src/main/kotlin/app/reelshelf/api/models/DeleteBinnedClipsRequest.kt
@@ -125,7 +120,6 @@ src/main/kotlin/app/reelshelf/api/models/DeviceSummary.kt
 src/main/kotlin/app/reelshelf/api/models/DeviceTokenError.kt
 src/main/kotlin/app/reelshelf/api/models/DeviceTokenRequest.kt
 src/main/kotlin/app/reelshelf/api/models/DeviceTokenResponse.kt
-src/main/kotlin/app/reelshelf/api/models/EnsureGamingSessionPlaylistRequest.kt
 src/main/kotlin/app/reelshelf/api/models/FeatureFlagsResponse.kt
 src/main/kotlin/app/reelshelf/api/models/FindDuplicateVideosRequest.kt
 src/main/kotlin/app/reelshelf/api/models/FindDuplicateVideosResponse.kt
@@ -199,21 +193,12 @@ src/main/kotlin/app/reelshelf/api/models/PlanOfferPrice.kt
 src/main/kotlin/app/reelshelf/api/models/PlanSubscription.kt
 src/main/kotlin/app/reelshelf/api/models/PlaybackFallbackRequest.kt
 src/main/kotlin/app/reelshelf/api/models/PlaybackSource.kt
-src/main/kotlin/app/reelshelf/api/models/Playlist.kt
-src/main/kotlin/app/reelshelf/api/models/PlaylistClip.kt
-src/main/kotlin/app/reelshelf/api/models/PlaylistCollaborator.kt
-src/main/kotlin/app/reelshelf/api/models/PlaylistGameCount.kt
-src/main/kotlin/app/reelshelf/api/models/PlaylistPerson.kt
-src/main/kotlin/app/reelshelf/api/models/PlaylistPreviewClip.kt
-src/main/kotlin/app/reelshelf/api/models/PlaylistSummary.kt
-src/main/kotlin/app/reelshelf/api/models/PlaylistWithDetails.kt
 src/main/kotlin/app/reelshelf/api/models/PresignUploadPartsRequest.kt
 src/main/kotlin/app/reelshelf/api/models/PresignedUploadPart.kt
 src/main/kotlin/app/reelshelf/api/models/PresignedUploadParts.kt
 src/main/kotlin/app/reelshelf/api/models/QueueClipSummaryRunRequest.kt
 src/main/kotlin/app/reelshelf/api/models/QueueClipTranscriptionRunRequest.kt
 src/main/kotlin/app/reelshelf/api/models/QueueLegendDetectionRunRequest.kt
-src/main/kotlin/app/reelshelf/api/models/ReorderPlaylistClipsRequest.kt
 src/main/kotlin/app/reelshelf/api/models/ResolveContentReportRequest.kt
 src/main/kotlin/app/reelshelf/api/models/RestoreClipsRequest.kt
 src/main/kotlin/app/reelshelf/api/models/RoomTokenResponse.kt
@@ -235,7 +220,6 @@ src/main/kotlin/app/reelshelf/api/models/TopTag.kt
 src/main/kotlin/app/reelshelf/api/models/TwitchClipSummary.kt
 src/main/kotlin/app/reelshelf/api/models/TwitchClipsResponse.kt
 src/main/kotlin/app/reelshelf/api/models/TwitchClipsState.kt
-src/main/kotlin/app/reelshelf/api/models/UpdatePlaylistRequest.kt
 src/main/kotlin/app/reelshelf/api/models/UpdateTitleRequest.kt
 src/main/kotlin/app/reelshelf/api/models/UploadTarget.kt
 src/main/kotlin/app/reelshelf/api/models/UploadedPart.kt

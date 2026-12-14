@@ -231,7 +231,7 @@ struct DeleteAccountView: View {
                 Text(L10n.deleteAccountTitle).font(Typography.display)
                 Text(L10n.deleteAccountIntro)
                 VStack(alignment: .leading, spacing: 8) {
-                    ForEach([L10n.deleteAccountClips, L10n.deleteAccountCollections, L10n.deleteAccountPlan, L10n.deleteAccountSignIns], id: \.self) { line in
+                    ForEach([L10n.deleteAccountClips, L10n.deleteAccountShareLinks, L10n.deleteAccountPlan, L10n.deleteAccountSignIns], id: \.self) { line in
                         Label(line, systemImage: "minus").labelStyle(BulletLabelStyle())
                     }
                 }

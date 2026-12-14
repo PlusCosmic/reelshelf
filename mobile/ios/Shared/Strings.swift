@@ -314,7 +314,7 @@ enum L10n {
     static var deleteAccountTitle: String { String(localized: "deleteAccount.title", defaultValue: "Delete your account?") }
     static var deleteAccountIntro: String { String(localized: "deleteAccount.intro", defaultValue: "This permanently deletes, and can't be undone:") }
     static var deleteAccountClips: String { String(localized: "deleteAccount.clips", defaultValue: "every clip you've uploaded or imported, with its tags, detections and transcripts") }
-    static var deleteAccountCollections: String { String(localized: "deleteAccount.collections", defaultValue: "your share links, and the collections you made, including for their collaborators") }
+    static var deleteAccountShareLinks: String { String(localized: "deleteAccount.shareLinks", defaultValue: "your share links") }
     static var deleteAccountPlan: String { String(localized: "deleteAccount.plan", defaultValue: "your paid plan, which is cancelled straight away") }
     static var deleteAccountSignIns: String { String(localized: "deleteAccount.signIns", defaultValue: "your linked Discord, Twitch, Google and Apple sign-ins") }
     static func deleteAccountConfirm(_ phrase: String) -> String { String(localized: "deleteAccount.confirm", defaultValue: "Type \(phrase) to confirm") }

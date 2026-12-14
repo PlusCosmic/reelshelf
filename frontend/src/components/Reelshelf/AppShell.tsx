@@ -78,12 +78,6 @@ export function AppShell({ user }: { user: CurrentUser }) {
           <Link to="/" className={active("/") ? "active" : undefined}>
             {shellCopy.nav.library}
           </Link>
-          <Link
-            to="/collections"
-            className={active("/collections") ? "active" : undefined}
-          >
-            {shellCopy.nav.collections}
-          </Link>
         </Nav>
       }
       actions={

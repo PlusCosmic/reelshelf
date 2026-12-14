@@ -1,6 +1,4 @@
 import { useQuery } from "@tanstack/react-query";
-import { fetchPlaylists } from "@/shared/services/playlists";
-import type { PlaylistSummary } from "@/api-client";
 import { fetchClipLibrary } from "@/shared/services/clips";
 
 const emptyTotals = {
@@ -25,19 +23,5 @@ export function useLibraryData() {
     binnedCount: libraryQuery.data?.binnedCount ?? 0,
     isLoading: libraryQuery.isLoading,
     isError: libraryQuery.isError,
-  };
-}
-
-export function usePlaylistsData() {
-  const playlistsQuery = useQuery({
-    queryKey: ["playlists"],
-    queryFn: fetchPlaylists,
-    staleTime: 30_000,
-  });
-
-  return {
-    playlists: (playlistsQuery.data ?? []) as PlaylistSummary[],
-    isLoading: playlistsQuery.isLoading,
-    isError: playlistsQuery.isError,
   };
 }

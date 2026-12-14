@@ -18,11 +18,9 @@ export type BulkUploadRow = {
   createdAt: Date;
   sessionDate: string;
   tags: string[];
-  playlistId: string | null;
   progress: number;
   bytesUploaded: number;
   md5Hash: string | null;
-  sessionPlaylistId: string | null;
   uploadedClipId: string | null;
   uploadedVideoId: string | null;
   error: string | null;
@@ -118,11 +116,9 @@ export function buildBulkUploadQueue(
       createdAt,
       sessionDate,
       tags: [],
-      playlistId: null,
       progress: 0,
       bytesUploaded: 0,
       md5Hash: null,
-      sessionPlaylistId: null,
       uploadedClipId: null,
       uploadedVideoId: null,
       error: null,
@@ -313,13 +309,6 @@ export function applyTagsToSelectedRows(rows: BulkUploadRow[], tags: string[]) {
       tags: normalizeTags([...row.tags, ...normalizedTags]).slice(0, 5),
     };
   });
-}
-
-export function setSelectedRowsPlaylist(
-  rows: BulkUploadRow[],
-  playlistId: string | null,
-) {
-  return rows.map((row) => (row.selected ? { ...row, playlistId } : row));
 }
 
 function normalizeTags(tags: string[]) {

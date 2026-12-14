@@ -66,8 +66,7 @@ function refreshAfterBinChange(
 ) {
   invalidateClipCollections(queryClient);
   void queryClient.invalidateQueries({ queryKey: binQueryKey });
-  // Collections leave binned clips out, and a clip's page says whether it is in the bin.
-  void queryClient.invalidateQueries({ queryKey: ["playlists"] });
+  // A clip's page says whether it is in the bin.
   void queryClient.invalidateQueries({ queryKey: planQueryKey });
   for (const clipId of clipIds) {
     void queryClient.invalidateQueries({

@@ -53,9 +53,9 @@ export const landingCopy = {
         title: "Sessions by night",
         copy: "One game, one evening, kept together.",
       },
-      collections: {
-        title: "Collections with friends",
-        copy: "Set the order, then let your friends add theirs.",
+      download: {
+        title: "Nothing gets stuck here",
+        copy: "Download any clip back to your computer whenever you like.",
       },
       watchRoom: {
         title: "Watch together on Discord",

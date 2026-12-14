@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Clip, PlaylistWithDetails } from "@/api-client";
+import type { Clip } from "@/api-client";
 import { ClipPlayerPage } from "./ClipPlayerPage";
 
 const mocks = vi.hoisted(() => ({
@@ -12,7 +12,6 @@ const mocks = vi.hoisted(() => ({
   markViewed: vi.fn(),
   bin: vi.fn(async (target: { clipIds: string[] }) => target.clipIds),
   clips: new Map<string, unknown>(),
-  playlist: null as unknown,
   neighbours: undefined as unknown,
   fromList: false,
   currentUserId: "owner",
@@ -54,10 +53,6 @@ vi.mock("@/hooks/clips.queries", () => ({
   }),
   useClipSession: () => ({ data: undefined }),
   useClipsInfinite: () => ({ data: undefined }),
-}));
-
-vi.mock("@/shared/services/playlists", () => ({
-  fetchPlaylistById: () => Promise.resolve(mocks.playlist),
 }));
 
 vi.mock("./useLibraryData", () => ({
@@ -109,35 +104,13 @@ function clip(
   } as unknown as Clip;
 }
 
-function collection(...clips: Clip[]): PlaylistWithDetails {
-  return {
-    id: "night",
-    name: "Friday night",
-    clips: clips.map((item, position) => ({
-      id: `item-${position}`,
-      clipId: item.clipId,
-      position,
-      clipDetails: item,
-    })),
-  } as unknown as PlaylistWithDetails;
-}
-
-function renderPage(
-  clipId: string,
-  collectionId?: string,
-  list?: Record<string, unknown>,
-) {
+function renderPage(clipId: string, list?: Record<string, unknown>) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   const view = render(
     <QueryClientProvider client={client}>
-      <ClipPlayerPage
-        slug="apex-legends"
-        clipId={clipId}
-        collectionId={collectionId}
-        list={list}
-      />
+      <ClipPlayerPage slug="apex-legends" clipId={clipId} list={list} />
     </QueryClientProvider>,
   );
   const video = view.container.querySelector("video");
@@ -156,10 +129,6 @@ beforeEach(() => {
   mocks.currentUserId = "owner";
   mocks.clips = new Map(
     [clip("a"), clip("b"), clip("c", true)].map((item) => [item.clipId, item]),
-  );
-  mocks.playlist = collection(
-    mocks.clips.get("a") as Clip,
-    mocks.clips.get("b") as Clip,
   );
 });
 
@@ -186,28 +155,6 @@ describe("ClipPlayerPage", () => {
       </QueryClientProvider>,
     );
     expect(view.container.querySelector("video")).toBe(view.video);
-  });
-
-  it("advances through a collection on ended, and stops at the end or outside a collection", async () => {
-    const first = renderPage("a", "night");
-    await first.findAllByText("Clip 1 of 2");
-    first.video.dispatchEvent(new Event("ended"));
-    expect(mocks.navigate).toHaveBeenCalledWith({
-      to: "/games/$slug/$clipId",
-      params: { slug: "apex-legends", clipId: "b" },
-      search: { collection: "night" },
-    });
-    cleanup();
-    mocks.navigate.mockClear();
-
-    const last = renderPage("b", "night");
-    await last.findAllByText("Clip 2 of 2");
-    last.video.dispatchEvent(new Event("ended"));
-    cleanup();
-
-    const alone = renderPage("a");
-    alone.video.dispatchEvent(new Event("ended"));
-    expect(mocks.navigate).not.toHaveBeenCalled();
   });
 
   it("marks unviewed clips watched once on loadedmetadata and skips already-watched clips", () => {
@@ -271,7 +218,7 @@ describe("ClipPlayerPage", () => {
   it("bins the clip with X, steps down its list, and navigates back to it when undone", async () => {
     mocks.fromList = true;
     mocks.neighbours = { older: mocks.clips.get("b"), newer: null };
-    renderPage("a", undefined, { tag: "whiff" });
+    renderPage("a", { tag: "whiff" });
 
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "x" }));
     await vi.waitFor(() => expect(mocks.navigate).toHaveBeenCalled());
@@ -350,7 +297,7 @@ describe("ClipPlayerPage", () => {
   it("keeps with K while sorting (counting rapid presses once) and ends with That's the lot.", async () => {
     window.sessionStorage.clear();
     mocks.neighbours = { older: mocks.clips.get("b"), newer: null };
-    const view = renderPage("a", undefined, { sort: true });
+    const view = renderPage("a", { sort: true });
 
     for (let press = 0; press < 3; press++)
       window.dispatchEvent(new KeyboardEvent("keydown", { key: "k" }));
@@ -382,7 +329,7 @@ describe("ClipPlayerPage", () => {
   it("takes an undone bin off the sort tally and carries on sorting", async () => {
     window.sessionStorage.clear();
     mocks.neighbours = { older: null, newer: null };
-    const view = renderPage("a", undefined, { sort: true });
+    const view = renderPage("a", { sort: true });
 
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "x" }));
     expect(await view.findByText("That's the lot.")).toBeTruthy();

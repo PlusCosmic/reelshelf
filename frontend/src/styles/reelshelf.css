@@ -2457,422 +2457,6 @@ html:has(.rs-library-route) {
   gap: 34px 24px;
 }
 
-.rs-collection-new-button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  min-height: 44px;
-  border: 0;
-  border-radius: var(--radius);
-  background: var(--fill);
-  color: var(--fill-ink);
-  cursor: pointer;
-  padding: 0 18px;
-  font: inherit;
-  font-size: 15px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-/* Collections, as a ledger of rows. */
-.rs-ledger-page {
-  padding: 40px 32px 80px;
-}
-
-.rs-ledger-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 20px;
-  margin-bottom: 36px;
-}
-
-.rs-ledger-head .rs-h1 {
-  margin: 0;
-}
-
-.rs-ledger-tools {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.rs-ledger-tools .ui-search {
-  width: 300px;
-  min-height: 44px;
-  box-sizing: border-box;
-}
-
-.rs-ledger-group + .rs-ledger-group {
-  margin-top: 40px;
-}
-
-.rs-ledger-heading {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  margin: 0;
-  color: var(--fg-soft);
-  font-size: 13px;
-  font-weight: 400;
-}
-
-.rs-ledger-heading .rs-display {
-  color: var(--fg);
-  font-size: 22px;
-  font-weight: 500;
-}
-
-.rs-ledger-heading-count {
-  font-variant-numeric: tabular-nums;
-}
-
-.rs-ledger-heading::after {
-  content: "";
-  flex: 1;
-  min-width: 24px;
-  border-bottom: 1px dashed var(--track-bg);
-  transform: translateY(-5px);
-}
-
-.rs-ledger-heading-note {
-  margin: 2px 0 0;
-  color: var(--fg-soft);
-  font-size: 13.5px;
-}
-
-.rs-ledger-group > :nth-child(2) {
-  margin-top: 6px;
-}
-
-/* The next group's heading closes this one off. */
-.rs-ledger-row:last-child {
-  border-bottom: 0;
-}
-
-.rs-ledger-row {
-  display: grid;
-  grid-template-columns: 190px minmax(0, 1fr) minmax(0, 250px) 110px 120px;
-  grid-template-areas: "mosaic body people count updated";
-  align-items: center;
-  gap: 24px;
-  padding: 14px 0;
-  border-bottom: 1px solid var(--line);
-  color: var(--fg);
-}
-
-.rs-ledger-row:hover .rs-ledger-name .rs-display {
-  text-decoration: underline;
-  text-underline-offset: 4px;
-  text-decoration-thickness: 1px;
-}
-
-.rs-ledger-mosaic {
-  grid-area: mosaic;
-  position: relative;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  grid-template-rows: 1fr 1fr;
-  gap: 1px;
-  aspect-ratio: 16 / 9;
-  overflow: hidden;
-  border-radius: var(--radius);
-  background: var(--bg-soft);
-}
-
-.rs-ledger-mosaic .rs-ledger-mosaic-tile {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.rs-ledger-mosaic[data-count="1"] .rs-ledger-mosaic-tile {
-  grid-area: 1 / 1 / 3 / 3;
-}
-
-.rs-ledger-mosaic[data-count="2"] .rs-ledger-mosaic-tile {
-  grid-row: 1 / 3;
-}
-
-.rs-ledger-mosaic[data-count="3"] .rs-ledger-mosaic-tile:first-child {
-  grid-row: 1 / 3;
-}
-
-.rs-ledger-mosaic.empty {
-  place-items: center;
-  border: 1px dashed var(--track-bg);
-  box-sizing: border-box;
-  color: var(--fg-soft);
-  font-size: 12px;
-}
-
-.rs-ledger-mosaic.empty > span:first-child {
-  grid-area: 1 / 1 / 3 / 3;
-}
-
-/* Each game's share of the collection, in its cloth. */
-.rs-ledger-share {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  display: flex;
-  height: 4px;
-}
-
-.rs-ledger-body {
-  grid-area: body;
-  display: grid;
-  gap: 4px;
-  min-width: 0;
-}
-
-.rs-ledger-name {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 10px;
-}
-
-.rs-ledger-name .rs-display {
-  font-size: 22px;
-  font-weight: 500;
-  line-height: 1.2;
-  overflow-wrap: anywhere;
-}
-
-.rs-ledger-description {
-  color: var(--fg-soft);
-  font-size: 15px;
-}
-
-.rs-ledger-games {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 14px;
-  margin-top: 4px;
-  color: var(--fg-soft);
-  font-size: 14px;
-}
-
-.rs-ledger-games > span {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.rs-ledger-games img {
-  width: 15px;
-  height: 20px;
-  border-radius: 1px;
-  object-fit: cover;
-}
-
-.rs-ledger-games strong {
-  color: var(--fg);
-}
-
-.rs-ledger-phone-meta {
-  display: none;
-  color: var(--fg-soft);
-  font-size: 13px;
-}
-
-.rs-ledger-phone-meta strong {
-  color: var(--fg);
-}
-
-.rs-ledger-people {
-  grid-area: people;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  color: var(--fg-soft);
-  font-size: 14px;
-}
-
-.rs-ledger-count {
-  grid-area: count;
-  display: grid;
-  color: var(--fg-soft);
-  font-size: 14px;
-}
-
-.rs-ledger-count strong {
-  color: var(--fg);
-}
-
-.rs-ledger-updated {
-  grid-area: updated;
-  display: grid;
-  justify-items: end;
-  color: var(--fg-soft);
-  font-size: 14px;
-}
-
-.rs-ledger-updated small {
-  font-size: 12px;
-}
-
-/* One collection's page. */
-.rs-collection-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 20px;
-  margin-top: 8px;
-}
-
-.rs-collection-head .rs-h1 {
-  margin: 0;
-}
-
-.rs-collection-description {
-  margin: 8px 0 0;
-  color: var(--fg-soft);
-  font-size: 17px;
-}
-
-.rs-collection-share {
-  display: grid;
-  gap: 8px;
-  margin: 28px 0 10px;
-  padding-bottom: 16px;
-  border-bottom: 1px solid var(--line);
-}
-
-.rs-collection-share-bar {
-  display: flex;
-  height: 6px;
-  overflow: hidden;
-  border-radius: 3px;
-}
-
-.rs-collection-share .rs-ledger-games {
-  margin-top: 0;
-}
-
-.rs-collection-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
-.rs-collection-people {
-  min-height: 40px;
-  margin-right: 8px;
-  padding: 0 8px 0 0;
-  border: 0;
-  background: transparent;
-  font: inherit;
-  cursor: pointer;
-}
-
-.rs-collection-people:hover {
-  color: var(--fg);
-}
-
-.rs-collection-actions .rs-small-button {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 40px;
-  padding: 0 14px;
-  font-size: 14px;
-}
-
-.rs-collection-play {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 40px;
-  padding: 0 16px;
-  border-radius: var(--radius);
-  background: var(--fill);
-  color: var(--fill-ink);
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.rs-collection-play:hover {
-  filter: brightness(1.08);
-}
-
-.rs-collection-rows {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-/* A handle to drag by, the clip's row, and a way to take it out. */
-.rs-collection-item {
-  display: grid;
-  grid-template-columns: 32px minmax(0, 1fr) 40px;
-  align-items: center;
-  gap: 8px;
-  border-bottom: 1px solid var(--line);
-  background: var(--bg);
-}
-
-.rs-collection-item .rs-row {
-  border-bottom: 0;
-}
-
-.rs-collection-item.dragging {
-  position: relative;
-  z-index: 2;
-  border-radius: var(--radius);
-  box-shadow: 0 12px 30px -10px
-    color-mix(in oklab, var(--shadow) 60%, transparent);
-  outline: 1px solid var(--track-bg);
-}
-
-.rs-drag-handle {
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 44px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius);
-  background: transparent;
-  color: var(--fg-soft);
-  cursor: grab;
-  touch-action: none;
-}
-
-.rs-drag-handle:hover,
-.rs-drag-handle:focus-visible {
-  background: var(--bg-soft);
-  color: var(--fg);
-}
-
-.rs-collection-item.dragging .rs-drag-handle {
-  cursor: grabbing;
-}
-
-.rs-collection-remove {
-  opacity: 0.6;
-}
-
-.rs-collection-item:hover .rs-collection-remove,
-.rs-collection-remove:focus-visible {
-  opacity: 1;
-}
-
-.rs-collection-added {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  color: var(--fg-soft);
-  font-size: 13px;
-}
-
 .rs-modal-actions {
   display: flex;
   flex-wrap: wrap;
@@ -2881,285 +2465,10 @@ html:has(.rs-library-route) {
   gap: 10px;
 }
 
-/* Everyone on a collection, in the People dialog. */
-.rs-people {
-  display: grid;
-  gap: 4px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.rs-people li {
-  display: grid;
-  grid-template-columns: 32px minmax(0, 1fr) auto auto;
-  align-items: center;
-  gap: 12px;
-  min-height: 48px;
-}
-
-.rs-people-name {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  color: var(--fg);
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-
-.rs-people-tag {
-  padding: 1px 6px;
-  border: 1px solid var(--track-bg);
-  border-radius: 2px;
-  color: var(--fg-soft);
-  font-size: 11px;
-  font-weight: 600;
-}
-
-.rs-people-role {
-  color: var(--fg-soft);
-  font-size: 13px;
-}
-
-.rs-people-invite {
-  display: grid;
-  gap: 10px;
-  padding-top: 14px;
-  border-top: 1px solid var(--line);
-}
-
-.rs-people-invite .rs-eyebrow {
-  margin: 0;
-}
-
-.rs-people-suggestions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.rs-people-suggestion {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 38px;
-  padding: 0 10px 0 6px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--bg-soft);
-  color: var(--fg);
-  font: inherit;
-  font-size: 14px;
-  cursor: pointer;
-}
-
-.rs-people-suggestion:hover:not(:disabled),
-.rs-people-suggestion:focus-visible {
-  border-color: var(--accent);
-}
-
-.rs-people-note {
-  margin: 0;
-  color: var(--fg-soft);
-  font-size: 13px;
-}
-
-@media (max-width: 720px) {
-  .rs-collection-people {
-    flex-basis: 100%;
-  }
-
-  .rs-collection-item {
-    grid-template-columns: 28px minmax(0, 1fr) 36px;
-    gap: 4px;
-  }
-
-  .rs-collection-item .rs-row,
-  .rs-collection-item .rs-row.no-game {
-    grid-template-columns: 110px minmax(0, 1fr);
-    gap: 10px;
-  }
-
-  .rs-people li {
-    grid-template-columns: 32px minmax(0, 1fr) auto;
-  }
-
-  .rs-people-role {
-    display: none;
-  }
-}
-
-@media (max-width: 900px) {
-  .rs-ledger-page {
-    padding: 28px 16px 64px;
-  }
-
-  .rs-ledger-tools .ui-search {
-    display: none;
-  }
-
-  .rs-ledger-head {
-    flex-wrap: nowrap;
-    align-items: center;
-  }
-
-  .rs-ledger-tools .rs-collection-new-button {
-    width: 44px;
-    padding: 0;
-  }
-
-  .rs-ledger-tools .rs-collection-new-button span {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
-    white-space: nowrap;
-  }
-
-  .rs-ledger-row {
-    grid-template-columns: 124px minmax(0, 1fr);
-    grid-template-areas:
-      "mosaic body"
-      "mosaic people";
-    align-items: start;
-    gap: 6px 14px;
-    padding: 12px 0;
-  }
-
-  .rs-ledger-name .rs-display {
-    font-size: 17px;
-  }
-
-  .rs-ledger-description,
-  .rs-ledger-row .rs-ledger-games,
-  .rs-ledger-count,
-  .rs-ledger-updated {
-    display: none;
-  }
-
-  .rs-ledger-phone-meta {
-    display: block;
-  }
-
-  .rs-ledger-heading-note {
-    font-size: 12.5px;
-  }
-
-  .rs-ledger-people {
-    font-size: 12.5px;
-  }
-}
-
 .rs-compact-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
   gap: 16px;
-}
-
-/* A list of choices in a dialog, each one toggled on or off, like which collections hold a clip. */
-.rs-picker {
-  display: grid;
-  gap: 2px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.rs-picker-option {
-  display: grid;
-  grid-template-columns: 22px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  min-height: 44px;
-  padding: 0 10px;
-  border: 1px solid transparent;
-  border-radius: var(--radius);
-  background: transparent;
-  color: var(--fg);
-  font: inherit;
-  font-size: 15px;
-  text-align: left;
-  cursor: pointer;
-}
-
-.rs-picker-option:hover:not(:disabled),
-.rs-picker-option:focus-visible {
-  border-color: var(--line);
-  background: var(--bg-soft);
-}
-
-.rs-picker-option:disabled {
-  cursor: default;
-  opacity: 0.6;
-}
-
-.rs-picker-check {
-  display: grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  border: 1.5px solid var(--track-bg);
-  border-radius: 3px;
-  color: var(--fill-ink);
-}
-
-.rs-picker-option[aria-pressed="true"] .rs-picker-check {
-  border-color: var(--fill);
-  background: var(--fill);
-}
-
-.rs-picker-name {
-  min-width: 0;
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-
-.rs-picker-meta {
-  color: var(--fg-soft);
-  font-size: 13px;
-}
-
-.rs-picker-make {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  width: fit-content;
-  min-height: 40px;
-  padding: 0 12px;
-  border: 1px dashed var(--track-bg);
-  border-radius: var(--radius);
-  background: transparent;
-  color: var(--fg);
-  font: inherit;
-  font-size: 14px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.rs-picker-make:hover,
-.rs-picker-make:focus-visible {
-  border-color: var(--accent);
-}
-
-.rs-picker-new {
-  display: flex;
-  gap: 8px;
-}
-
-.rs-picker-new .rs-input-shell {
-  flex: 1;
-}
-
-.rs-picker-new .rs-primary {
-  min-height: 42px;
-  border: 0;
-  font: inherit;
-  font-size: 14px;
-  font-weight: 600;
-  cursor: pointer;
 }
 
 .rs-modal-tabs {
@@ -3495,8 +2804,7 @@ html:has(.rs-library-route) {
 }
 
 .rs-chip-row,
-.rs-action-row,
-.rs-avatar-stack {
+.rs-action-row {
   display: flex;
   flex-wrap: wrap;
 }
@@ -4393,10 +3701,6 @@ html:has(.rs-library-route) {
   text-align: center;
 }
 
-.rs-back-link {
-  margin-bottom: 16px;
-}
-
 /* The Discord Activity: a small iframe in a voice channel, so it stays compact and single-column. */
 .rs-activity {
   min-height: 100vh;
@@ -5100,18 +4404,6 @@ html:has(.rs-library-route) {
   overflow-wrap: anywhere;
 }
 
-.rs-avatar-stack {
-  align-items: center;
-}
-
-.rs-avatar-stack {
-  margin-top: 12px;
-}
-
-.rs-avatar-offset {
-  margin-left: -6px;
-}
-
 .rs-form {
   display: grid;
   gap: 18px;
@@ -5342,16 +4634,6 @@ html:has(.rs-library-route) {
   color: color-mix(in oklab, var(--danger) 72%, var(--fg));
 }
 
-.rs-bulk-session-link {
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--bg);
-  color: var(--accent-ink);
-  padding: 4px 9px;
-  font-size: 12px;
-  font-weight: 800;
-}
-
 .rs-bulk-session-header svg:last-child {
   margin-left: auto;
   color: var(--fg-soft);
@@ -5436,11 +4718,6 @@ html:has(.rs-library-route) {
   border-color: transparent;
   background: transparent;
   padding-left: 0;
-}
-
-.rs-bulk-row-collection {
-  color: var(--fg-soft);
-  font-size: 12px;
 }
 
 .rs-bulk-row-status {
@@ -5760,10 +5037,6 @@ html:has(.rs-library-route) {
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-}
-
-.rs-watch-back-mark {
-  color: var(--accent);
 }
 
 /* The next month's heading draws its own line, so the row above it doesn't need one. */
@@ -6250,10 +5523,6 @@ html:has(.rs-library-route) {
     grid-template-columns: 1fr;
   }
 
-  .rs-collection-new-button {
-    justify-self: start;
-  }
-
   .rs-row,
   .rs-row.no-game,
   .rs-row.no-game.has-legend {
@@ -6329,7 +5598,6 @@ html:has(.rs-library-route) {
   .rs-bulk-row-clip,
   .rs-bulk-row-field,
   .rs-bulk-row-tags,
-  .rs-bulk-row-collection,
   .rs-bulk-row-status,
   .rs-bulk-card-meta {
     grid-column: 2;
@@ -6350,10 +5618,6 @@ html:has(.rs-library-route) {
     font-weight: 800;
     letter-spacing: 0.6px;
     text-transform: uppercase;
-  }
-
-  .rs-bulk-row-collection {
-    display: none;
   }
 
   .rs-bulk-card-meta {

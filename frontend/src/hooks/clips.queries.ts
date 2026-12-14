@@ -81,7 +81,7 @@ export function useClipsInfinite(filters: ClipsFilters = {}, enabled = true) {
 
 /**
  * The clips from the same game in the same gaming session as this one, earliest first. A session
- * runs 5am to 5am local time, the same bounds uploads use to file clips into session collections.
+ * runs 5am to 5am local time.
  */
 export function useClipSession(clip: Clip | null | undefined) {
   const categoryId = clip?.gameCategoryId;

@@ -22,7 +22,6 @@ import { invalidateClipCollections } from "@/hooks/clips.queries";
 import { ApiError } from "@/shared/services/api-error";
 import { deleteClip, findDuplicateVideos } from "@/shared/services/clips";
 import { createDuplicateChecker } from "@/utils/duplicateCheck";
-import { ensureGamingSessionPlaylist } from "@/shared/services/playlists";
 import { uploadErrorMessage } from "@/utils/uploadErrorMessage";
 import {
   isActiveUpload,
@@ -69,8 +68,7 @@ export function useUploads() {
 
 /**
  * Uploads that keep going while the owner moves around the app. Files are given a book when they
- * are dropped, start at once, and are filed into their gaming session's collection once the last
- * clip of that session has reached its video host. Processing then happens there, so only the uploads
+ * are dropped and start at once. Processing then happens at the video host, so only the uploads
  * need the tab open.
  */
 export function UploadsProvider({ children }: { children: ReactNode }) {
@@ -89,8 +87,6 @@ export function UploadsProvider({ children }: { children: ReactNode }) {
   const preparedClipIds = useRef(new Map<string, string>());
   // The item each file (by book and hash) is queued as, so the same file isn't uploaded twice into a book at once.
   const duplicateKeys = useRef(new Map<string, string>());
-  const filedIds = useRef(new Set<string>());
-  const filingSessions = useRef(new Set<string>());
   const batch = useRef(0);
   // One request per book for the hashes that finish close together, rather than a clip preparation each.
   const [checkDuplicate] = useState(() =>
@@ -336,39 +332,6 @@ export function UploadsProvider({ children }: { children: ReactNode }) {
       .forEach(start);
   }, [items, paused, start]);
 
-  // File each gaming session into its collection once nothing in it is still on its way up.
-  useEffect(() => {
-    const sessions = new Map<string, UploadItem[]>();
-    for (const item of items) {
-      const key = `${item.categoryId}:${item.sessionDate}`;
-      sessions.set(key, [...(sessions.get(key) ?? []), item]);
-    }
-    for (const [key, sessionItems] of sessions) {
-      if (filingSessions.current.has(key)) continue;
-      if (sessionItems.some(isUnfinishedUpload)) continue;
-      const toFile = sessionItems.filter(
-        (item) =>
-          item.status === "uploaded" &&
-          item.clipId &&
-          !filedIds.current.has(item.id),
-      );
-      if (!toFile.length) continue;
-
-      filingSessions.current.add(key);
-      toFile.forEach((item) => filedIds.current.add(item.id));
-      const first = toFile[0];
-      void ensureGamingSessionPlaylist({
-        categoryId: first.categoryId,
-        clipIds: toFile.map((item) => item.clipId!),
-        sessionDate: new Date(`${first.sessionDate}T00:00:00`),
-        timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
-      })
-        .then(() => invalidateClipCollections(queryClient))
-        .catch(() => toFile.forEach((item) => filedIds.current.delete(item.id)))
-        .finally(() => filingSessions.current.delete(key));
-    }
-  }, [items, queryClient]);
-
   // Leaving the site stops uploads still in this tab (an R2 one resumes when the file is added again);
   // processing at the video host carries on regardless.
   const uploading = items.some(isUnfinishedUpload);
@@ -392,7 +355,6 @@ export function UploadsProvider({ children }: { children: ReactNode }) {
         title: row.title,
         categoryId,
         createdAt: row.createdAt,
-        sessionDate: row.sessionDate,
         status: "queued",
         md5Hash: null,
         durationSeconds: null,

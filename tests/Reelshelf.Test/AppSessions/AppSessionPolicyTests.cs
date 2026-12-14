@@ -83,7 +83,7 @@ public class AppSessionPolicyTests
         string[] userRoutes =
         [
             "/api/me", "/api/me/plan", "/api/me/features", "/api/me/identities", "/api/me/devices", "/api/clips",
-            "/api/games/categories", "/api/playlists", "/api/clips/videos/{clipId:guid}/upload/parts",
+            "/api/games/categories", "/api/clips/videos/{clipId:guid}/upload/parts",
             "/api/clips/videos/{clipId:guid}/upload/complete", "/api/app/sessions/current"
         ];
         foreach (string route in userRoutes)

@@ -240,8 +240,8 @@ public class ClipService(
             return null;
         }
 
-        // Sign-up is open: only the owner, playlist members, or a clip with an active share may be read by id.
-        if (clipWithTags.OwnerId != userId && !await clipsStatements.UserCanAccessClip(clipId, userId))
+        // Sign-up is open: only the owner may read a clip by id; share links go through the share token endpoint.
+        if (clipWithTags.OwnerId != userId)
         {
             return null;
         }
@@ -374,7 +374,7 @@ public class ClipService(
     public async Task<bool> MarkClipAsViewed(Guid clipId, Guid userId)
     {
         ClipsStatements.ClipRow? clip = await clipsStatements.GetClipById(clipId);
-        if (clip == null || (clip.OwnerId != userId && !await clipsStatements.UserCanAccessClip(clipId, userId)))
+        if (clip == null || clip.OwnerId != userId)
         {
             return false;
         }

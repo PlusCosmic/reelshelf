@@ -1,7 +1,6 @@
 /**
  * A night of play runs past midnight, so a gaming session's day starts at 5am: a clip at 2am
- * belongs to the evening before. Uploads file clips into session collections by this day, and the
- * clip page's "Same session" uses the same bounds, so the two always agree.
+ * belongs to the evening before. The clip page's "Same session" uses these bounds.
  */
 const SESSION_DAY_STARTS_AT_HOUR = 5;
 

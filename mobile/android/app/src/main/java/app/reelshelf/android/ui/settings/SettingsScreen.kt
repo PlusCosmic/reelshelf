@@ -435,7 +435,7 @@ private fun DeleteAccountDialog(working: Boolean, onDismiss: () -> Unit, onConfi
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(stringResource(R.string.delete_intro))
-                listOf(R.string.delete_clips, R.string.delete_collections, R.string.delete_paid_plan, R.string.delete_sign_ins).forEach {
+                listOf(R.string.delete_clips, R.string.delete_share_links, R.string.delete_paid_plan, R.string.delete_sign_ins).forEach {
                     Text("· ${stringResource(it)}", style = MaterialTheme.typography.bodyMedium)
                 }
                 OutlinedTextField(

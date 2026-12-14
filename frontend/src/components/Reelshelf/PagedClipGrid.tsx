@@ -2,11 +2,8 @@ import type { GameCategoryResponse } from "@/api-client";
 import { LoadMore } from "@pluscosmic/ui";
 import { libraryCopy } from "@/copy/library";
 import { useClipsInfinite, type ClipsFilters } from "@/hooks/clips.queries";
-import {
-  ClipGrid,
-  type ClipLinkSearch,
-  type ClipListChoosing,
-} from "./primitives/ClipViews";
+import type { ClipListSearch } from "./libraryList";
+import { ClipGrid, type ClipListChoosing } from "./primitives/ClipViews";
 
 /** Placeholder rows shaped like the filmstrip, shown while a page of clips is on its way. */
 function SkeletonRows({ count }: { count: number }) {
@@ -46,7 +43,7 @@ export function PagedClipGrid({
   groupByMonth?: boolean;
   showGame?: boolean;
   /** The list's filters, carried on each clip's link so the clip page can go back to them. */
-  linkSearch?: ClipLinkSearch;
+  linkSearch?: ClipListSearch;
   choosing?: ClipListChoosing;
 }) {
   const query = useClipsInfinite(filters, enabled);

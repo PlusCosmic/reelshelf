@@ -19,7 +19,6 @@ import {
   OverLimitEndpointsApi,
   PlanEndpointsApi,
   PlaybackEndpointsApi,
-  PlaylistEndpointsApi,
   SharedClipsEndpointsApi,
   TwitchClipsEndpointsApi,
 } from "@/api-client";
@@ -82,10 +81,6 @@ export function createOverLimitApi() {
 
 export function createBillingApi() {
   return new BillingEndpointsApi(new ClipsConfiguration(clientOptions));
-}
-
-export function createPlaylistApi() {
-  return new PlaylistEndpointsApi(new ClipsConfiguration(clientOptions));
 }
 
 export function createLegendDetectionApi() {

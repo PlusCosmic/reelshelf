@@ -16,9 +16,6 @@ public static class Permissions
     public const string ClipsEdit = "clips.edit";
     public const string ClipsDelete = "clips.delete";
 
-    // Playlist permissions
-    public const string PlaylistsManage = "playlists.manage";
-
     // Admin permissions
     public const string AdminUsers = "admin.users";
     public const string AdminReports = "admin.reports";
@@ -36,8 +33,7 @@ public static class Permissions
         [
             ClipsCreate,
             ClipsEdit,
-            ClipsDelete, // Editors must be able to free room in their plan.
-            PlaylistsManage
+            ClipsDelete // Editors must be able to free room in their plan.
         ],
         [UserRole.Admin] = [All]
     };

@@ -312,41 +312,6 @@ export class UserEndpointsApi extends runtime.BaseAPI {
 
   /**
    */
-  async getUserSuggestionsRaw(
-    initOverrides?: RequestInit | runtime.InitOverrideFunction,
-  ): Promise<runtime.ApiResponse<Array<UserProfile>>> {
-    const queryParameters: any = {};
-
-    const headerParameters: runtime.HTTPHeaders = {};
-
-    let urlPath = `/api/users/suggestions`;
-
-    const response = await this.request(
-      {
-        path: urlPath,
-        method: "GET",
-        headers: headerParameters,
-        query: queryParameters,
-      },
-      initOverrides,
-    );
-
-    return new runtime.JSONApiResponse(response, (jsonValue) =>
-      jsonValue.map(UserProfileFromJSON),
-    );
-  }
-
-  /**
-   */
-  async getUserSuggestions(
-    initOverrides?: RequestInit | runtime.InitOverrideFunction,
-  ): Promise<Array<UserProfile>> {
-    const response = await this.getUserSuggestionsRaw(initOverrides);
-    return await response.value();
-  }
-
-  /**
-   */
   async setMyColorSchemeRaw(
     requestParameters: SetMyColorSchemeRequest,
     initOverrides?: RequestInit | runtime.InitOverrideFunction,

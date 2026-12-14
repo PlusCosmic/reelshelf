@@ -177,7 +177,7 @@ public class AppSessionApiTests
         foreach (string path in new[]
                  {
                      "/api/clips", "/api/me", "/api/me/plan", "/api/me/features", "/api/me/identities",
-                     "/api/games/categories", "/api/playlists", "/api/clips/bin"
+                     "/api/games/categories", "/api/clips/bin"
                  })
         {
             using HttpResponseMessage response = await api.SendAsync(HttpMethod.Get, path, deviceToken: token);

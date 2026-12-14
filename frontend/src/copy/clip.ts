@@ -10,13 +10,10 @@ export const clipCopy = {
     theShelf: "the shelf",
     /** The back link when the clip was opened from the whole library rather than its own book. */
     theLibrary: "your library",
-    position: (index: number, total: number) => `Clip ${index} of ${total}`,
     newCount: (count: number) => `${count} new`,
     theatre: "Theatre mode",
   },
   neighbour: {
-    previous: "Previous",
-    next: "Next",
     older: "Older",
     newer: "Newer",
     label: (direction: string, title: string) => `${direction} clip: ${title}`,
@@ -56,7 +53,6 @@ export const clipCopy = {
   },
   playedAs: "Played as ",
   notWatchedYet: "Not watched yet",
-  upNextIn: (collection: string) => `Up next in ${collection}`,
   moreFrom: (game: string) => `More from ${game}`,
   /** The link to the game's whole book, with its clip count when the shelf knows it. */
   allGameClips: (count: number | undefined, game: string) =>

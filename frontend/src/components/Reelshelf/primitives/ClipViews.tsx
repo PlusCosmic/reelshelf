@@ -24,12 +24,6 @@ import type { ClipListSearch } from "../libraryList";
 import { StitchedDot } from "../StitchedDot";
 import { SharedIndicator } from "./Navigation";
 
-/**
- * What a link to a clip's page can carry: the collection it is being played through, or the library list it was
- * opened from (`ClipListSearch`).
- */
-export type ClipLinkSearch = { collection?: string } & ClipListSearch;
-
 export function ClipThumb({
   clip,
   category,
@@ -245,7 +239,7 @@ function ClipRow({
   /** The legend column, kept even for a clip whose legend isn't known so the columns line up. */
   showLegend: boolean;
   current: boolean;
-  search: ClipLinkSearch | undefined;
+  search: ClipListSearch | undefined;
   choosing?: ClipListChoosing;
   paint?: { current: Paint };
   fromList?: boolean;
@@ -397,8 +391,8 @@ export function ClipGrid({
   showGame?: boolean;
   /** Filmstrip only: the clip being watched, marked in the list. */
   currentClipId?: string;
-  /** Filmstrip only: carried on each clip's link, such as the collection being played through. */
-  linkSearch?: ClipLinkSearch;
+  /** Filmstrip only: carried on each clip's link, such as the library list it was opened from. */
+  linkSearch?: ClipListSearch;
   /** Filmstrip only: rows can be chosen, to bin together. */
   choosing?: ClipListChoosing;
   /** Filmstrip only: this is a library list, which a clip opened from it goes back to. */
