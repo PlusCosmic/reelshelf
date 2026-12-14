@@ -78,10 +78,10 @@ public enum ReelshelfPalette {
             )
         case (.stacks, true):
             ThemeTokens(
-                bg: "#13241c", bgSoft: "#182c22", surface: "#1a3326", fg: "#e4ebe6", fgSoft: "#a3b5aa",
-                line: "#26392f", trackBg: "#2e493a", accent: "#8fc9a4", accentInk: "#b5ddc3", fill: "#2f7d52",
+                bg: "#0f1110", bgSoft: "#151816", surface: "#1b1f1d", fg: "#e7e9e8", fgSoft: "#a6aba8",
+                line: "#272b29", trackBg: "#323835", accent: "#8fc9a4", accentInk: "#b5ddc3", fill: "#2f7d52",
                 fillInk: "#ffffff", danger: darkDanger, warning: darkWarning, shadow: "#000000", scrim: "#06100b",
-                tipBg: "#e4ebe6", tipInk: "#13241c", info: "#9fb7d6",
+                tipBg: "#e7e9e8", tipInk: "#0f1110", info: "#9fb7d6",
                 caseBack: "#0c1813", caseUpright: "#213a2d", plankTop: "#3d5e4b", plankFront: "#27412f",
                 emptyCloth: "#10201a"
             )
@@ -96,10 +96,10 @@ public enum ReelshelfPalette {
             )
         case (.oxblood, true):
             ThemeTokens(
-                bg: "#241517", bgSoft: "#2b191c", surface: "#331e21", fg: "#efe3e2", fgSoft: "#bba3a3",
-                line: "#3e2729", trackBg: "#4d3033", accent: "#e59aa0", accentInk: "#f2bfc2", fill: "#9b3a44",
+                bg: "#131010", bgSoft: "#1a1616", surface: "#211c1d", fg: "#eae8e8", fgSoft: "#aea8a8",
+                line: "#2e2829", trackBg: "#3c3435", accent: "#e59aa0", accentInk: "#f2bfc2", fill: "#9b3a44",
                 fillInk: "#ffffff", danger: darkDanger, warning: darkWarning, shadow: "#000000", scrim: "#100607",
-                tipBg: "#efe3e2", tipInk: "#241517", info: "#9fb7d6",
+                tipBg: "#eae8e8", tipInk: "#131010", info: "#9fb7d6",
                 caseBack: "#170c0e", caseUpright: "#432a2d", plankTop: "#6a4246", plankFront: "#45292c",
                 emptyCloth: "#1c1012"
             )
@@ -114,10 +114,10 @@ public enum ReelshelfPalette {
             )
         case (.ink, true):
             ThemeTokens(
-                bg: "#121a2a", bgSoft: "#172033", surface: "#1b263c", fg: "#e3e8f0", fgSoft: "#a2adc0",
-                line: "#26324a", trackBg: "#2f3d59", accent: "#9cb7e8", accentInk: "#c3d4f3", fill: "#3561a8",
+                bg: "#101113", bgSoft: "#15171a", surface: "#1c1e21", fg: "#e7e8ea", fgSoft: "#a7aaae",
+                line: "#282a2e", trackBg: "#34373d", accent: "#9cb7e8", accentInk: "#c3d4f3", fill: "#3561a8",
                 fillInk: "#ffffff", danger: darkDanger, warning: darkWarning, shadow: "#000000", scrim: "#060a12",
-                tipBg: "#e3e8f0", tipInk: "#121a2a", info: "#8fd0c6",
+                tipBg: "#e7e8ea", tipInk: "#101113", info: "#8fd0c6",
                 caseBack: "#0b111d", caseUpright: "#24304a", plankTop: "#3d4d6e", plankFront: "#27334c",
                 emptyCloth: "#0f1625"
             )
@@ -132,10 +132,10 @@ public enum ReelshelfPalette {
             )
         case (.walnut, true):
             ThemeTokens(
-                bg: "#1c1712", bgSoft: "#221c16", surface: "#2a221a", fg: "#ece5da", fgSoft: "#b4a794",
-                line: "#362c22", trackBg: "#45382b", accent: "#d9b064", accentInk: "#ecd29a", fill: "#8a6230",
+                bg: "#12100f", bgSoft: "#191614", surface: "#201d1b", fg: "#eae8e7", fgSoft: "#aca9a5",
+                line: "#2d2926", trackBg: "#3a3631", accent: "#d9b064", accentInk: "#ecd29a", fill: "#8a6230",
                 fillInk: "#ffffff", danger: darkDanger, warning: darkWarning, shadow: "#000000", scrim: "#0d0905",
-                tipBg: "#ece5da", tipInk: "#1c1712", info: "#9fb7d6",
+                tipBg: "#eae8e7", tipInk: "#12100f", info: "#9fb7d6",
                 caseBack: "#120e0a", caseUpright: "#4a3828", plankTop: "#7a5a3c", plankFront: "#4f3a27",
                 emptyCloth: "#17120e"
             )

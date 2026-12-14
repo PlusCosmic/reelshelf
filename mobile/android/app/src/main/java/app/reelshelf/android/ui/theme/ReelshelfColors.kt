@@ -67,13 +67,13 @@ object ReelshelfPalettes {
     )
 
     private val stacksDark = ReelshelfColors(
-        bg = Color(0xFF13241C),
-        bgSoft = Color(0xFF182C22),
-        surface = Color(0xFF1A3326),
-        fg = Color(0xFFE4EBE6),
-        fgSoft = Color(0xFFA3B5AA),
-        line = Color(0xFF26392F),
-        trackBg = Color(0xFF2E493A),
+        bg = Color(0xFF0F1110),
+        bgSoft = Color(0xFF151816),
+        surface = Color(0xFF1B1F1D),
+        fg = Color(0xFFE7E9E8),
+        fgSoft = Color(0xFFA6ABA8),
+        line = Color(0xFF272B29),
+        trackBg = Color(0xFF323835),
         accent = Color(0xFF8FC9A4),
         accentInk = Color(0xFFB5DDC3),
         fill = Color(0xFF2F7D52),
@@ -115,13 +115,13 @@ object ReelshelfPalettes {
     )
 
     private val oxbloodDark = ReelshelfColors(
-        bg = Color(0xFF241517),
-        bgSoft = Color(0xFF2B191C),
-        surface = Color(0xFF331E21),
-        fg = Color(0xFFEFE3E2),
-        fgSoft = Color(0xFFBBA3A3),
-        line = Color(0xFF3E2729),
-        trackBg = Color(0xFF4D3033),
+        bg = Color(0xFF131010),
+        bgSoft = Color(0xFF1A1616),
+        surface = Color(0xFF211C1D),
+        fg = Color(0xFFEAE8E8),
+        fgSoft = Color(0xFFAEA8A8),
+        line = Color(0xFF2E2829),
+        trackBg = Color(0xFF3C3435),
         accent = Color(0xFFE59AA0),
         accentInk = Color(0xFFF2BFC2),
         fill = Color(0xFF9B3A44),
@@ -163,13 +163,13 @@ object ReelshelfPalettes {
     )
 
     private val inkDark = ReelshelfColors(
-        bg = Color(0xFF121A2A),
-        bgSoft = Color(0xFF172033),
-        surface = Color(0xFF1B263C),
-        fg = Color(0xFFE3E8F0),
-        fgSoft = Color(0xFFA2ADC0),
-        line = Color(0xFF26324A),
-        trackBg = Color(0xFF2F3D59),
+        bg = Color(0xFF101113),
+        bgSoft = Color(0xFF15171A),
+        surface = Color(0xFF1C1E21),
+        fg = Color(0xFFE7E8EA),
+        fgSoft = Color(0xFFA7AAAE),
+        line = Color(0xFF282A2E),
+        trackBg = Color(0xFF34373D),
         accent = Color(0xFF9CB7E8),
         accentInk = Color(0xFFC3D4F3),
         fill = Color(0xFF3561A8),
@@ -211,13 +211,13 @@ object ReelshelfPalettes {
     )
 
     private val walnutDark = ReelshelfColors(
-        bg = Color(0xFF1C1712),
-        bgSoft = Color(0xFF221C16),
-        surface = Color(0xFF2A221A),
-        fg = Color(0xFFECE5DA),
-        fgSoft = Color(0xFFB4A794),
-        line = Color(0xFF362C22),
-        trackBg = Color(0xFF45382B),
+        bg = Color(0xFF12100F),
+        bgSoft = Color(0xFF191614),
+        surface = Color(0xFF201D1B),
+        fg = Color(0xFFEAE8E7),
+        fgSoft = Color(0xFFACA9A5),
+        line = Color(0xFF2D2926),
+        trackBg = Color(0xFF3A3631),
         accent = Color(0xFFD9B064),
         accentInk = Color(0xFFECD29A),
         fill = Color(0xFF8A6230),
