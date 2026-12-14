@@ -1,9 +1,6 @@
-import { Link } from "@tanstack/react-router";
 import {
-  IconChevronLeft,
   IconCopy,
   IconDownload,
-  IconFolderPlus,
   IconShare3,
   IconTrash,
 } from "@tabler/icons-react";
@@ -14,7 +11,6 @@ import { libraryCopy } from "@/copy/library";
 import { useCurrentUser, useShareClip } from "@/hooks/queries";
 import { apiConfig } from "@/shared/config/apiConfig";
 import { ApiError } from "@/shared/services/apiError";
-import { AddToCollectionDialog } from "../collections/AddToCollectionDialog";
 
 /**
  * The clip page's actions. Deleting moves the clip to the bin with no question asked, since it can be undone; the page
@@ -30,10 +26,9 @@ export function PlayerActions({
   binning?: boolean;
 }) {
   const [shareOpen, setShareOpen] = useState(false);
-  const [collectOpen, setCollectOpen] = useState(false);
   const { data: currentUser } = useCurrentUser();
-  // Only the owner can share or delete; collaborators and share viewers see the clip but not these
-  // actions, and the API rejects them for anyone else anyway.
+  // Only the owner can share or delete; share viewers see the clip but not these actions, and the API rejects
+  // them for anyone else anyway.
   const isOwner = currentUser?.id === clip.ownerId;
   const canShare = isOwner;
   // A clip already in the bin is put back from the note above the player instead.
@@ -52,14 +47,6 @@ export function PlayerActions({
             {libraryCopy.actions.share}
           </button>
         ) : null}
-        <button
-          className="rs-small-button"
-          type="button"
-          onClick={() => setCollectOpen(true)}
-        >
-          <IconFolderPlus size={13} />
-          {libraryCopy.actions.addToCollection}
-        </button>
         {/* A plain link, never fetch: the download is a redirect to a presigned URL in the bucket, which
             the browser saves as it is. */}
         <a
@@ -87,12 +74,6 @@ export function PlayerActions({
       </div>
       {shareOpen ? (
         <ShareClipDialog clip={clip} onClose={() => setShareOpen(false)} />
-      ) : null}
-      {collectOpen ? (
-        <AddToCollectionDialog
-          clip={clip}
-          onClose={() => setCollectOpen(false)}
-        />
       ) : null}
     </>
   );
@@ -216,20 +197,5 @@ export function SharedIndicator({ compact = false }: { compact?: boolean }) {
       <IconShare3 size={13} />
       {libraryCopy.shared}
     </span>
-  );
-}
-
-export function BackToLibrary({
-  to = "/",
-  label = libraryCopy.backToLibrary,
-}: {
-  to?: string;
-  label?: string;
-}) {
-  return (
-    <Link to={to} className="rs-small-button rs-back-link">
-      <IconChevronLeft size={14} />
-      {label}
-    </Link>
   );
 }

@@ -15,8 +15,7 @@ public class PermissionsTests
         [
             Permissions.ClipsCreate,
             Permissions.ClipsEdit,
-            Permissions.ClipsDelete,
-            Permissions.PlaylistsManage
+            Permissions.ClipsDelete
         ];
         string[] adminOnlyPermissions =
         [

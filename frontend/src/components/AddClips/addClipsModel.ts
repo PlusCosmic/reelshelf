@@ -23,7 +23,6 @@ export type UploadItem = {
   title: string;
   categoryId: string;
   createdAt: Date;
-  sessionDate: string;
   status: UploadStatus;
   /** Set once hashed; the API's duplicate check and the clip's preparation both use it. */
   md5Hash: string | null;

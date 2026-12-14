@@ -18,7 +18,6 @@ export function useMoveClips() {
     }) => moveClips(target, categoryId),
     onSettled: (result) => {
       invalidateClipCollections(queryClient);
-      void queryClient.invalidateQueries({ queryKey: ["playlists"] });
       for (const { clipId } of result?.moved ?? [])
         void queryClient.invalidateQueries({
           queryKey: ["clips", clipId],

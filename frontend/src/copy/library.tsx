@@ -178,7 +178,6 @@ export const libraryCopy = {
   },
   actions: {
     share: "Share",
-    addToCollection: "Add to collection",
     download: "Download",
     moveToBin: "Move to bin",
     moveToBinKey: "X",
@@ -198,5 +197,4 @@ export const libraryCopy = {
     note: "Anyone with this link can watch this clip.",
   },
   shared: "Shared",
-  backToLibrary: "Library",
 } as const;

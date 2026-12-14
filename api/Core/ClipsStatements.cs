@@ -842,36 +842,6 @@ public class ClipsStatements(NpgsqlConnection connection)
         return await connection.QuerySingleOrDefaultAsync<ClipRow>(sql, new { videoId });
     }
 
-    /// <summary>
-    /// Whether <paramref name="userId"/> may view a clip: they own it, it is in a playlist they created or
-    /// collaborate on, or it has an active public share.
-    /// </summary>
-    /// <summary>
-    /// Whether <paramref name="userId"/> may read the clip by id: the owner, or a current creator/collaborator
-    /// of a playlist containing it. Share links are deliberately not considered here; they are only honoured
-    /// through the token endpoint, so knowing a clip's UUID never substitutes for holding the token.
-    /// </summary>
-    public async Task<bool> UserCanAccessClip(Guid clipId, Guid userId)
-    {
-        const string sql = """
-            SELECT EXISTS (
-                SELECT 1 FROM clip c WHERE c.id = @clipId AND c.owner_id = @userId
-            ) OR EXISTS (
-                SELECT 1
-                FROM playlist_clips pc
-                JOIN playlists p ON p.id = pc.playlist_id
-                JOIN clip c ON c.id = pc.clip_id
-                -- A binned clip is out of its collections; only its owner can still open it.
-                WHERE pc.clip_id = @clipId AND c.binned_at IS NULL
-                  AND (p.creator_user_id = @userId
-                       OR EXISTS (SELECT 1 FROM playlist_collaborators col
-                                  WHERE col.playlist_id = p.id AND col.user_id = @userId))
-            )
-            """;
-
-        return await connection.QuerySingleAsync<bool>(sql, new { clipId, userId });
-    }
-
     public async Task<ClipShareRow?> GetActiveShareByClipId(Guid clipId)
     {
         const string sql = """

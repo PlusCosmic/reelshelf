@@ -429,58 +429,6 @@ public class UserStatements(NpgsqlConnection connection, ProviderTokenProtector 
         await connection.ExecuteAsync(sql, new { identityId });
     }
 
-    /// <summary>
-    /// Users who have personally added <paramref name="userId"/> as a collaborator on a playlist they created.
-    /// Being added by the creator is a deliberate act by that user, so this is the set of people who have
-    /// opted in to sharing with the caller. Rows added by other collaborators do not count, because any
-    /// collaborator can add users and that would let a third party manufacture the creator's consent.
-    /// </summary>
-    public async Task<List<UserRow>> GetUsersWhoAddedMe(Guid userId)
-    {
-        const string sql = @"
-            SELECT DISTINCT u.id, u.username, u.global_name, u.avatar_url, u.email, u.role, u.granted_tier
-            FROM playlist_collaborators pc
-            JOIN playlists p ON p.id = pc.playlist_id
-            JOIN app_user u ON u.id = p.creator_user_id
-            WHERE pc.user_id = @userId
-              AND pc.added_by_user_id = p.creator_user_id
-              AND p.creator_user_id != @userId";
-
-        var result = await connection.QueryAsync<UserRow>(sql, new { userId });
-        return result.ToList();
-    }
-
-    /// <summary>
-    /// Users who already share a playlist with <paramref name="userId"/>: collaborators on playlists they own,
-    /// and owners plus fellow collaborators of playlists they collaborate on. Never lists strangers.
-    /// </summary>
-    public async Task<List<UserRow>> GetPlaylistPeers(Guid userId)
-    {
-        const string sql = @"
-            WITH my_playlists AS (
-                SELECT id FROM playlists WHERE creator_user_id = @userId
-                UNION
-                SELECT playlist_id FROM playlist_collaborators WHERE user_id = @userId
-            ),
-            peer_ids AS (
-                SELECT p.creator_user_id AS user_id
-                FROM playlists p
-                JOIN my_playlists mp ON mp.id = p.id
-                UNION
-                SELECT pc.user_id
-                FROM playlist_collaborators pc
-                JOIN my_playlists mp ON mp.id = pc.playlist_id
-            )
-            SELECT u.id, u.username, u.global_name, u.avatar_url, u.role
-            FROM app_user u
-            JOIN peer_ids pi ON pi.user_id = u.id
-            WHERE u.id != @userId
-            ORDER BY u.global_name, u.username";
-
-        var result = await connection.QueryAsync<UserRow>(sql, new { userId });
-        return result.ToList();
-    }
-
     public async Task<List<UserRow>> GetAllUsers()
     {
         string sql = $@"

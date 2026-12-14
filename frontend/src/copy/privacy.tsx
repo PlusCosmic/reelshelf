@@ -7,7 +7,7 @@ import { legalOperator } from "./legal";
  */
 export const privacyCopy = {
   title: "Privacy policy",
-  updated: "5 December 2026",
+  updated: "14 December 2026",
 } as const;
 
 export function PrivacyText() {
@@ -29,8 +29,7 @@ export function PrivacyText() {
         </li>
         <li>
           <strong>What you add:</strong> your clips and the details you give
-          them, your collections, collaborators and share links, and any Twitch
-          clips you ask us to import.
+          them, your share links, and any Twitch clips you ask us to import.
         </li>
         <li>
           <strong>Your plan and access:</strong> your plan and, if you pay, your
@@ -87,10 +86,9 @@ export function PrivacyText() {
 
       <h2>Sharing and visibility</h2>
       <p>
-        Your clips are visible to you, collaborators you add, anyone with a
-        share link, and people in a Discord watch room when you play a clip
-        there. Treat clips as unlisted rather than private: anyone given a
-        clip's address can watch it.
+        Your clips are visible to you, anyone with a share link, and people in a
+        Discord watch room when you play a clip there. Treat clips as unlisted
+        rather than private: anyone given a clip's address can watch it.
       </p>
 
       <h2>How long we keep it</h2>

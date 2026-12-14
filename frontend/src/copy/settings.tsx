@@ -18,7 +18,7 @@ export const settingsCopy = {
     },
     username: {
       title: "Username",
-      copy: "How people find you to add you to a collection, and what they see beside your clips.",
+      copy: "What people see beside your clips, and in watch rooms.",
     },
     email: {
       title: "Account email",
@@ -48,7 +48,7 @@ export const settingsCopy = {
     },
     deleteAccount: {
       title: "Delete account",
-      copy: "Permanently delete your account, every clip in it and the collections you made. This can't be undone.",
+      copy: "Permanently delete your account and every clip in it. This can't be undone.",
     },
   },
 
@@ -112,7 +112,7 @@ export const settingsCopy = {
         Pick a <em>username</em>.
       </>
     ),
-    copy: "Google doesn't give you one, so we made this from your name. Keep it or choose your own. It's how friends find you to add you to a collection.",
+    copy: "Google doesn't give you one, so we made this from your name. Keep it or choose your own.",
     submit: "Use this username",
   },
 
@@ -162,8 +162,7 @@ export const settingsCopy = {
     /** " (12 clips)", after the clips line. */
     clipsSummary: (clips: number) =>
       ` (${clips.toLocaleString()} ${clips === 1 ? "clip" : "clips"})`,
-    collections:
-      "your share links, and the collections you made, including for their collaborators",
+    shareLinks: "your share links",
     paidPlan: "your paid plan, which is cancelled straight away",
     signIns: "your linked Discord, Twitch, Google and Apple sign-ins",
     confirm: (phrase: string) => (

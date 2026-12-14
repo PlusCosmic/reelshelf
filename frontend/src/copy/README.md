@@ -20,7 +20,6 @@ Reelshelf is the friend who keeps the good tapes: quiet confidence, never shouti
 | book        | One game's clips on the shelf, or a custom category.                       |
 | clip        | One video. Not "video" unless referring to the file itself.                |
 | session     | Clips from one game on one night, grouped automatically.                   |
-| collection  | Clips someone grouped together (API calls this a `Playlist`).              |
 | share link  | Public link that lets anyone watch one clip.                               |
 | plan        | Free, Plus, Pro, or Unlimited.                                             |
 | sign in/out | Verbs (never "log in/out"); "sign-in" is the noun (e.g. "linked sign-in"). |
@@ -31,7 +30,7 @@ Reelshelf is the friend who keeps the good tapes: quiet confidence, never shouti
 - **Natural contractions**: "couldn't", "you'll", "isn't", "didn't".
 - **Destructive actions**: always state **"permanently"** and **"can't be undone"** — clarity beats voice.
 - **Errors**: say what didn't happen, then what to do ("Your library didn't load. Try again."). Say "nothing changed" or "nothing was charged" when true.
-- **Sentence case** for headings, buttons, and labels. Buttons are verbs ("Add clips", "Share", "Make collection").
+- **Sentence case** for headings, buttons, and labels. Buttons are verbs ("Add clips", "Share", "Put back").
 - **We and you**: "we" is Reelshelf, "you" is the reader, clips are "your clips".
 - **Punctuation**: straight apostrophes and quotes (`'` and `"`) in source; `·` separates facts on one line; `…` ends ongoing actions ("Uploading…") and buttons that open a further step ("Delete account…").
 - **Numbers**: format counts through `formatCount`, `toLocaleString`, `plural`, or `commonCopy.clips`.

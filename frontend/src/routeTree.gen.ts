@@ -23,12 +23,8 @@ import { Route as UploadRouteImport } from './routes/upload'
 import { Route as LibraryIndexRouteImport } from './routes/_library/index'
 import { Route as AdminAccountsRouteImport } from './routes/admin.accounts'
 import { Route as AdminReportsRouteImport } from './routes/admin.reports'
-import { Route as CollectionsIndexRouteImport } from './routes/collections/index'
-import { Route as CollectionsPlaylistIdRouteImport } from './routes/collections/$playlistId'
 import { Route as LegendDetectionBaselineRouteImport } from './routes/legend-detection_.baseline'
 import { Route as LegendDetectionEvalsRouteImport } from './routes/legend-detection_.evals'
-import { Route as PlaylistsIndexRouteImport } from './routes/playlists/index'
-import { Route as PlaylistsPlaylistIdRouteImport } from './routes/playlists/$playlistId'
 import { Route as ShareTokenRouteImport } from './routes/share/$token'
 import { Route as GamesSlugClipIdRouteImport } from './routes/games/$slug/$clipId'
 import { Route as LibraryGamesSlugIndexRouteImport } from './routes/_library/games/$slug/index'
@@ -102,16 +98,6 @@ const AdminReportsRoute = AdminReportsRouteImport.update({
   path: '/admin/reports',
   getParentRoute: () => rootRouteImport,
 } as any)
-const CollectionsIndexRoute = CollectionsIndexRouteImport.update({
-  id: '/collections/',
-  path: '/collections/',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const CollectionsPlaylistIdRoute = CollectionsPlaylistIdRouteImport.update({
-  id: '/collections/$playlistId',
-  path: '/collections/$playlistId',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const LegendDetectionBaselineRoute = LegendDetectionBaselineRouteImport.update({
   id: '/legend-detection_/baseline',
   path: '/legend-detection/baseline',
@@ -120,16 +106,6 @@ const LegendDetectionBaselineRoute = LegendDetectionBaselineRouteImport.update({
 const LegendDetectionEvalsRoute = LegendDetectionEvalsRouteImport.update({
   id: '/legend-detection_/evals',
   path: '/legend-detection/evals',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const PlaylistsIndexRoute = PlaylistsIndexRouteImport.update({
-  id: '/playlists/',
-  path: '/playlists/',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const PlaylistsPlaylistIdRoute = PlaylistsPlaylistIdRouteImport.update({
-  id: '/playlists/$playlistId',
-  path: '/playlists/$playlistId',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ShareTokenRoute = ShareTokenRouteImport.update({
@@ -162,13 +138,9 @@ export interface FileRoutesByFullPath {
   '/upload': typeof UploadRoute
   '/admin/accounts': typeof AdminAccountsRoute
   '/admin/reports': typeof AdminReportsRoute
-  '/collections/$playlistId': typeof CollectionsPlaylistIdRoute
   '/legend-detection/baseline': typeof LegendDetectionBaselineRoute
   '/legend-detection/evals': typeof LegendDetectionEvalsRoute
-  '/playlists/$playlistId': typeof PlaylistsPlaylistIdRoute
   '/share/$token': typeof ShareTokenRoute
-  '/collections/': typeof CollectionsIndexRoute
-  '/playlists/': typeof PlaylistsIndexRoute
   '/games/$slug/$clipId': typeof GamesSlugClipIdRoute
   '/games/$slug/': typeof LibraryGamesSlugIndexRoute
 }
@@ -185,14 +157,10 @@ export interface FileRoutesByTo {
   '/upload': typeof UploadRoute
   '/admin/accounts': typeof AdminAccountsRoute
   '/admin/reports': typeof AdminReportsRoute
-  '/collections/$playlistId': typeof CollectionsPlaylistIdRoute
   '/legend-detection/baseline': typeof LegendDetectionBaselineRoute
   '/legend-detection/evals': typeof LegendDetectionEvalsRoute
-  '/playlists/$playlistId': typeof PlaylistsPlaylistIdRoute
   '/share/$token': typeof ShareTokenRoute
   '/': typeof LibraryIndexRoute
-  '/collections': typeof CollectionsIndexRoute
-  '/playlists': typeof PlaylistsIndexRoute
   '/games/$slug/$clipId': typeof GamesSlugClipIdRoute
   '/games/$slug': typeof LibraryGamesSlugIndexRoute
 }
@@ -211,14 +179,10 @@ export interface FileRoutesById {
   '/upload': typeof UploadRoute
   '/admin/accounts': typeof AdminAccountsRoute
   '/admin/reports': typeof AdminReportsRoute
-  '/collections/$playlistId': typeof CollectionsPlaylistIdRoute
   '/legend-detection_/baseline': typeof LegendDetectionBaselineRoute
   '/legend-detection_/evals': typeof LegendDetectionEvalsRoute
-  '/playlists/$playlistId': typeof PlaylistsPlaylistIdRoute
   '/share/$token': typeof ShareTokenRoute
   '/_library/': typeof LibraryIndexRoute
-  '/collections/': typeof CollectionsIndexRoute
-  '/playlists/': typeof PlaylistsIndexRoute
   '/games/$slug/$clipId': typeof GamesSlugClipIdRoute
   '/_library/games/$slug/': typeof LibraryGamesSlugIndexRoute
 }
@@ -238,13 +202,9 @@ export interface FileRouteTypes {
     | '/upload'
     | '/admin/accounts'
     | '/admin/reports'
-    | '/collections/$playlistId'
     | '/legend-detection/baseline'
     | '/legend-detection/evals'
-    | '/playlists/$playlistId'
     | '/share/$token'
-    | '/collections/'
-    | '/playlists/'
     | '/games/$slug/$clipId'
     | '/games/$slug/'
   fileRoutesByTo: FileRoutesByTo
@@ -261,14 +221,10 @@ export interface FileRouteTypes {
     | '/upload'
     | '/admin/accounts'
     | '/admin/reports'
-    | '/collections/$playlistId'
     | '/legend-detection/baseline'
     | '/legend-detection/evals'
-    | '/playlists/$playlistId'
     | '/share/$token'
     | '/'
-    | '/collections'
-    | '/playlists'
     | '/games/$slug/$clipId'
     | '/games/$slug'
   id:
@@ -286,14 +242,10 @@ export interface FileRouteTypes {
     | '/upload'
     | '/admin/accounts'
     | '/admin/reports'
-    | '/collections/$playlistId'
     | '/legend-detection_/baseline'
     | '/legend-detection_/evals'
-    | '/playlists/$playlistId'
     | '/share/$token'
     | '/_library/'
-    | '/collections/'
-    | '/playlists/'
     | '/games/$slug/$clipId'
     | '/_library/games/$slug/'
   fileRoutesById: FileRoutesById
@@ -312,13 +264,9 @@ export interface RootRouteChildren {
   UploadRoute: typeof UploadRoute
   AdminAccountsRoute: typeof AdminAccountsRoute
   AdminReportsRoute: typeof AdminReportsRoute
-  CollectionsPlaylistIdRoute: typeof CollectionsPlaylistIdRoute
   LegendDetectionBaselineRoute: typeof LegendDetectionBaselineRoute
   LegendDetectionEvalsRoute: typeof LegendDetectionEvalsRoute
-  PlaylistsPlaylistIdRoute: typeof PlaylistsPlaylistIdRoute
   ShareTokenRoute: typeof ShareTokenRoute
-  CollectionsIndexRoute: typeof CollectionsIndexRoute
-  PlaylistsIndexRoute: typeof PlaylistsIndexRoute
   GamesSlugClipIdRoute: typeof GamesSlugClipIdRoute
 }
 
@@ -422,20 +370,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminReportsRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/collections/': {
-      id: '/collections/'
-      path: '/collections'
-      fullPath: '/collections/'
-      preLoaderRoute: typeof CollectionsIndexRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/collections/$playlistId': {
-      id: '/collections/$playlistId'
-      path: '/collections/$playlistId'
-      fullPath: '/collections/$playlistId'
-      preLoaderRoute: typeof CollectionsPlaylistIdRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/legend-detection_/baseline': {
       id: '/legend-detection_/baseline'
       path: '/legend-detection/baseline'
@@ -448,20 +382,6 @@ declare module '@tanstack/react-router' {
       path: '/legend-detection/evals'
       fullPath: '/legend-detection/evals'
       preLoaderRoute: typeof LegendDetectionEvalsRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/playlists/': {
-      id: '/playlists/'
-      path: '/playlists'
-      fullPath: '/playlists/'
-      preLoaderRoute: typeof PlaylistsIndexRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/playlists/$playlistId': {
-      id: '/playlists/$playlistId'
-      path: '/playlists/$playlistId'
-      fullPath: '/playlists/$playlistId'
-      preLoaderRoute: typeof PlaylistsPlaylistIdRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/share/$token': {
@@ -515,13 +435,9 @@ const rootRouteChildren: RootRouteChildren = {
   UploadRoute: UploadRoute,
   AdminAccountsRoute: AdminAccountsRoute,
   AdminReportsRoute: AdminReportsRoute,
-  CollectionsPlaylistIdRoute: CollectionsPlaylistIdRoute,
   LegendDetectionBaselineRoute: LegendDetectionBaselineRoute,
   LegendDetectionEvalsRoute: LegendDetectionEvalsRoute,
-  PlaylistsPlaylistIdRoute: PlaylistsPlaylistIdRoute,
   ShareTokenRoute: ShareTokenRoute,
-  CollectionsIndexRoute: CollectionsIndexRoute,
-  PlaylistsIndexRoute: PlaylistsIndexRoute,
   GamesSlugClipIdRoute: GamesSlugClipIdRoute,
 }
 export const routeTree = rootRouteImport

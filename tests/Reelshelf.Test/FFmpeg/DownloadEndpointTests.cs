@@ -75,29 +75,17 @@ public class DownloadEndpointTests
     }
 
     [PostgresFact]
-    public async Task AnR2Clip_RedirectsItsOwner_PlaylistCreator_AndCollaborator_ToR2()
+    public async Task AnR2Clip_RedirectsItsOwner_ToR2()
     {
         await using DownloadApi api = await DownloadApi.StartAsync();
         Guid owner = Guid.NewGuid();
-        Guid creator = Guid.NewGuid();
-        Guid collaborator = Guid.NewGuid();
         Guid ownedClip = await api.AddClipAsync(owner, VideoHostNames.R2, "ready", "Ace: 1v3 / ranked?", version: 2);
-        Guid sharedClip = await api.AddClipAsync(Guid.NewGuid(), VideoHostNames.R2, "ready", "Shared");
-        await api.SharePlaylistAsync(sharedClip, creator, collaborator);
 
         using HttpResponseMessage ownerResponse = await api.GetAsync(ownedClip, owner);
-        using HttpResponseMessage creatorResponse = await api.GetAsync(sharedClip, creator);
-        using HttpResponseMessage collaboratorResponse = await api.GetAsync(sharedClip, collaborator);
 
         Assert.Equal(HttpStatusCode.Redirect, ownerResponse.StatusCode);
         Assert.Contains("no-store", ownerResponse.Headers.CacheControl?.ToString());
         AssertDownloadUrl(ownerResponse.Headers.Location!, ownedClip, 2, "Ace 1v3 ranked.mp4");
-
-        Assert.Equal(HttpStatusCode.Redirect, creatorResponse.StatusCode);
-        AssertDownloadUrl(creatorResponse.Headers.Location!, sharedClip, 1, "Shared.mp4");
-
-        Assert.Equal(HttpStatusCode.Redirect, collaboratorResponse.StatusCode);
-        AssertDownloadUrl(collaboratorResponse.Headers.Location!, sharedClip, 1, "Shared.mp4");
     }
 
     [PostgresFact]
@@ -217,11 +205,6 @@ public class DownloadEndpointTests
                 $"{PostgresFactAttribute.ConnectionString};Search Path={schema}");
             NpgsqlConnection connection = await dataSource.OpenConnectionAsync();
             await TestClipSchema.CreateAsync(connection);
-            await connection.ExecuteAsync("""
-                CREATE TABLE playlists (id uuid PRIMARY KEY, creator_user_id uuid NOT NULL);
-                CREATE TABLE playlist_collaborators (playlist_id uuid NOT NULL, user_id uuid NOT NULL);
-                CREATE TABLE playlist_clips (playlist_id uuid NOT NULL, clip_id uuid NOT NULL);
-                """);
 
             R2Storage storage = new(Options, NullLogger<R2Storage>.Instance);
             WebApplicationBuilder builder = WebApplication.CreateBuilder(new WebApplicationOptions
@@ -282,17 +265,6 @@ public class DownloadEndpointTests
                 VideoState = videoState, VideoHost = videoHost, Version = version
             });
             return clipId;
-        }
-
-        /// <summary>Puts the clip in a playlist created by <paramref name="creator"/> with <paramref name="collaborator"/>.</summary>
-        public async Task SharePlaylistAsync(Guid clipId, Guid creator, Guid collaborator)
-        {
-            Guid playlistId = Guid.NewGuid();
-            await _connection.ExecuteAsync("""
-                INSERT INTO playlists (id, creator_user_id) VALUES (@PlaylistId, @Creator);
-                INSERT INTO playlist_collaborators (playlist_id, user_id) VALUES (@PlaylistId, @Collaborator);
-                INSERT INTO playlist_clips (playlist_id, clip_id) VALUES (@PlaylistId, @ClipId);
-                """, new { PlaylistId = playlistId, Creator = creator, Collaborator = collaborator, ClipId = clipId });
         }
 
         public async Task<HttpResponseMessage> GetAsync(Guid videoId, Guid? user, string? format = null)

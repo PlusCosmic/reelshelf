@@ -1,6 +1,5 @@
 import type { GameCategoryResponse } from "@/api-client";
 import type { TwitchClipSummary } from "@/shared/services/twitch";
-import { gamingSessionDate } from "./bulkUploadQueue";
 import { twitchImportCopy } from "@/copy/twitchImport";
 
 export type TwitchImportStatus =
@@ -8,8 +7,6 @@ export type TwitchImportStatus =
   | "needs_game"
   | "ready"
   | "importing"
-  | "imported"
-  | "filing"
   | "saved"
   | "duplicate"
   | "error";
@@ -18,21 +15,10 @@ export type TwitchImportRow = {
   clip: TwitchClipSummary;
   title: string;
   categoryId: string | null;
-  /** Gaming day the clip falls in, in the viewer's timezone; drives the auto-generated session collection. */
-  sessionDate: string;
   selected: boolean;
   status: TwitchImportStatus;
   error: string | null;
   importedClipId: string | null;
-  sessionPlaylistId: string | null;
-};
-
-export type TwitchImportSession = {
-  key: string;
-  categoryId: string;
-  sessionDate: string;
-  clipIds: string[];
-  rowIds: string[];
 };
 
 /**
@@ -66,7 +52,6 @@ export function buildTwitchImportRows(
       clip,
       title: clip.title,
       categoryId,
-      sessionDate: gamingSessionDate(new Date(clip.createdAt)),
       selected: !clip.alreadyImported && categoryId !== null,
       status: clip.alreadyImported
         ? "already_imported"
@@ -75,7 +60,6 @@ export function buildTwitchImportRows(
           : "needs_game",
       error: null,
       importedClipId: null,
-      sessionPlaylistId: null,
     });
   }
 
@@ -142,39 +126,6 @@ export function importableTwitchRows(rows: TwitchImportRow[]) {
 
 export function isSelectable(row: TwitchImportRow) {
   return row.status === "ready" || row.status === "needs_game";
-}
-
-/**
- * Imported clips grouped the way the bulk uploader files them: one gaming session per game and gaming day,
- * so a batch of Twitch clips lands in the same auto-generated collections a local upload would.
- */
-export function groupImportedTwitchRowsIntoSessions(
-  rows: TwitchImportRow[],
-): TwitchImportSession[] {
-  const sessions = new Map<string, TwitchImportSession>();
-
-  for (const row of rows) {
-    if (row.status !== "imported" || !row.importedClipId || !row.categoryId) {
-      continue;
-    }
-
-    const key = `${row.categoryId}:${row.sessionDate}`;
-    const existing = sessions.get(key);
-    if (existing) {
-      existing.clipIds.push(row.importedClipId);
-      existing.rowIds.push(row.clip.id);
-    } else {
-      sessions.set(key, {
-        key,
-        categoryId: row.categoryId,
-        sessionDate: row.sessionDate,
-        clipIds: [row.importedClipId],
-        rowIds: [row.clip.id],
-      });
-    }
-  }
-
-  return [...sessions.values()];
 }
 
 /** Rows the import can still assign a game to with one click: Twitch knows the game but the library lacks it. */

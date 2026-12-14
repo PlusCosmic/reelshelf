@@ -75,7 +75,7 @@ function DeleteAccountDialog({ onClose }: { onClose: () => void }) {
                     : "",
                 )}
               </li>
-              <li>{copy.collections}</li>
+              <li>{copy.shareLinks}</li>
               {plan?.subscription &&
               !["canceled", "incomplete_expired"].includes(
                 plan.subscription.status,

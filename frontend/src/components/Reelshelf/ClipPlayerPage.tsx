@@ -4,7 +4,6 @@ import {
   useRouter,
   useRouterState,
 } from "@tanstack/react-router";
-import { useQuery } from "@tanstack/react-query";
 import type { CSSProperties, MouseEvent } from "react";
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import {
@@ -15,13 +14,8 @@ import {
   IconTrash,
   IconLayoutSidebarRight,
   IconRectangle,
-  IconStack2,
 } from "@tabler/icons-react";
-import type {
-  Clip,
-  GameCategoryResponse,
-  PlaylistWithDetails,
-} from "@/api-client";
+import type { Clip, GameCategoryResponse } from "@/api-client";
 import {
   useClipNeighbours,
   useClipSession,
@@ -33,10 +27,8 @@ import { binCopy } from "@/copy/bin";
 import { clipCopy } from "@/copy/clip";
 import { commonCopy } from "@/copy/common";
 import { ClipVideoStage } from "@/components/Video/ClipVideoStage";
-import { fetchPlaylistById } from "@/shared/services/playlists";
 import { binDaysLeft } from "./binModel";
 import { useBin } from "./BinToast";
-import { collectionClips } from "./collections-model";
 import {
   librarySearchOf,
   listFiltersFor,
@@ -49,7 +41,6 @@ import {
   unrecordSort,
   type SortTally,
 } from "./sortThrough";
-import type { ClipLinkSearch } from "./primitives/ClipViews";
 import {
   ClipGrid,
   ClipThumb,
@@ -120,18 +111,11 @@ function useTheatreMode() {
   return [theatre, toggle] as const;
 }
 
-type PlayThrough = {
-  playlist: PlaylistWithDetails;
-  clips: Clip[];
-  index: number;
-};
-
 function GameStrip({
   game,
   slug,
   list,
   onBack,
-  playThrough,
   theatre,
   onToggleTheatre,
 }: {
@@ -140,30 +124,12 @@ function GameStrip({
   list: ClipListSearch;
   /** Goes back to the list the clip was opened from, where it was; the link is the fallback. */
   onBack: (event: MouseEvent) => void;
-  playThrough: PlayThrough | null;
   theatre: boolean;
   onToggleTheatre: () => void;
 }) {
   return (
     <nav className="rs-watch-strip" aria-label={clipCopy.strip.label}>
-      {playThrough ? (
-        <Link
-          to="/collections/$playlistId"
-          params={{ playlistId: playThrough.playlist.id }}
-          className="rs-watch-back"
-        >
-          <IconChevronLeft size={18} aria-hidden="true" />
-          <IconStack2
-            className="rs-watch-back-mark"
-            size={26}
-            aria-hidden="true"
-          />
-          <span>
-            <small>{clipCopy.strip.backTo}</small>
-            <span className="rs-display">{playThrough.playlist.name}</span>
-          </span>
-        </Link>
-      ) : list.from === "library" ? (
+      {list.from === "library" ? (
         <Link
           to="/"
           search={librarySearchOf(list)}
@@ -194,14 +160,7 @@ function GameStrip({
           </span>
         </Link>
       )}
-      {playThrough ? (
-        <span className="rs-watch-counts">
-          {clipCopy.strip.position(
-            playThrough.index + 1,
-            playThrough.clips.length,
-          )}
-        </span>
-      ) : game ? (
+      {game ? (
         <span className="rs-watch-counts">
           {commonCopy.clips(game.clipCount)}
           {game.unviewedCount > 0 ? (
@@ -232,26 +191,18 @@ function GameStrip({
 function NeighbourLink({
   clip,
   direction,
-  inCollection,
   list,
   fromList,
 }: {
   clip: Clip | null | undefined;
   direction: "older" | "newer";
-  /** Playing through a collection, the neighbours are the clips before and after in its order. */
-  inCollection?: string;
   /** The library list the clip was opened from, which stepping walks through. */
   list?: ClipListSearch;
   /** Stepping replaces this clip in the history, so back still returns to the list. */
   fromList?: boolean;
 }) {
-  const label = inCollection
-    ? direction === "older"
-      ? clipCopy.neighbour.previous
-      : clipCopy.neighbour.next
-    : direction === "older"
-      ? clipCopy.neighbour.older
-      : clipCopy.neighbour.newer;
+  const label =
+    direction === "older" ? clipCopy.neighbour.older : clipCopy.neighbour.newer;
   if (!clip)
     return (
       <span
@@ -263,7 +214,7 @@ function NeighbourLink({
     <Link
       to="/games/$slug/$clipId"
       params={{ slug: clip.categorySlug, clipId: clip.clipId }}
-      search={inCollection ? { collection: inCollection } : list}
+      search={list}
       replace={fromList}
       state={fromList ? { fromList: true } : undefined}
       className={`rs-watch-neighbour ${direction}`}
@@ -505,13 +456,10 @@ function SortBar({
 export function ClipPlayerPage({
   slug,
   clipId,
-  collectionId,
   list = {},
 }: {
   slug: string;
   clipId: string;
-  /** Set when the clip is being played as part of a collection, in the collection's order. */
-  collectionId?: string;
   /** The library list the clip was opened from: back returns to it, and stepping on walks through it. */
   list?: ClipListSearch;
 }) {
@@ -532,17 +480,6 @@ export function ClipPlayerPage({
   useEffect(() => {
     keptFrom.current = null;
   }, [clipId]);
-  const { data: playlist } = useQuery({
-    queryKey: ["playlists", collectionId],
-    queryFn: () => fetchPlaylistById(collectionId!),
-    enabled: !!collectionId,
-  });
-  const playThrough = useMemo((): PlayThrough | null => {
-    if (!playlist) return null;
-    const clips = collectionClips(playlist).map(({ clip: item }) => item);
-    const index = clips.findIndex((item) => item.clipId === clipId);
-    return index === -1 ? null : { playlist, clips, index };
-  }, [playlist, clipId]);
   const { categories, categoryTotals } = useLibraryData();
   const markViewed = useMarkAsViewed();
   const [theatre, toggleTheatre] = useTheatreMode();
@@ -553,24 +490,11 @@ export function ClipPlayerPage({
   const game = shelf.find((item) =>
     clip ? item.id === clip.gameCategoryId : item.slug === slug,
   );
-  // Playing through a collection, the next clip follows on by itself.
-  const upNext = playThrough
-    ? (playThrough.clips[playThrough.index + 1] ?? null)
-    : null;
-  const playNext =
-    upNext && playThrough
-      ? () =>
-          void navigate({
-            to: "/games/$slug/$clipId",
-            params: { slug: upNext.categorySlug, clipId: upNext.clipId },
-            search: { collection: playThrough.playlist.id },
-          })
-      : undefined;
   const { data: sessionData } = useClipSession(clip);
   const session = useMemo(() => sessionData?.clips ?? [], [sessionData]);
   const neighboursQuery = useClipNeighbours(
     clip,
-    collectionId ? undefined : listFiltersFor(list, clip?.gameCategoryId),
+    listFiltersFor(list, clip?.gameCategoryId),
   );
   const neighbours = neighboursQuery.data;
 
@@ -644,8 +568,7 @@ export function ClipPlayerPage({
       return;
     }
     if (list.sort) setTally(recordSort("binned"));
-    if (collectionId) backToList();
-    else await stepOn(current);
+    await stepOn(current);
   };
 
   const keep = (current: Clip) => {
@@ -693,15 +616,6 @@ export function ClipPlayerPage({
 
   const { cloth } = game ? bookBinding(game) : { cloth: "var(--accent)" };
   const gameName = game?.name ?? clip.categorySlug;
-  const collectionSearch: ClipLinkSearch | undefined = playThrough
-    ? { collection: playThrough.playlist.id }
-    : undefined;
-  const previous = playThrough
-    ? (playThrough.clips[playThrough.index - 1] ?? null)
-    : neighbours?.older;
-  const next = playThrough
-    ? (playThrough.clips[playThrough.index + 1] ?? null)
-    : neighbours?.newer;
 
   return (
     <div
@@ -719,7 +633,6 @@ export function ClipPlayerPage({
         slug={clip.categorySlug}
         list={list}
         onBack={onBack}
-        playThrough={playThrough}
         theatre={theatre}
         onToggleTheatre={toggleTheatre}
       />
@@ -730,9 +643,8 @@ export function ClipPlayerPage({
             <img className="rs-watch-stage-art" src={game.keyArtUrl} alt="" />
           ) : null}
           <NeighbourLink
-            clip={previous}
+            clip={neighbours?.older}
             direction="older"
-            inCollection={collectionSearch?.collection}
             list={list}
             fromList={fromList}
           />
@@ -763,13 +675,11 @@ export function ClipPlayerPage({
                   markViewed.mutate(clip.clipId);
                 }
               }}
-              onEnded={playNext}
             />
           </div>
           <NeighbourLink
-            clip={next}
+            clip={neighbours?.newer}
             direction="newer"
-            inCollection={collectionSearch?.collection}
             list={list}
             fromList={fromList}
           />
@@ -798,7 +708,7 @@ export function ClipPlayerPage({
               </button>
             </div>
           ) : null}
-          {list.sort && !playThrough ? (
+          {list.sort ? (
             <SortBar
               tally={tally}
               done={sortDone}
@@ -850,51 +760,7 @@ export function ClipPlayerPage({
 
         <ClipFacts clip={clip} game={game} />
 
-        {playThrough ? (
-          <>
-            <aside
-              className="rs-watch-more"
-              aria-labelledby="rs-collection-heading-side"
-            >
-              <h2 id="rs-collection-heading-side" className="rs-eyebrow">
-                {clipCopy.upNextIn(playThrough.playlist.name)}
-              </h2>
-              <ClipGrid
-                clips={playThrough.clips}
-                categories={categories}
-                variant="filmstrip"
-                showGame={false}
-                currentClipId={clipId}
-                linkSearch={collectionSearch}
-              />
-            </aside>
-            <section
-              className="rs-watch-more-full"
-              aria-labelledby="rs-collection-heading-full"
-            >
-              <div className="rs-watch-section-head">
-                <h2 id="rs-collection-heading-full" className="rs-display">
-                  {playThrough.playlist.name}
-                </h2>
-                <span>
-                  {clipCopy.strip.position(
-                    playThrough.index + 1,
-                    playThrough.clips.length,
-                  )}
-                </span>
-              </div>
-              <ClipGrid
-                clips={playThrough.clips}
-                categories={categories}
-                variant="filmstrip"
-                currentClipId={clipId}
-                linkSearch={collectionSearch}
-              />
-            </section>
-          </>
-        ) : null}
-
-        {!playThrough && session.length > 1 ? (
+        {session.length > 1 ? (
           <SameSession
             session={session}
             day={sessionData!.day}
@@ -903,7 +769,7 @@ export function ClipPlayerPage({
           />
         ) : null}
 
-        {!playThrough && more.length > 0 ? (
+        {more.length > 0 ? (
           <>
             <aside
               className="rs-watch-more"

@@ -6,13 +6,13 @@ import {
   IconBooks,
   IconBrandDiscord,
   IconClock,
+  IconDownload,
   IconFolderDown,
   IconLink,
   IconMoon,
   IconPlayerPause,
   IconPlayerPlay,
   IconSun,
-  IconUsers,
 } from "@tabler/icons-react";
 import { BrandLogo } from "@/components/Reelshelf/BrandLogo";
 import { commonCopy } from "@/copy/common";
@@ -102,7 +102,7 @@ const featureIcons: Record<keyof typeof landingCopy.features.items, ReactNode> =
     books: <IconBooks size={20} aria-hidden="true" />,
     bulkUpload: <IconFolderDown size={20} aria-hidden="true" />,
     sessions: <IconClock size={20} aria-hidden="true" />,
-    collections: <IconUsers size={20} aria-hidden="true" />,
+    download: <IconDownload size={20} aria-hidden="true" />,
     watchRoom: <IconBrandDiscord size={20} aria-hidden="true" />,
     sharing: <IconLink size={20} aria-hidden="true" />,
   };

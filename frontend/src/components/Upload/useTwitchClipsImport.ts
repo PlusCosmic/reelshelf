@@ -12,7 +12,6 @@ import { invalidateClipCollections } from "@/hooks/clips.queries";
 import { twitchClipsQueryKey } from "@/hooks/twitch.queries";
 import {
   buildTwitchImportRows,
-  groupImportedTwitchRowsIntoSessions,
   importableTwitchRows,
   isSelectable,
   setAllTwitchRowsSelected,
@@ -23,7 +22,6 @@ import {
   type TwitchImportRow,
 } from "@/hooks/twitchClipsImport";
 import { ApiError } from "@/shared/services/api-error";
-import { ensureGamingSessionPlaylist } from "@/shared/services/playlists";
 import {
   importTwitchClip,
   type TwitchClipsWindow,
@@ -42,7 +40,6 @@ export function useTwitchClipsImport() {
   const [addGameError, setAddGameError] = useState<string | null>(null);
   const activeImportsRef = useRef(new Set<string>());
   const requestedImportsRef = useRef(new Set<string>());
-  const filingSessionsRef = useRef(new Set<string>());
 
   const clipsQuery = useTwitchClips(days);
   const { data: categories = [], isLoading: categoriesLoading } =
@@ -94,9 +91,7 @@ export function useTwitchClipsImport() {
   const needsGameCount = rows.filter(
     (row) => row.status === "needs_game",
   ).length;
-  const activeCount = rows.filter((row) =>
-    ["importing", "imported", "filing"].includes(row.status),
-  ).length;
+  const activeCount = rows.filter((row) => row.status === "importing").length;
   const savedCount = rows.filter((row) => row.status === "saved").length;
   const gamesToAdd = twitchGamesToAdd(rows);
 
@@ -128,9 +123,9 @@ export function useTwitchClipsImport() {
           });
           updateRow(row.clip.id, {
             importedClipId: imported.clipId,
-            status: "imported",
+            status: "saved",
           });
-          // The clip is in the library from here, whatever the session filing below does next.
+          // The clip is in the library now.
           invalidateClipCollections(queryClient);
         } catch (error) {
           updateRow(row.clip.id, {
@@ -166,67 +161,6 @@ export function useTwitchClipsImport() {
       .slice(0, free)
       .forEach(startImport);
   }, [rows, startImport]);
-
-  // Once nothing requested is still on its way, file what landed into gaming-session collections.
-  useEffect(() => {
-    const pending = rows.some(
-      (row) =>
-        requestedImportsRef.current.has(row.clip.id) &&
-        (row.status === "ready" || row.status === "importing"),
-    );
-    if (pending) return;
-
-    for (const session of groupImportedTwitchRowsIntoSessions(rows)) {
-      if (filingSessionsRef.current.has(session.key)) continue;
-      filingSessionsRef.current.add(session.key);
-
-      setRows((current) =>
-        current.map((row) =>
-          session.rowIds.includes(row.clip.id)
-            ? { ...row, status: "filing" }
-            : row,
-        ),
-      );
-
-      void (async () => {
-        try {
-          const playlist = await ensureGamingSessionPlaylist({
-            categoryId: session.categoryId,
-            clipIds: session.clipIds,
-            sessionDate: new Date(`${session.sessionDate}T00:00:00`),
-            timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
-          });
-          setRows((current) =>
-            current.map((row) =>
-              session.rowIds.includes(row.clip.id)
-                ? { ...row, sessionPlaylistId: playlist.id, status: "saved" }
-                : row,
-            ),
-          );
-          void queryClient.invalidateQueries({ queryKey: ["playlists"] });
-        } catch (error) {
-          // The clips are in the library; only the collection filing failed, and the library still shows them.
-          console.warn(
-            "Filing imported Twitch clips into their session failed",
-            error,
-          );
-          setRows((current) =>
-            current.map((row) =>
-              session.rowIds.includes(row.clip.id)
-                ? {
-                    ...row,
-                    error: twitchImportCopy.filingFailed,
-                    status: "saved",
-                  }
-                : row,
-            ),
-          );
-        } finally {
-          filingSessionsRef.current.delete(session.key);
-        }
-      })();
-    }
-  }, [queryClient, rows]);
 
   useBlocker({
     shouldBlockFn: () => {

@@ -33,7 +33,6 @@ public static class UserEndpoints
 
         // Endpoints that don't need the current user but still require authorization
         app.MapGet("user/{userId:guid}", GetUser).RequireAuthorization();
-        app.MapGet("users/suggestions", GetUserSuggestions).WithName("GetUserSuggestions").RequireAuthorization();
     }
 
     private static async Task<Ok<CurrentUserResponse>> GetMe(AuthenticatedUser user, UserStatements userStatements)
@@ -226,20 +225,6 @@ public static class UserEndpoints
         }
 
         return TypedResults.Ok(new UserProfile(dbUser.Id, dbUser.Username, dbUser.GlobalName, dbUser.AvatarUrl));
-    }
-
-    private static async Task<Ok<List<UserProfile>>> GetUserSuggestions(
-        AuthenticatedUser user,
-        UserStatements userStatements)
-    {
-        // Sign-up is open, so only suggest people the caller already shares a playlist with.
-        var users = await userStatements.GetPlaylistPeers(user.Id);
-
-        var suggestions = users
-            .Select(u => new UserProfile(u.Id, u.Username, u.GlobalName, u.AvatarUrl))
-            .ToList();
-
-        return TypedResults.Ok(suggestions);
     }
 }
 

@@ -7,7 +7,7 @@
 <p align="center"><strong>Every clip, on one shelf.</strong></p>
 
 <p align="center">
-  A personal library for your gameplay clips. Drop in a whole night of recordings and they land filed by game and by session, ready to share with the people who were there.
+  A personal library for your gameplay clips. Drop in a whole night of recordings and they land sorted by game and by session, ready to share with a link.
 </p>
 
 <p align="center">
@@ -20,7 +20,7 @@
 
 Recording software leaves you with a folder of `Apex Legends 2026.03.26 - 21.33.05.07.DVR.mp4`. The good moments are in there somewhere, next to hundreds of near-misses, and the only way to find them is to scrub through everything. Sharing means uploading to somewhere that will compress it, expire it, or make your friends sign up.
 
-Reelshelf is the shelf those clips should have been on all along. Every game gets its own book, every night gets its own collection, and any clip can be handed to a friend as one link.
+Reelshelf is the shelf those clips should have been on all along. Every game gets its own book, every night stays grouped, and any clip can be handed to a friend as one link.
 
 ## What's on the shelf
 
@@ -28,9 +28,9 @@ Reelshelf is the shelf those clips should have been on all along. Every game get
 
 Your library is a shelf of games with real cover art, not a folder of filenames. Pick a game, filter by tag, or search, and see what's new since you last looked.
 
-### Sessions file themselves
+### Sessions stay together
 
-Clips from the same game on the same night land in one collection without you lifting a finger. Rename it, tidy it, or leave it as the record of that evening. Upload more from the same night later and they join the same collection.
+Clips from the same game on the same night are grouped automatically by gaming day (5am to 5am local time), so you can jump straight between clips from the same session.
 
 ### Share one clip with one link
 
@@ -48,7 +48,7 @@ Download any clip back to your computer whenever you like. Reelshelf is somewher
 
 1. Go to [reelshelf.app](https://reelshelf.app) and sign in with Discord, Twitch or Google. There's nothing to pay. Link the others later and any of them opens the same shelf.
 2. Drag your recorder's folder onto the library. Review the queue, fix any game guesses, pick tags, and let it upload.
-3. Sessions are already grouped. Build collections with friends, send one clip with one link, or download it back.
+3. Sessions are already grouped. Send one clip with one link, watch together in a Discord watch room, or download it back.
 
 Everyone can upload and keep 100 clips on the free tier.
 
@@ -78,4 +78,4 @@ bun run generate:api-client  # after API contract changes
 DatabaseConnectionString="Host=...;Database=...;Username=...;Password=..." bun run migrate
 ```
 
-The interesting decisions are written up as ADRs (kept in a private docs repo): gaming sessions as auto-generated playlists, open sign-up with storage tiers, linked identities across sign-in providers, and server-side Twitch clip import. Repository conventions, commands, and deployment notes live in [`AGENTS.md`](AGENTS.md); the domain vocabulary is in [`CONTEXT.md`](CONTEXT.md).
+The interesting decisions are written up as ADRs (kept in a private docs repo): open sign-up with storage tiers, linked identities across sign-in providers, and server-side Twitch clip import. Repository conventions, commands, and deployment notes live in [`AGENTS.md`](AGENTS.md); the domain vocabulary is in [`CONTEXT.md`](CONTEXT.md).

@@ -30,7 +30,6 @@ function upload(overrides: Partial<UploadItem>): UploadItem {
     title: "clip",
     categoryId: "apex",
     createdAt: new Date(),
-    sessionDate: "2026-10-10",
     status: "uploading",
     md5Hash: null,
     durationSeconds: null,

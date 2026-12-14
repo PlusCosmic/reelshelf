@@ -261,7 +261,7 @@
     <string name="delete_title">Delete your account?</string>
     <string name="delete_intro">This permanently deletes, and can\'t be undone:</string>
     <string name="delete_clips">every clip you\'ve uploaded or imported, with its tags, detections and transcripts</string>
-    <string name="delete_collections">your share links, and the collections you made, including for their collaborators</string>
+    <string name="delete_share_links">your share links</string>
     <string name="delete_paid_plan">your paid plan, which is cancelled straight away</string>
     <string name="delete_sign_ins">your linked Discord, Twitch, Google and Apple sign-ins</string>
     <string name="delete_confirm_label">Type %1$s to confirm</string>

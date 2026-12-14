@@ -5,7 +5,6 @@ export const shellCopy = {
   brandLink: "Reelshelf, your library",
   nav: {
     library: "Library",
-    collections: "Collections",
   },
   profileMenu: {
     settings: "Settings",

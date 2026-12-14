@@ -74,7 +74,6 @@ export const twitchImportCopy = {
     game: "Game",
     gameFor: (title: string) => `Game for ${title}`,
     noGame: "No game",
-    openCollection: "Open collection",
     retry: "Retry",
   },
   status: {
@@ -82,8 +81,6 @@ export const twitchImportCopy = {
     needs_game: "needs game",
     ready: "ready",
     importing: "importing",
-    imported: "imported",
-    filing: "filing",
     saved: "saved",
     duplicate: "in library",
     error: "failed",
@@ -91,7 +88,6 @@ export const twitchImportCopy = {
   chooseGame: "Choose game",
   /** The game a clip Twitch tagged was from, when Twitch didn't name it. */
   thisGame: "this game",
-  filingFailed: "Added to your library, but it didn't go into its session.",
   leaveWhileImporting:
     "Leave while Twitch clips are still importing? Clips already copied stay in your library.",
   addGameFailed: "Couldn't add that game. Try again.",

@@ -9,7 +9,7 @@ import { legalGoverningLaw, legalOperator } from "./legal";
  */
 export const termsCopy = {
   title: "Terms of service",
-  updated: "5 December 2026",
+  updated: "14 December 2026",
 } as const;
 
 export function TermsText() {
@@ -42,8 +42,8 @@ export function TermsText() {
         waits in your bin for 30 days first, unless you empty it sooner.
       </p>
       <p>
-        Share links and shared collections let anyone with the link watch those
-        clips. Only share what you're happy for others to see.
+        Share links let anyone with the link watch those clips. Only share what
+        you're happy for others to see.
       </p>
 
       <h2>What you can't do</h2>

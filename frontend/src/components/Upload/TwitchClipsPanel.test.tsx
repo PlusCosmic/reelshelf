@@ -17,10 +17,6 @@ const twitchMocks = vi.hoisted(() => ({
   importTwitchClip: vi.fn(),
 }));
 
-const playlistMocks = vi.hoisted(() => ({
-  ensureGamingSessionPlaylist: vi.fn(),
-}));
-
 const authMocks = vi.hoisted(() => ({
   startLink: vi.fn(),
 }));
@@ -55,7 +51,6 @@ vi.mock("@/hooks/queries", async () => {
 });
 
 vi.mock("@/shared/services/twitch", () => twitchMocks);
-vi.mock("@/shared/services/playlists", () => playlistMocks);
 vi.mock("@/shared/services/auth", () => authMocks);
 
 function readyPage(
@@ -127,9 +122,6 @@ function renderPanel() {
 describe("TwitchClipsPanel", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    playlistMocks.ensureGamingSessionPlaylist.mockResolvedValue({
-      id: "session-playlist",
-    });
   });
 
   afterEach(() => {
@@ -161,7 +153,7 @@ describe("TwitchClipsPanel", () => {
     expect(authMocks.startLink).toHaveBeenCalledTimes(2);
   });
 
-  it("lists clips, pre-assigns known games, and imports the selection into a session collection", async () => {
+  it("lists clips, pre-assigns known games, and imports the selection", async () => {
     twitchMocks.fetchTwitchClips.mockResolvedValue(readyPage());
     twitchMocks.importTwitchClip.mockImplementation(
       async ({ clipId }: { clipId: string }) => ({
@@ -193,18 +185,7 @@ describe("TwitchClipsPanel", () => {
       }),
     );
     expect(twitchMocks.importTwitchClip).toHaveBeenCalledTimes(1);
-
-    await waitFor(() =>
-      expect(playlistMocks.ensureGamingSessionPlaylist).toHaveBeenCalledWith(
-        expect.objectContaining({
-          categoryId: "apex",
-          clipIds: ["library-twitch-1"],
-          sessionDate: new Date("2026-09-05T00:00:00"),
-        }),
-      ),
-    );
     expect(await screen.findByText("saved")).toBeTruthy();
-    expect(screen.getByText("Open collection")).toBeTruthy();
   });
 
   it("shows the API's reason when an import fails and lets the user retry", async () => {
@@ -222,7 +203,6 @@ describe("TwitchClipsPanel", () => {
     expect(
       await screen.findByText(/could not be copied from twitch/i),
     ).toBeTruthy();
-    expect(playlistMocks.ensureGamingSessionPlaylist).not.toHaveBeenCalled();
 
     twitchMocks.importTwitchClip.mockResolvedValueOnce({
       clipId: "library-twitch-1",

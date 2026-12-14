@@ -231,52 +231,6 @@ public sealed class RepoInvariantsTests
     }
 
     [Fact]
-    public async Task PlaylistsApi_UsesPlaylistNotCollectionInSymbolsAndRoutes()
-    {
-        List<string> violations = [];
-
-        foreach (Type type in typeof(Reelshelf.Playlists.PlaylistEndpoints).Assembly.GetTypes())
-        {
-            if (type.Namespace is null || !type.Namespace.StartsWith("Reelshelf.Playlists", StringComparison.Ordinal))
-            {
-                continue;
-            }
-
-            if (type.Name.Contains("Collection", StringComparison.OrdinalIgnoreCase))
-            {
-                violations.Add($"Type {type.FullName}");
-            }
-
-            foreach (System.Reflection.MemberInfo member in type.GetMembers(
-                         System.Reflection.BindingFlags.Public |
-                         System.Reflection.BindingFlags.NonPublic |
-                         System.Reflection.BindingFlags.Instance |
-                         System.Reflection.BindingFlags.Static |
-                         System.Reflection.BindingFlags.DeclaredOnly))
-            {
-                if (member.Name.Contains("Collection", StringComparison.OrdinalIgnoreCase))
-                {
-                    violations.Add($"Member {type.Name}.{member.Name}");
-                }
-            }
-        }
-
-        await using WebApplication app = BuildOpenApiApp();
-        foreach (RouteEndpoint endpoint in ((IEndpointRouteBuilder)app).DataSources
-                     .SelectMany(source => source.Endpoints)
-                     .OfType<RouteEndpoint>())
-        {
-            string pattern = endpoint.RoutePattern.RawText ?? "";
-            if (pattern.Contains("collection", StringComparison.OrdinalIgnoreCase))
-            {
-                violations.Add($"Route {pattern}");
-            }
-        }
-
-        Assert.Empty(violations);
-    }
-
-    [Fact]
     public void AwsSdkPackages_ShareTheSameMajorMinorVersionLine()
     {
         string root = RepositoryRoot();

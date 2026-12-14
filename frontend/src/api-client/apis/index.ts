@@ -21,7 +21,6 @@ export * from "./OpsEndpointsApi";
 export * from "./OverLimitEndpointsApi";
 export * from "./PlanEndpointsApi";
 export * from "./PlaybackEndpointsApi";
-export * from "./PlaylistEndpointsApi";
 export * from "./SharedClipsEndpointsApi";
 export * from "./TwitchClipsEndpointsApi";
 export * from "./UserEndpointsApi";

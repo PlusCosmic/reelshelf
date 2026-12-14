@@ -8,7 +8,6 @@ import {
   gamingSessionDate,
   groupRowsIntoSessions,
   setAllRowsSelected,
-  setSelectedRowsPlaylist,
   sourcePathForFile,
   toggleRowSelection,
 } from "./bulkUploadQueue";
@@ -61,11 +60,9 @@ describe("bulk upload queue foundations", () => {
       gameAssignmentSource: "source_path",
       sessionDate: "2026-05-10",
       tags: [],
-      playlistId: null,
       progress: 0,
       bytesUploaded: 0,
       md5Hash: null,
-      sessionPlaylistId: null,
       uploadedClipId: null,
       uploadedVideoId: null,
       error: null,
@@ -166,14 +163,11 @@ describe("bulk upload queue foundations", () => {
       "clutch",
       "ranked",
     ]);
-    const filed = setSelectedRowsPlaylist(tagged, "playlist-id");
-    const allSelected = setAllRowsSelected(filed, true);
+    const allSelected = setAllRowsSelected(tagged, true);
 
-    expect(filed[0].selected).toBe(false);
-    expect(filed[0].tags).toEqual([]);
-    expect(filed[0].playlistId).toBeNull();
-    expect(filed[1].tags).toEqual(["ranked", "clutch"]);
-    expect(filed[1].playlistId).toBe("playlist-id");
+    expect(tagged[0].selected).toBe(false);
+    expect(tagged[0].tags).toEqual([]);
+    expect(tagged[1].tags).toEqual(["ranked", "clutch"]);
     expect(allSelected.every((row) => row.selected)).toBe(true);
     expect(allSelected.every((row) => row.progress === 0)).toBe(true);
   });
