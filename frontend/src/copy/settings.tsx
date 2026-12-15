@@ -2,7 +2,6 @@ import type { ReactNode } from "react";
 
 /** The Settings page, the first-sign-in username and email steps, linked accounts and deleting the account. */
 export const settingsCopy = {
-  eyebrow: "Settings",
   title: (name: string) => (
     <>
       Settings for <em>{name}</em>.
@@ -17,14 +16,8 @@ export const settingsCopy = {
       title: "Username",
       copy: "What people see beside your clips, and in watch rooms.",
     },
-    email: {
-      title: "Account email",
-      copy: "For things about your account, like a new sign-in being linked or a warning before any clips are deleted. No newsletters.",
-    },
-    linkedAccounts: {
-      title: "Linked accounts",
-      copy: "Sign in with any linked account. Your name and avatar follow the primary one.",
-    },
+    email: "Account email",
+    linkedAccounts: "Linked accounts",
     /** Shown with the desktop-uploader or mobile-app flag; the rest of the section's words are in copy/device.ts. */
     devices: {
       title: "Devices",

@@ -59,7 +59,6 @@ function SettingsRoute() {
   return (
     <>
       <section className="rs-hero">
-        <div className="rs-eyebrow">{copy.eyebrow}</div>
         <h1 className="rs-display rs-h1">
           {copy.title(user?.globalName ?? user?.username ?? copy.yourAccount)}
         </h1>
@@ -77,13 +76,16 @@ function SettingsRoute() {
           </div>
         ) : null}
         <div className="rs-settings-section">
-          <h2 className="rs-eyebrow">{sections.email.title}</h2>
-          <p className="rs-sidebar-copy">{sections.email.copy}</p>
-          <EmailField initialEmail={user?.email ?? null} />
+          <h2 className="rs-eyebrow" id="settings-email-heading">
+            {sections.email}
+          </h2>
+          <EmailField
+            initialEmail={user?.email ?? null}
+            labelledBy="settings-email-heading"
+          />
         </div>
         <div className="rs-settings-section">
-          <h2 className="rs-eyebrow">{sections.linkedAccounts.title}</h2>
-          <p className="rs-sidebar-copy">{sections.linkedAccounts.copy}</p>
+          <h2 className="rs-eyebrow">{sections.linkedAccounts}</h2>
           <LinkedAccounts notice={notice} />
         </div>
         <div className="rs-settings-section">
