@@ -70,9 +70,13 @@ function SettingsRoute() {
         </div>
         {user?.canSetUsername ? (
           <div className="rs-settings-section">
-            <h2 className="rs-eyebrow">{sections.username.title}</h2>
-            <p className="rs-sidebar-copy">{sections.username.copy}</p>
-            <UsernameField initialUsername={user.username} />
+            <h2 className="rs-eyebrow" id="settings-username-heading">
+              {sections.username}
+            </h2>
+            <UsernameField
+              initialUsername={user.username}
+              labelledBy="settings-username-heading"
+            />
           </div>
         ) : null}
         <div className="rs-settings-section">

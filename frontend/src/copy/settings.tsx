@@ -12,10 +12,7 @@ export const settingsCopy = {
   sections: {
     plan: "Plan",
     appearance: "Appearance",
-    username: {
-      title: "Username",
-      copy: "What people see beside your clips, and in watch rooms.",
-    },
+    username: "Username",
     email: "Account email",
     linkedAccounts: "Linked accounts",
     /** Shown with the desktop-uploader or mobile-app flag; the rest of the section's words are in copy/device.ts. */

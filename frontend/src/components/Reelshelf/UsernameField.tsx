@@ -15,9 +15,11 @@ const copy = settingsCopy.username;
 export function UsernameField({
   initialUsername,
   submitLabel = commonCopy.save,
+  labelledBy,
 }: {
   initialUsername: string;
   submitLabel?: string;
+  labelledBy?: string;
 }) {
   const [value, setValue] = useState(initialUsername);
   const [error, setError] = useState<string | null>(null);
@@ -45,7 +47,9 @@ export function UsernameField({
   return (
     <form className="rs-form rs-email-form" onSubmit={handleSubmit}>
       <div className="rs-field">
-        <label htmlFor="account-username">{copy.label}</label>
+        {labelledBy ? null : (
+          <label htmlFor="account-username">{copy.label}</label>
+        )}
         <input
           id="account-username"
           type="text"
@@ -53,6 +57,7 @@ export function UsernameField({
           autoComplete="username"
           autoCapitalize="none"
           spellCheck={false}
+          aria-labelledby={labelledBy}
           required
           minLength={2}
           maxLength={32}
