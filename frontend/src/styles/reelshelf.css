@@ -5703,6 +5703,11 @@ html:has(.rs-library-route) {
   font-weight: 600;
 }
 
+/* A <fieldset>'s <legend> sits outside its anonymous grid box, so gap doesn't apply below it. */
+legend.rs-appearance-label {
+  margin-bottom: 8px;
+}
+
 .rs-scheme-options {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
