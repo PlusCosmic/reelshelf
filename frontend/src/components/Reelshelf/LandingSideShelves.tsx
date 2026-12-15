@@ -56,18 +56,20 @@ function Bookcase({
 }) {
   return (
     <div className={`rs-landing-side ${side}`}>
-      {shelves.map((row, rowIndex) => (
-        <div className="rs-landing-side-row" key={rowIndex}>
-          {row.map((book, index) => (
-            <Book book={book} key={index} />
-          ))}
-        </div>
-      ))}
+      <div className="rs-landing-side-rows">
+        {shelves.map((row, rowIndex) => (
+          <div className="rs-landing-side-row" key={rowIndex}>
+            {row.map((book, index) => (
+              <Book book={book} key={index} />
+            ))}
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
 
-/** Bookcases either side of the hero on wide screens, fading out before the example shelf. */
+/** Bookcases either side of the hero, fading out toward the content and before the example shelf. */
 export function LandingSideShelves() {
   return (
     <div className="rs-landing-sides" aria-hidden="true">

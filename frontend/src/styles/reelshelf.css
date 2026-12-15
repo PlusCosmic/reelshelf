@@ -249,8 +249,9 @@ a {
 }
 
 /*
- * Bookcases in the margins beside the hero, only where the margins are wide enough to hold them: packed
- * against the window's edges below the header, and mostly faded out toward the content.
+ * Bookcases in the margins beside the hero on laptop and desktop screens (960px and up): packed
+ * against the window's edges below the header and sized to the hero clearance rather than the wider
+ * shelf card below.
  */
 .rs-landing-sides {
   position: absolute;
@@ -264,10 +265,9 @@ a {
   position: absolute;
   top: 0;
   bottom: 0;
-  width: calc((100% - 1120px) / 2 - 8px);
+  width: clamp(120px, calc((100% - 920px) / 2), 400px);
   display: flex;
   flex-direction: column;
-  gap: 14px;
   padding-top: 120px;
   overflow: hidden;
   mask-image:
@@ -276,14 +276,25 @@ a {
   mask-composite: intersect;
 }
 
+.rs-landing-side-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  align-items: inherit;
+  transform: scale(var(--side-scale, 1));
+  transform-origin: top var(--side-edge);
+}
+
 .rs-landing-side.left {
   --side-fade: to right;
+  --side-edge: left;
   left: 0;
   align-items: flex-start;
 }
 
 .rs-landing-side.right {
   --side-fade: to left;
+  --side-edge: right;
   right: 0;
   align-items: flex-end;
 }
@@ -351,7 +362,14 @@ a {
   box-shadow: inset 0 -3px 0 rgba(0, 0, 0, 0.13);
 }
 
-@media (max-width: 1359px) {
+@media (max-width: 1100px) {
+  .rs-landing-side {
+    --side-scale: 0.85;
+    width: clamp(88px, calc((100% - 780px) / 2), 136px);
+  }
+}
+
+@media (max-width: 959px) {
   .rs-landing-sides {
     display: none;
   }
@@ -5824,10 +5842,21 @@ html:has(.rs-library-route) {
 }
 
 @media (max-width: 600px) {
+  .rs-landing-hero {
+    padding-bottom: 36px;
+  }
+
   .rs-landing-previews {
     height: 140px;
     transform: scale(0.6);
     transform-origin: top center;
+  }
+
+  .rs-landing-shelf-demo {
+    margin: 0 -16px;
+    border-left: 0;
+    border-right: 0;
+    border-radius: 0;
   }
 }
 
