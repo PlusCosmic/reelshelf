@@ -60,7 +60,7 @@ export function AppearanceSettings() {
         </legend>
         <div className="rs-scheme-options">
           {colorSchemes.map((scheme) => {
-            const words = copy.colorScheme.schemes[scheme];
+            const name = copy.colorScheme.schemes[scheme];
             return (
               <label
                 key={scheme}
@@ -98,10 +98,7 @@ export function AppearanceSettings() {
                     <span className="rs-scheme-preview-fill" />
                   </span>
                 </span>
-                <span className="rs-scheme-name">{words.name}</span>
-                <span className="rs-scheme-description">
-                  {words.description}
-                </span>
+                <span className="rs-scheme-name">{name}</span>
               </label>
             );
           })}

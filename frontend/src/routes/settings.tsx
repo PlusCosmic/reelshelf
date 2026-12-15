@@ -87,8 +87,7 @@ function SettingsRoute() {
           <LinkedAccounts notice={notice} />
         </div>
         <div className="rs-settings-section">
-          <h2 className="rs-eyebrow">{sections.appearance.title}</h2>
-          <p className="rs-sidebar-copy">{sections.appearance.copy}</p>
+          <h2 className="rs-eyebrow">{sections.appearance}</h2>
           <AppearanceSettings />
         </div>
         <DevicesSettings />

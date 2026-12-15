@@ -12,10 +12,7 @@ export const settingsCopy = {
   yourAccount: "your account",
   sections: {
     plan: "Plan",
-    appearance: {
-      title: "Appearance",
-      copy: "Your colour scheme follows you to every browser you sign in on. Your games keep their own cover colours.",
-    },
+    appearance: "Appearance",
     username: {
       title: "Username",
       copy: "What people see beside your clips, and in watch rooms.",
@@ -33,7 +30,7 @@ export const settingsCopy = {
       title: "Devices",
       copy: (phones: boolean) =>
         phones
-          ? "Phones and computers signed in to the Reelshelf apps. Remove one to sign it out."
+          ? "Phones and computers signed in to the Reelshelf apps."
           : "Computers running the Reelshelf app for Windows. They can add clips to your books and nothing else.",
     },
     yourData: {
@@ -63,26 +60,11 @@ export const settingsCopy = {
     colorScheme: {
       label: "Colour scheme",
       schemes: {
-        stacks: {
-          name: "Stacks",
-          description: "The green library Reelshelf started with.",
-        },
-        oxblood: {
-          name: "Oxblood",
-          description: "Red-brown leather and wine, like an old reading room.",
-        },
-        ink: {
-          name: "Ink",
-          description: "Blue-black ink and cool slate.",
-        },
-        walnut: {
-          name: "Walnut",
-          description: "Dark wood shelves with brass.",
-        },
-        graphite: {
-          name: "Graphite",
-          description: "No tint at all, so your game covers carry the colour.",
-        },
+        stacks: "Stacks",
+        oxblood: "Oxblood",
+        ink: "Ink",
+        walnut: "Walnut",
+        graphite: "Graphite",
       },
       saveFailed: "Couldn't save your colour scheme. Try again.",
     },
