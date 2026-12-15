@@ -15,10 +15,12 @@ const copy = settingsCopy.email;
 export function EmailField({
   initialEmail,
   submitLabel = commonCopy.save,
+  labelledBy,
   onSaved,
 }: {
   initialEmail: string | null;
   submitLabel?: string;
+  labelledBy?: string;
   onSaved?: () => void;
 }) {
   const [value, setValue] = useState(initialEmail ?? "");
@@ -50,12 +52,15 @@ export function EmailField({
   return (
     <form className="rs-form rs-email-form" onSubmit={handleSubmit}>
       <div className="rs-field">
-        <label htmlFor="account-email">{copy.label}</label>
+        {labelledBy ? null : (
+          <label htmlFor="account-email">{copy.label}</label>
+        )}
         <input
           id="account-email"
           type="email"
           name="email"
           autoComplete="email"
+          aria-labelledby={labelledBy}
           placeholder={copy.placeholder}
           required
           value={value}

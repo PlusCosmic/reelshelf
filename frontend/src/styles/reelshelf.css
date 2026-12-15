@@ -5815,12 +5815,6 @@ html:has(.rs-library-route) {
   font-weight: 600;
 }
 
-.rs-scheme-description {
-  color: var(--fg-soft);
-  font-size: 12px;
-  line-height: 1.35;
-}
-
 .rs-primary-danger {
   background: var(--danger);
   color: var(--bg);
