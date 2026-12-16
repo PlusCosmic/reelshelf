@@ -142,14 +142,14 @@ public class LegendDetectionTests
         ILegendRecognizer openRouter = new OpenRouterDecisionsLegendRecognizer(
             new HttpClient(), "key", "typesafe/jev-1.14", resources);
         ILegendRecognizer geminiVideo = new GeminiDecisionsLegendRecognizer(
-            new HttpClient(), new HttpClient(), "key", "gemini-decision-1", resources, includeHudPanels: false);
+            new HttpClient(), new HttpClient(), "key", "gemini-decision-2", resources, includeHudPanels: false);
         ILegendRecognizer geminiHybrid = new GeminiDecisionsLegendRecognizer(
-            new HttpClient(), new HttpClient(), "key", "gemini-decision-1", resources, includeHudPanels: true);
+            new HttpClient(), new HttpClient(), "key", "gemini-decision-2", resources, includeHudPanels: true);
         ILegendRecognizer geminiVideoHighRes = new GeminiDecisionsLegendRecognizer(
-            new HttpClient(), new HttpClient(), "key", "gemini-decision-1", resources, includeHudPanels: false,
+            new HttpClient(), new HttpClient(), "key", "gemini-decision-2", resources, includeHudPanels: false,
             videoResolution: "high");
         ILegendRecognizer geminiHybridWithoutProxy = new GeminiDecisionsLegendRecognizer(
-            new HttpClient(), new HttpClient(), "key", "gemini-decision-1", resources, includeHudPanels: true,
+            new HttpClient(), new HttpClient(), "key", "gemini-decision-2", resources, includeHudPanels: true,
             useVideoProxy: false);
 
         Assert.Equal(resources.PromptVersion, chat.PromptVersion);

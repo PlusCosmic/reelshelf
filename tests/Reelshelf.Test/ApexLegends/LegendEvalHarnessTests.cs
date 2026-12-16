@@ -146,7 +146,7 @@ public class LegendEvalHarnessTests
         ];
 
         EvalSummaryReport holdoutReport = EvalRunner.BuildReport(
-            "run-1", DateTimeOffset.UtcNow, "abc123", config, "gemini-decision-1", null, "p1",
+            "run-1", DateTimeOffset.UtcNow, "abc123", config, "gemini-decision-2", null, "p1",
             3, false, 4, outcomes, exposeMisses: false);
 
         Assert.Equal(3, holdoutReport.Scored);
@@ -160,7 +160,7 @@ public class LegendEvalHarnessTests
 
         EvalSummaryReport devReport = EvalRunner.BuildReport(
             "run-2", DateTimeOffset.UtcNow, "abc123", config with { Split = DatasetStore.DevSplit },
-            "gemini-decision-1", null, "p1", 3, false, 4, outcomes, exposeMisses: true);
+            "gemini-decision-2", null, "p1", 3, false, 4, outcomes, exposeMisses: true);
 
         Assert.Equal(2, devReport.Misses!.Count);
         ConfusionPair pair = Assert.Single(devReport.ConfusionPairs!);
