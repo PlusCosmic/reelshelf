@@ -87,7 +87,7 @@ public class GeminiDecisionsRequestTests
         Assert.Equal("gem-key", captured.ApiKey);
 
         JsonElement body = captured.Body!.Value;
-        Assert.Equal("gemini-decision-1", body.GetProperty("model").GetString());
+        Assert.Equal("gemini-decision-2", body.GetProperty("model").GetString());
 
         List<JsonElement> input = body.GetProperty("input").EnumerateArray().ToList();
         Assert.Equal(resources.GeminiVideoDecisionsPrompt, input[0].GetProperty("text").GetString());
@@ -433,6 +433,17 @@ public class GeminiDecisionsRequestTests
             GeminiDecisionsLegendRecognizer.DefaultModel,
             borderlineHud.Result,
             new LegendDetectionOptions { EscalationModel = "claude-sonnet-5-5", EscalateBelow = 0.85 }));
+
+        // Decision 2 emits noul probabilities across the full [0, 1] range (including <0.01 and >0.99).
+        LegendRecognition sharpNoHud = GeminiDecisionsLegendRecognizer.Read(Response(0.002, "Wraith", 0.95));
+        Assert.False(sharpNoHud.Result.HudDetected);
+        Assert.Null(sharpNoHud.Result.Player.Legend);
+        Assert.Equal(0, sharpNoHud.Result.Player.LegendConfidence);
+
+        LegendRecognition sharpHud = GeminiDecisionsLegendRecognizer.Read(Response(0.999, "Horizon", 0.997));
+        Assert.True(sharpHud.Result.HudDetected);
+        Assert.Equal("Horizon", sharpHud.Result.Player.Legend);
+        Assert.Equal(0.997, sharpHud.Result.Player.LegendConfidence);
 
         // Without the clip owner's own panel the legend answer is a guess, however confident, so it is dropped.
         LegendRecognition noHud = GeminiDecisionsLegendRecognizer.Read(Response(0.399, "Wraith", 0.95));

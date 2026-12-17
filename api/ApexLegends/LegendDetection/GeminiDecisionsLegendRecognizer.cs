@@ -28,7 +28,7 @@ public sealed class GeminiDecisionsLegendRecognizer : ILegendRecognizer
     public const string FilesUploadEndpoint = "https://generativelanguage.googleapis.com/upload/v1beta/files";
     public const string FilesBaseUrl = "https://generativelanguage.googleapis.com/v1beta/";
 
-    public const string DefaultModel = "gemini-decision-1";
+    public const string DefaultModel = "gemini-decision-2";
     public const string DefaultVideoResolution = "medium";
     public const double DefaultVideoFps = 0.5;
 
@@ -360,7 +360,7 @@ public sealed class GeminiDecisionsLegendRecognizer : ILegendRecognizer
     /// <summary>
     /// Experimental clip-context questions riding on the same video prefill (0 extra output tokens).
     /// Their probabilities are stored verbatim in <see cref="LegendRecognition.RawResponse"/> so we can
-    /// evaluate how well Gemini Decision 1 captures broader clip context before promoting any fields to the schema.
+    /// evaluate how well Gemini Decisions captures broader clip context before promoting any fields to the schema.
     /// </summary>
     private static void AddExperimentalContextQuestions(JsonObject questions)
     {
@@ -449,9 +449,9 @@ public sealed class GeminiDecisionsLegendRecognizer : ILegendRecognizer
     }
 
     /// <summary>
-    /// The <c>hud_detected</c> probability at or above which the clip owner's legend is reported. Set on the eval
-    /// harness's dev split, at the middle of the range from 0.35 to 0.45 where accuracy peaked: clips where the owner
-    /// never plays scored at most 0.31, and below 0.35 they began to come back as confident wrong legends.
+    /// The <c>hud_detected</c> probability at or above which the clip owner's legend is reported. Tuned on the eval
+    /// harness's dev split: on Gemini Decision 2 clips where the owner never plays score at most 0.064 while playable
+    /// clips score at least 0.499 (0.313 vs 0.418 on Decision 1), so 0.40 separates both cleanly.
     /// </summary>
     public const double HudDetectedThreshold = 0.40;
 

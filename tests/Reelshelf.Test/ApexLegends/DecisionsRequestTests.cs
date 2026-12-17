@@ -188,9 +188,9 @@ public class DecisionsRequestTests
             others.ConfiguredProviders());
         Assert.IsType<OpenRouterDecisionsLegendRecognizer>(others.Create("openrouter-decisions", "typesafe/jev-1.14", null));
         ILegendRecognizer geminiVideo = Assert.IsType<GeminiDecisionsLegendRecognizer>(
-            others.Create("gemini-decisions-video", "gemini-decision-1", null));
+            others.Create("gemini-decisions-video", "gemini-decision-2", null));
         ILegendRecognizer geminiHybrid = Assert.IsType<GeminiDecisionsLegendRecognizer>(
-            others.Create("Gemini-Decisions-Hybrid", "gemini-decision-1", null));
+            others.Create("Gemini-Decisions-Hybrid", "gemini-decision-2", null));
         Assert.Equal(LegendInputKind.Video, geminiVideo.InputKind);
         Assert.Equal(LegendInputKind.VideoAndPanels, geminiHybrid.InputKind);
         Assert.IsType<AnthropicLegendRecognizer>(others.Create("Anthropic", "claude-haiku-5-5", "low"));
@@ -199,8 +199,8 @@ public class DecisionsRequestTests
         Assert.False(others.SupportsReasoningEffort("gemini-decisions-hybrid"));
         Assert.True(others.SupportsReasoningEffort("anthropic"));
         Assert.Equal("typesafe/jev-1.14", others.DefaultModel("openrouter-decisions"));
-        Assert.Equal("gemini-decision-1", others.DefaultModel("gemini-decisions-video"));
-        Assert.Equal("gemini-decision-1", others.DefaultModel("gemini-decisions-hybrid"));
+        Assert.Equal("gemini-decision-2", others.DefaultModel("gemini-decisions-video"));
+        Assert.Equal("gemini-decision-2", others.DefaultModel("gemini-decisions-hybrid"));
         Assert.Null(others.DefaultModel("anthropic"));
         Assert.False(others.IsConfigured("openrouter"));
         Assert.False(others.IsConfigured("gemini"));

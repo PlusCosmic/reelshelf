@@ -111,7 +111,8 @@ public static partial class EvalRunner
     private static readonly Dictionary<string, (decimal InputPerMtok, decimal OutputPerMtok)> DefaultPrices =
         new(StringComparer.OrdinalIgnoreCase)
         {
-            ["gemini-decision-1"] = (0.10m, 0.00m)
+            ["gemini-decision-1"] = (0.10m, 0.00m),
+            ["gemini-decision-2"] = (0.10m, 0.00m)
         };
 
     public static async Task<EvalSummaryReport> RunAsync(EvalRunConfig config, CancellationToken cancellationToken)
