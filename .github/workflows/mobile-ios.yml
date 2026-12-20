@@ -63,13 +63,11 @@ jobs:
           sys.exit("No iPhone simulator is available")
           ')
           echo "udid=$udid" >> "$GITHUB_OUTPUT"
-          # Start it now so it is up by the time the app's tests need it.
-          xcrun simctl boot "$udid" || true
 
       # Caches are kept per Xcode: one built by another toolchain is rebuilt from scratch anyway.
       - name: Read the Xcode version
         id: xcode
-        run: echo "version=$(xcodebuild -version | tr -s ' \n' '-' | sed 's/-$//')" >> "$GITHUB_OUTPUT"
+        run: echo "version=$(defaults read "$(xcode-select -p)/../version.plist" ProductBuildVersion)" >> "$GITHUB_OUTPUT"
 
       - name: Cache SwiftPM builds
         uses: actions/cache@v4
@@ -160,6 +158,10 @@ jobs:
         with:
           path: ~/Library/Caches/reelshelf-compilation-cache
           key: xcode-cas-${{ steps.xcode.outputs.version }}-${{ github.run_id }}
+
+      # Its own step, so the time a cold simulator takes to start shows apart from the tests.
+      - name: Boot the simulator
+        run: xcrun simctl bootstatus "${{ steps.simulator.outputs.udid }}" -b
 
       - name: Test the app
         run: |
