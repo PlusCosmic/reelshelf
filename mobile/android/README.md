@@ -24,3 +24,7 @@ Run from `mobile/android` with JDK 21 and the Android SDK (`ANDROID_HOME` or `lo
 ```
 
 `ThemeTokensTest` reads `@pluscosmic/ui`'s tokens from `frontend/node_modules`, so run `bun install --frozen-lockfile` at the repository root first.
+
+## Sample data
+
+A debug build started with `--ez fixtures true` signs in as a sample account and shows sample data instead of calling the API; see [`mobile/fixtures`](../fixtures/README.md).

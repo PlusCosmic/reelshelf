@@ -20,6 +20,11 @@ swift test --package-path Packages/ReelshelfCore
 Opening `Reelshelf.xcodeproj` in Xcode builds and runs the app; CI (`.github/workflows/mobile-ios.yml`) builds both
 targets and runs the app's tests on a simulator.
 
+## Sample data
+
+A debug build launched with `-fixtures` starts signed in and shows sample data instead of calling the API; see
+[`mobile/fixtures`](../fixtures/README.md).
+
 ## Generated files
 
 CI regenerates these and fails on any difference:

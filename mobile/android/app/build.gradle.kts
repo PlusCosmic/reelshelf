@@ -87,3 +87,37 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
 }
+
+// Debug builds carry the sample data (`--ez fixtures true`, see src/debug's Fixtures) as assets under `fixtures/`:
+// the committed mobile/fixtures, or mobile/fixtures.local (not committed) when someone has made one.
+abstract class FixtureAssets : DefaultTask() {
+    @get:InputDirectory
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val source: DirectoryProperty
+
+    @get:OutputDirectory
+    abstract val output: DirectoryProperty
+
+    @get:Inject
+    abstract val files: FileSystemOperations
+
+    @TaskAction
+    fun copy() {
+        files.sync {
+            from(source)
+            into(output.dir("fixtures"))
+        }
+    }
+}
+
+val fixtureAssets = tasks.register<FixtureAssets>("fixtureAssets") {
+    val mobile = rootProject.projectDir.resolve("..")
+    val local = mobile.resolve("fixtures.local")
+    source.set(if (local.resolve("api.json").isFile) local else mobile.resolve("fixtures"))
+}
+
+androidComponents {
+    onVariants(selector().withBuildType("debug")) { variant ->
+        variant.sources.assets?.addGeneratedSourceDirectory(fixtureAssets, FixtureAssets::output)
+    }
+}

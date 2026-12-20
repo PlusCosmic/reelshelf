@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - "mobile/android/**"
+      - "mobile/fixtures/**"
       - "frontend/src/api-client/Reelshelf.json"
       - ".github/workflows/mobile-android.yml"
   push:
@@ -11,6 +12,7 @@ on:
       - main
     paths:
       - "mobile/android/**"
+      - "mobile/fixtures/**"
       - "frontend/src/api-client/Reelshelf.json"
       - ".github/workflows/mobile-android.yml"
 

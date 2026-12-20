@@ -15,7 +15,11 @@ enum AppPhase: Equatable {
 /// The signed-in account and everything screens share: the API client, the user, the plan and the shelf.
 @MainActor @Observable
 final class AppModel {
+    #if DEBUG
+    static let shared = Fixtures.directory == nil ? AppModel() : AppModel(tokens: InMemoryTokenStore(token: Fixtures.token))
+    #else
     static let shared = AppModel()
+    #endif
 
     private(set) var phase: AppPhase = .launching
     private(set) var user: CurrentUser?

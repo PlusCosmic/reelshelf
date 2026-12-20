@@ -1,0 +1,2284 @@
+{
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/api/auth/providers",
+      "status": 200,
+      "body": {
+        "providers": [
+          "discord",
+          "twitch",
+          "google",
+          "apple"
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/me",
+      "status": 200,
+      "body": {
+        "id": "00000000-0000-0000-0000-000000000001",
+        "username": "sample",
+        "global_name": "Sample Player",
+        "avatar": null,
+        "email": "sample@example.com",
+        "suggested_email": null,
+        "needs_onboarding": false,
+        "needs_username": false,
+        "can_set_username": true,
+        "is_admin": false,
+        "color_scheme": "stacks"
+      }
+    },
+    {
+      "method": "PUT",
+      "path": "/api/me/email",
+      "status": 204
+    },
+    {
+      "method": "PUT",
+      "path": "/api/me/username",
+      "status": 204
+    },
+    {
+      "method": "PUT",
+      "path": "/api/me/color-scheme",
+      "status": 204
+    },
+    {
+      "method": "GET",
+      "path": "/api/me/plan",
+      "status": 200,
+      "body": {
+        "tier": "free",
+        "clip_count": 10,
+        "clip_limit": null,
+        "new_clips_last30_days": 10,
+        "new_clip_limit": null,
+        "max_clip_seconds": 120,
+        "storage_used_bytes": 171450000,
+        "has_transcripts": false,
+        "billing_enabled": true,
+        "can_manage_billing": false,
+        "subscription": null,
+        "clips_over_limit": 0,
+        "over_limit_deletes_at": null,
+        "free_clip_limit": null,
+        "over_limit_grace_days": null,
+        "can_change_plan": true,
+        "granted_tier": null,
+        "used_seconds": 381,
+        "limit_seconds": 1800,
+        "new_seconds_last30_days": 381,
+        "new_seconds_limit": null,
+        "min_billable_clip_seconds": 10,
+        "seconds_over_limit": 0,
+        "free_limit_seconds": 1800
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/me/identities",
+      "status": 200,
+      "body": [
+        {
+          "provider": "discord",
+          "provider_user_id": "100000000000000001",
+          "username": "sample",
+          "display_name": "Sample Player",
+          "avatar_url": null,
+          "email": "sample@example.com",
+          "linked_at": "2026-09-02T18:00:00Z",
+          "is_primary": true
+        },
+        {
+          "provider": "google",
+          "provider_user_id": "100000000000000002",
+          "username": "sample@example.com",
+          "display_name": "Sample Player",
+          "avatar_url": null,
+          "email": "sample@example.com",
+          "linked_at": "2026-11-14T09:30:00Z",
+          "is_primary": false
+        }
+      ]
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/me/identities/*",
+      "status": 204
+    },
+    {
+      "method": "POST",
+      "path": "/api/me/deletion",
+      "status": 204
+    },
+    {
+      "method": "GET",
+      "path": "/api/me/devices",
+      "status": 200,
+      "body": [
+        {
+          "id": "00000000-0000-0000-0000-00000000012d",
+          "name": "This phone",
+          "created_at": "2026-12-05T12:00:00Z",
+          "last_used_at": "2026-12-20T17:00:00Z",
+          "client": "ios",
+          "kind": "app",
+          "is_current": true
+        },
+        {
+          "id": "00000000-0000-0000-0000-00000000012e",
+          "name": "Pixel 10",
+          "created_at": "2026-12-06T15:20:00Z",
+          "last_used_at": "2026-12-18T22:10:00Z",
+          "client": "android",
+          "kind": "app",
+          "is_current": false
+        },
+        {
+          "id": "00000000-0000-0000-0000-00000000012f",
+          "name": "GAMING-PC",
+          "created_at": "2026-10-11T19:45:00Z",
+          "last_used_at": "2026-12-19T23:05:00Z",
+          "client": "uploader",
+          "kind": "device",
+          "is_current": false
+        }
+      ]
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/me/devices/*",
+      "status": 204
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/app/sessions/current",
+      "status": 204
+    },
+    {
+      "method": "GET",
+      "path": "/api/games/categories",
+      "status": 200,
+      "body": [
+        {
+          "id": "00000000-0000-0000-0000-000000000064",
+          "name": "Apex Legends",
+          "slug": "apex-legends",
+          "cover_url": "fixture-media://cover-1.jpg",
+          "key_art_url": null,
+          "game_logo_url": null,
+          "is_custom": false,
+          "cloth_color": "#8c2f24"
+        },
+        {
+          "id": "00000000-0000-0000-0000-000000000065",
+          "name": "Halo Infinite",
+          "slug": "halo-infinite",
+          "cover_url": "fixture-media://cover-2.jpg",
+          "key_art_url": null,
+          "game_logo_url": null,
+          "is_custom": false,
+          "cloth_color": "#2f5d50"
+        },
+        {
+          "id": "00000000-0000-0000-0000-000000000066",
+          "name": "Rocket League",
+          "slug": "rocket-league",
+          "cover_url": "fixture-media://cover-3.jpg",
+          "key_art_url": null,
+          "game_logo_url": null,
+          "is_custom": false,
+          "cloth_color": "#27466e"
+        },
+        {
+          "id": "00000000-0000-0000-0000-000000000067",
+          "name": "Elden Ring",
+          "slug": "elden-ring",
+          "cover_url": "fixture-media://cover-4.jpg",
+          "key_art_url": null,
+          "game_logo_url": null,
+          "is_custom": false,
+          "cloth_color": null
+        },
+        {
+          "id": "00000000-0000-0000-0000-000000000068",
+          "name": "Hades II",
+          "slug": "hades-ii",
+          "cover_url": "fixture-media://cover-5.jpg",
+          "key_art_url": null,
+          "game_logo_url": null,
+          "is_custom": false,
+          "cloth_color": "#5b3a6b"
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/games/categories/00000000-0000-0000-0000-000000000064",
+      "status": 200,
+      "body": {
+        "id": "00000000-0000-0000-0000-000000000064",
+        "name": "Apex Legends",
+        "slug": "apex-legends",
+        "cover_url": "fixture-media://cover-1.jpg",
+        "key_art_url": null,
+        "game_logo_url": null,
+        "is_custom": false,
+        "cloth_color": "#8c2f24"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/games/categories/00000000-0000-0000-0000-000000000065",
+      "status": 200,
+      "body": {
+        "id": "00000000-0000-0000-0000-000000000065",
+        "name": "Halo Infinite",
+        "slug": "halo-infinite",
+        "cover_url": "fixture-media://cover-2.jpg",
+        "key_art_url": null,
+        "game_logo_url": null,
+        "is_custom": false,
+        "cloth_color": "#2f5d50"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/games/categories/00000000-0000-0000-0000-000000000066",
+      "status": 200,
+      "body": {
+        "id": "00000000-0000-0000-0000-000000000066",
+        "name": "Rocket League",
+        "slug": "rocket-league",
+        "cover_url": "fixture-media://cover-3.jpg",
+        "key_art_url": null,
+        "game_logo_url": null,
+        "is_custom": false,
+        "cloth_color": "#27466e"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/games/categories/00000000-0000-0000-0000-000000000067",
+      "status": 200,
+      "body": {
+        "id": "00000000-0000-0000-0000-000000000067",
+        "name": "Elden Ring",
+        "slug": "elden-ring",
+        "cover_url": "fixture-media://cover-4.jpg",
+        "key_art_url": null,
+        "game_logo_url": null,
+        "is_custom": false,
+        "cloth_color": null
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/games/categories/00000000-0000-0000-0000-000000000068",
+      "status": 200,
+      "body": {
+        "id": "00000000-0000-0000-0000-000000000068",
+        "name": "Hades II",
+        "slug": "hades-ii",
+        "cover_url": "fixture-media://cover-5.jpg",
+        "key_art_url": null,
+        "game_logo_url": null,
+        "is_custom": false,
+        "cloth_color": "#5b3a6b"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/games/search",
+      "status": 200,
+      "body": [
+        {
+          "igdb_id": 9001,
+          "name": "Deep Rock Galactic",
+          "slug": "deep-rock-galactic",
+          "cover_url": "fixture-media://cover-6.jpg"
+        },
+        {
+          "igdb_id": 9002,
+          "name": "Deathloop",
+          "slug": "deathloop",
+          "cover_url": "fixture-media://cover-6.jpg"
+        },
+        {
+          "igdb_id": 9003,
+          "name": "Destiny 2",
+          "slug": "destiny-2",
+          "cover_url": "fixture-media://cover-6.jpg"
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/games/categories/from-igdb",
+      "status": 200,
+      "body": {
+        "id": "00000000-0000-0000-0000-0000000000c7",
+        "name": "Deep Rock Galactic",
+        "slug": "deep-rock-galactic",
+        "cover_url": "fixture-media://cover-6.jpg",
+        "key_art_url": null,
+        "game_logo_url": null,
+        "is_custom": false,
+        "cloth_color": "#6b4a1f"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/clips/library",
+      "status": 200,
+      "body": {
+        "categories": [
+          {
+            "id": "00000000-0000-0000-0000-000000000064",
+            "name": "Apex Legends",
+            "slug": "apex-legends",
+            "cover_url": "fixture-media://cover-1.jpg",
+            "key_art_url": null,
+            "game_logo_url": null,
+            "is_custom": false,
+            "cloth_color": "#8c2f24"
+          },
+          {
+            "id": "00000000-0000-0000-0000-000000000065",
+            "name": "Halo Infinite",
+            "slug": "halo-infinite",
+            "cover_url": "fixture-media://cover-2.jpg",
+            "key_art_url": null,
+            "game_logo_url": null,
+            "is_custom": false,
+            "cloth_color": "#2f5d50"
+          },
+          {
+            "id": "00000000-0000-0000-0000-000000000066",
+            "name": "Rocket League",
+            "slug": "rocket-league",
+            "cover_url": "fixture-media://cover-3.jpg",
+            "key_art_url": null,
+            "game_logo_url": null,
+            "is_custom": false,
+            "cloth_color": "#27466e"
+          },
+          {
+            "id": "00000000-0000-0000-0000-000000000067",
+            "name": "Elden Ring",
+            "slug": "elden-ring",
+            "cover_url": "fixture-media://cover-4.jpg",
+            "key_art_url": null,
+            "game_logo_url": null,
+            "is_custom": false,
+            "cloth_color": null
+          },
+          {
+            "id": "00000000-0000-0000-0000-000000000068",
+            "name": "Hades II",
+            "slug": "hades-ii",
+            "cover_url": "fixture-media://cover-5.jpg",
+            "key_art_url": null,
+            "game_logo_url": null,
+            "is_custom": false,
+            "cloth_color": "#5b3a6b"
+          }
+        ],
+        "totals": {
+          "clip_count": 10,
+          "unviewed_count": 3,
+          "duration_seconds": 381,
+          "storage_bytes": 171450000
+        },
+        "category_totals": [
+          {
+            "game_category_id": "00000000-0000-0000-0000-000000000064",
+            "clip_count": 5,
+            "unviewed_count": 2,
+            "duration_seconds": 188,
+            "storage_bytes": 84600000
+          },
+          {
+            "game_category_id": "00000000-0000-0000-0000-000000000065",
+            "clip_count": 2,
+            "unviewed_count": 1,
+            "duration_seconds": 42,
+            "storage_bytes": 18900000
+          },
+          {
+            "game_category_id": "00000000-0000-0000-0000-000000000066",
+            "clip_count": 2,
+            "unviewed_count": 0,
+            "duration_seconds": 33,
+            "storage_bytes": 14850000
+          },
+          {
+            "game_category_id": "00000000-0000-0000-0000-000000000067",
+            "clip_count": 1,
+            "unviewed_count": 0,
+            "duration_seconds": 118,
+            "storage_bytes": 53100000
+          },
+          {
+            "game_category_id": "00000000-0000-0000-0000-000000000068",
+            "clip_count": 0,
+            "unviewed_count": 0,
+            "duration_seconds": 0,
+            "storage_bytes": 0
+          }
+        ],
+        "binned_count": 2
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/clips/legends",
+      "status": 200,
+      "body": [
+        {
+          "legend": "Horizon",
+          "count": 1
+        },
+        {
+          "legend": "Pathfinder",
+          "count": 1
+        },
+        {
+          "legend": "Wraith",
+          "count": 2
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/clips",
+      "query": {
+        "categoryId": "00000000-0000-0000-0000-000000000064",
+        "legend": "Horizon"
+      },
+      "status": 200,
+      "body": {
+        "clips": [
+          {
+            "clip_id": "00000000-0000-0000-0000-0000000003f1",
+            "owner_id": "00000000-0000-0000-0000-000000000001",
+            "video_id": "00000000-0000-0000-0000-0000000007d9",
+            "game_category_id": "00000000-0000-0000-0000-000000000064",
+            "category_slug": "apex-legends",
+            "created_at": "2026-12-08T21:55:27Z",
+            "video": {
+              "id": "00000000-0000-0000-0000-0000000007d9",
+              "title": "Horizon lift third party",
+              "duration_seconds": 29,
+              "status": "ready",
+              "encode_progress": 100,
+              "storage_bytes": 13050000,
+              "uploaded_at": "2026-12-08T21:55:27Z",
+              "thumbnail_url": "fixture-media://thumb-4.jpg",
+              "sources": [
+                {
+                  "url": "fixture-media://clip.mp4",
+                  "type": "video/mp4; codecs=\"avc1.64001f, mp4a.40.2\"",
+                  "height": 720,
+                  "width": 1280,
+                  "fps": 30
+                }
+              ]
+            },
+            "tags": [],
+            "is_viewed": true,
+            "share": {
+              "shared": false
+            },
+            "game_metadata": null,
+            "legend": "Horizon"
+          }
+        ],
+        "total_clips": 1,
+        "total_pages": 1
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/clips",
+      "query": {
+        "categoryId": "00000000-0000-0000-0000-000000000064",
+        "legend": "Pathfinder"
+      },
+      "status": 200,
+      "body": {
+        "clips": [
+          {
+            "clip_id": "00000000-0000-0000-0000-0000000003ee",
+            "owner_id": "00000000-0000-0000-0000-000000000001",
+            "video_id": "00000000-0000-0000-0000-0000000007d6",
+            "game_category_id": "00000000-0000-0000-0000-000000000064",
+            "category_slug": "apex-legends",
+            "created_at": "2026-12-15T20:02:51Z",
+            "video": {
+              "id": "00000000-0000-0000-0000-0000000007d6",
+              "title": "Grapple into a triple",
+              "duration_seconds": 35,
+              "status": "ready",
+              "encode_progress": 100,
+              "storage_bytes": 15750000,
+              "uploaded_at": "2026-12-15T20:02:51Z",
+              "thumbnail_url": "fixture-media://thumb-1.jpg",
+              "sources": [
+                {
+                  "url": "fixture-media://clip.mp4",
+                  "type": "video/mp4; codecs=\"avc1.64001f, mp4a.40.2\"",
+                  "height": 720,
+                  "width": 1280,
+                  "fps": 30
+                }
+              ]
+            },
+            "tags": [],
+            "is_viewed": true,
+            "share": {
+              "shared": false
+            },
+            "game_metadata": null,
+            "legend": "Pathfinder"
+          }
+        ],
+        "total_clips": 1,
+        "total_pages": 1
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/clips",
+      "query": {
+        "categoryId": "00000000-0000-0000-0000-000000000064",
+        "legend": "Wraith"
+      },
+      "status": 200,
+      "body": {
+        "clips": [
+          {
+            "clip_id": "00000000-0000-0000-0000-0000000003e9",
+            "owner_id": "00000000-0000-0000-0000-000000000001",
+            "video_id": "00000000-0000-0000-0000-0000000007d1",
+            "game_category_id": "00000000-0000-0000-0000-000000000064",
+            "category_slug": "apex-legends",
+            "created_at": "2026-12-19T21:40:12Z",
+            "video": {
+              "id": "00000000-0000-0000-0000-0000000007d1",
+              "title": "Final ring 1v3 clutch",
+              "duration_seconds": 42,
+              "status": "ready",
+              "encode_progress": 100,
+              "storage_bytes": 18900000,
+              "uploaded_at": "2026-12-19T21:40:12Z",
+              "thumbnail_url": "fixture-media://thumb-2.jpg",
+              "sources": [
+                {
+                  "url": "fixture-media://clip.mp4",
+                  "type": "video/mp4; codecs=\"avc1.64001f, mp4a.40.2\"",
+                  "height": 720,
+                  "width": 1280,
+                  "fps": 30
+                }
+              ]
+            },
+            "tags": [],
+            "is_viewed": false,
+            "share": {
+              "shared": false
+            },
+            "game_metadata": null,
+            "legend": "Wraith"
+          },
+          {
+            "clip_id": "00000000-0000-0000-0000-0000000003ea",
+            "owner_id": "00000000-0000-0000-0000-000000000001",
+            "video_id": "00000000-0000-0000-0000-0000000007d2",
+            "game_category_id": "00000000-0000-0000-0000-000000000064",
+            "category_slug": "apex-legends",
+            "created_at": "2026-12-19T21:12:48Z",
+            "video": {
+              "id": "00000000-0000-0000-0000-0000000007d2",
+              "title": "Kraber cross-map",
+              "duration_seconds": 18,
+              "status": "ready",
+              "encode_progress": 100,
+              "storage_bytes": 8100000,
+              "uploaded_at": "2026-12-19T21:12:48Z",
+              "thumbnail_url": "fixture-media://thumb-3.jpg",
+              "sources": [
+                {
+                  "url": "fixture-media://clip.mp4",
+                  "type": "video/mp4; codecs=\"avc1.64001f, mp4a.40.2\"",
+                  "height": 720,
+                  "width": 1280,
+                  "fps": 30
+                }
+              ]
+            },
+            "tags": [],
+            "is_viewed": true,
+            "share": {
+              "shared": true
+            },
+            "game_metadata": null,
+            "legend": "Wraith"
+          }
+        ],
+        "total_clips": 2,
+        "total_pages": 1
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/clips",
+      "query": {
+        "categoryId": "00000000-0000-0000-0000-000000000064"
+      },
+      "status": 200,
+      "body": {
+        "clips": [
+          {
+            "clip_id": "00000000-0000-0000-0000-0000000003e9",
+            "owner_id": "00000000-0000-0000-0000-000000000001",
+            "video_id": "00000000-0000-0000-0000-0000000007d1",
+            "game_category_id": "00000000-0000-0000-0000-000000000064",
+            "category_slug": "apex-legends",
+            "created_at": "2026-12-19T21:40:12Z",
+            "video": {
+              "id": "00000000-0000-0000-0000-0000000007d1",
+              "title": "Final ring 1v3 clutch",
+              "duration_seconds": 42,
+              "status": "ready",
+              "encode_progress": 100,
+              "storage_bytes": 18900000,
+              "uploaded_at": "2026-12-19T21:40:12Z",
+              "thumbnail_url": "fixture-media://thumb-2.jpg",
+              "sources": [
+                {
+                  "url": "fixture-media://clip.mp4",
+                  "type": "video/mp4; codecs=\"avc1.64001f, mp4a.40.2\"",
+                  "height": 720,
+                  "width": 1280,
+                  "fps": 30
+                }
+              ]
+            },
+            "tags": [],
+            "is_viewed": false,
+            "share": {
+              "shared": false
+            },
+            "game_metadata": null,
+            "legend": "Wraith"
+          },
+          {
+            "clip_id": "00000000-0000-0000-0000-0000000003ea",
+            "owner_id": "00000000-0000-0000-0000-000000000001",
+            "video_id": "00000000-0000-0000-0000-0000000007d2",
+            "game_category_id": "00000000-0000-0000-0000-000000000064",
+            "category_slug": "apex-legends",
+            "created_at": "2026-12-19T21:12:48Z",
+            "video": {
+              "id": "00000000-0000-0000-0000-0000000007d2",
+              "title": "Kraber cross-map",
+              "duration_seconds": 18,
+              "status": "ready",
+              "encode_progress": 100,
+              "storage_bytes": 8100000,
+              "uploaded_at": "2026-12-19T21:12:48Z",
+              "thumbnail_url": "fixture-media://thumb-3.jpg",
+              "sources": [
+                {
+                  "url": "fixture-media://clip.mp4",
+                  "type": "video/mp4; codecs=\"avc1.64001f, mp4a.40.2\"",
+                  "height": 720,
+                  "width": 1280,
+                  "fps": 30
+                }
+              ]
+            },
+            "tags": [],
+            "is_viewed": true,
+            "share": {
+              "shared": true
+            },
+            "game_metadata": null,
+            "legend": "Wraith"
+          },
+          {
+            "clip_id": "00000000-0000-0000-0000-0000000003ec",
+            "owner_id": "00000000-0000-0000-0000-000000000001",
+            "video_id": "00000000-0000-0000-0000-0000000007d4",
+            "game_category_id": "00000000-0000-0000-0000-000000000064",
+            "category_slug": "apex-legends",
+            "created_at": "2026-12-18T18:44:02Z",
+            "video": {
+              "id": "00000000-0000-0000-0000-0000000007d4",
+              "title": "Encoding: squad wipe at Fragment",
+              "duration_seconds": 64,
+              "status": "processing",
+              "encode_progress": 62,
+              "storage_bytes": 28800000,
+              "uploaded_at": "2026-12-18T18:44:02Z",
+              "thumbnail_url": null,
+              "sources": []
+            },
+            "tags": [],
+            "is_viewed": false,
+            "share": {
+              "shared": false
+            },
+            "game_metadata": null,
+            "legend": null
+          },
+          {
+            "clip_id": "00000000-0000-0000-0000-0000000003ee",
+            "owner_id": "00000000-0000-0000-0000-000000000001",
+            "video_id": "00000000-0000-0000-0000-0000000007d6",
+            "game_category_id": "00000000-0000-0000-0000-000000000064",
+            "category_slug": "apex-legends",
+            "created_at": "2026-12-15T20:02:51Z",
+            "video": {
+              "id": "00000000-0000-0000-0000-0000000007d6",
+              "title": "Grapple into a triple",
+              "duration_seconds": 35,
+              "status": "ready",
+              "encode_progress": 100,
+              "storage_bytes": 15750000,
+              "uploaded_at": "2026-12-15T20:02:51Z",
+              "thumbnail_url": "fixture-media://thumb-1.jpg",
+              "sources": [
+                {
+                  "url": "fixture-media://clip.mp4",
+                  "type": "video/mp4; codecs=\"avc1.64001f, mp4a.40.2\"",
+                  "height": 720,
+                  "width": 1280,
+                  "fps": 30
+                }
+              ]
+            },
+            "tags": [],
+            "is_viewed": true,
+            "share": {
+              "shared": false
+            },
+            "game_metadata": null,
+            "legend": "Pathfinder"
+          },
+          {
+            "clip_id": "00000000-0000-0000-0000-0000000003f1",
+            "owner_id": "00000000-0000-0000-0000-000000000001",
+            "video_id": "00000000-0000-0000-0000-0000000007d9",
+            "game_category_id": "00000000-0000-0000-0000-000000000064",
+            "category_slug": "apex-legends",
+            "created_at": "2026-12-08T21:55:27Z",
+            "video": {
+              "id": "00000000-0000-0000-0000-0000000007d9",
+              "title": "Horizon lift third party",
+              "duration_seconds": 29,
+              "status": "ready",
+              "encode_progress": 100,
+              "storage_bytes": 13050000,
+              "uploaded_at": "2026-12-08T21:55:27Z",
+              "thumbnail_url": "fixture-media://thumb-4.jpg",
+              "sources": [
+                {
+                  "url": "fixture-media://clip.mp4",
+                  "type": "video/mp4; codecs=\"avc1.64001f, mp4a.40.2\"",
+                  "height": 720,
+                  "width": 1280,
+                  "fps": 30
+                }
+              ]
+            },
+            "tags": [],
+            "is_viewed": true,
+            "share": {
+              "shared": false
+            },
+            "game_metadata": null,
+            "legend": "Horizon"
+          }
+        ],
+        "total_clips": 5,
+        "total_pages": 1
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/clips",
+      "query": {
+        "categoryId": "00000000-0000-0000-0000-000000000065"
+      },
+      "status": 200,
+      "body": {
+        "clips": [
+          {
+            "clip_id": "00000000-0000-0000-0000-0000000003eb",
+            "owner_id": "00000000-0000-0000-0000-000000000001",
+            "video_id": "00000000-0000-0000-0000-0000000007d3",
+            "game_category_id": "00000000-0000-0000-0000-000000000065",
+            "category_slug": "halo-infinite",
+            "created_at": "2026-12-18T19:05:30Z",
+            "video": {
+              "id": "00000000-0000-0000-0000-0000000007d3",
+              "title": "Skewer off the ramp",
+              "duration_seconds": 27,
+              "status": "ready",
+              "encode_progress": 100,
+              "storage_bytes": 12150000,
+              "uploaded_at": "2026-12-18T19:05:30Z",
+              "thumbnail_url": "fixture-media://thumb-4.jpg",
+              "sources": [
+                {
+                  "url": "fixture-media://clip.mp4",
+                  "type": "video/mp4; codecs=\"avc1.64001f, mp4a.40.2\"",
+                  "height": 720,
+                  "width": 1280,
+                  "fps": 30
+                }
+              ]
+            },
+            "tags": [],
+            "is_viewed": false,
+            "share": {
+              "shared": false
+            },
+            "game_metadata": null,
+            "legend": null
+          },
+          {
+            "clip_id": "00000000-0000-0000-0000-0000000003f0",
+            "owner_id": "00000000-0000-0000-0000-000000000001",
+            "video_id": "00000000-0000-0000-0000-0000000007d8",
+            "game_category_id": "00000000-0000-0000-0000-000000000065",
+            "category_slug": "halo-infinite",
+            "created_at": "2026-12-10T18:26:33Z",
+            "video": {
+              "id": "00000000-0000-0000-0000-0000000007d8",
+              "title": "Ninja from the tower",
+              "duration_seconds": 15,
+              "status": "ready",
+              "encode_progress": 100,
+              "storage_bytes": 6750000,
+              "uploaded_at": "2026-12-10T18:26:33Z",
+              "thumbnail_url": "fixture-media://thumb-3.jpg",
+              "sources": [
+                {
+                  "url": "fixture-media://clip.mp4",
+                  "type": "video/mp4; codecs=\"avc1.64001f, mp4a.40.2\"",
+                  "height": 720,
+                  "width": 1280,
+                  "fps": 30
+                }
+              ]
+            },
+            "tags": [],
+            "is_viewed": true,
+            "share": {
+              "shared": false
+            },
+            "game_metadata": null,
+            "legend": null
+          }
+        ],
+        "total_clips": 2,
+        "total_pages": 1
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/clips",
+      "query": {
+        "categoryId": "00000000-0000-0000-0000-000000000066"
+      },
+      "status": 200,
+      "body": {
+        "clips": [
+          {
+            "clip_id": "00000000-0000-0000-0000-0000000003ed",
+            "owner_id": "00000000-0000-0000-0000-000000000001",
+            "video_id": "00000000-0000-0000-0000-0000000007d5",
+            "game_category_id": "00000000-0000-0000-0000-000000000066",
+            "category_slug": "rocket-league",
+            "created_at": "2026-12-16T22:31:09Z",
+            "video": {
+              "id": "00000000-0000-0000-0000-0000000007d5",
+              "title": "Ceiling shot in overtime",
+              "duration_seconds": 21,
+              "status": "ready",
+              "encode_progress": 100,
+              "storage_bytes": 9450000,
+              "uploaded_at": "2026-12-16T22:31:09Z",
+              "thumbnail_url": "fixture-media://thumb-6.jpg",
+              "sources": [
+                {
+                  "url": "fixture-media://clip.mp4",
+                  "type": "video/mp4; codecs=\"avc1.64001f, mp4a.40.2\"",
+                  "height": 720,
+                  "width": 1280,
+                  "fps": 30
+                }
+              ]
+            },
+            "tags": [],
+            "is_viewed": true,
+            "share": {
+              "shared": false
+            },
+            "game_metadata": null,
+            "legend": null
+          },
+          {
+            "clip_id": "00000000-0000-0000-0000-0000000003f2",
+            "owner_id": "00000000-0000-0000-0000-000000000001",
+            "video_id": "00000000-0000-0000-0000-0000000007da",
+            "game_category_id": "00000000-0000-0000-0000-000000000066",
+            "category_slug": "rocket-league",
+            "created_at": "2026-12-03T20:48:15Z",
+            "video": {
+              "id": "00000000-0000-0000-0000-0000000007da",
+              "title": "Zero-second equaliser",
+              "duration_seconds": 12,
+              "status": "ready",
+              "encode_progress": 100,
+              "storage_bytes": 5400000,
+              "uploaded_at": "2026-12-03T20:48:15Z",
+              "thumbnail_url": "fixture-media://thumb-5.jpg",
+              "sources": [
+                {
+                  "url": "fixture-media://clip.mp4",
+                  "type": "video/mp4; codecs=\"avc1.64001f, mp4a.40.2\"",
+                  "height": 720,
+                  "width": 1280,
+                  "fps": 30
+                }
+              ]
+            },
+            "tags": [],
+            "is_viewed": true,
+            "share": {
+              "shared": false
+            },
+            "game_metadata": null,
+            "legend": null
+          }
+        ],
+        "total_clips": 2,
+        "total_pages": 1
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/clips",
+      "query": {
+        "categoryId": "00000000-0000-0000-0000-000000000067"
+      },
+      "status": 200,
+      "body": {
+        "clips": [
+          {
+            "clip_id": "00000000-0000-0000-0000-0000000003ef",
+            "owner_id": "00000000-0000-0000-0000-000000000001",
+            "video_id": "00000000-0000-0000-0000-0000000007d7",
+            "game_category_id": "00000000-0000-0000-0000-000000000067",
+            "category_slug": "elden-ring",
+            "created_at": "2026-12-12T23:17:40Z",
+            "video": {
+              "id": "00000000-0000-0000-0000-0000000007d7",
+              "title": "Malenia, no hits taken",
+              "duration_seconds": 118,
+              "status": "ready",
+              "encode_progress": 100,
+              "storage_bytes": 53100000,
+              "uploaded_at": "2026-12-12T23:17:40Z",
+              "thumbnail_url": "fixture-media://thumb-2.jpg",
+              "sources": [
+                {
+                  "url": "fixture-media://clip.mp4",
+                  "type": "video/mp4; codecs=\"avc1.64001f, mp4a.40.2\"",
+                  "height": 720,
+                  "width": 1280,
+                  "fps": 30
+                }
+              ]
+            },
+            "tags": [],
+            "is_viewed": true,
+            "share": {
+              "shared": false
+            },
+            "game_metadata": null,
+            "legend": null
+          }
+        ],
+        "total_clips": 1,
+        "total_pages": 1
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/clips",
+      "query": {
+        "categoryId": "00000000-0000-0000-0000-000000000068"
+      },
+      "status": 200,
+      "body": {
+        "clips": [],
+        "total_clips": 0,
+        "total_pages": 1
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/clips",
+      "status": 200,
+      "body": {
+        "clips": [
+          {
+            "clip_id": "00000000-0000-0000-0000-0000000003e9",
+            "owner_id": "00000000-0000-0000-0000-000000000001",
+            "video_id": "00000000-0000-0000-0000-0000000007d1",
+            "game_category_id": "00000000-0000-0000-0000-000000000064",
+            "category_slug": "apex-legends",
+            "created_at": "2026-12-19T21:40:12Z",
+            "video": {
+              "id": "00000000-0000-0000-0000-0000000007d1",
+              "title": "Final ring 1v3 clutch",
+              "duration_seconds": 42,
+              "status": "ready",
+              "encode_progress": 100,
+              "storage_bytes": 18900000,
+              "uploaded_at": "2026-12-19T21:40:12Z",
+              "thumbnail_url": "fixture-media://thumb-2.jpg",
+              "sources": [
+                {
+                  "url": "fixture-media://clip.mp4",
+                  "type": "video/mp4; codecs=\"avc1.64001f, mp4a.40.2\"",
+                  "height": 720,
+                  "width": 1280,
+                  "fps": 30
+                }
+              ]
+            },
+            "tags": [],
+            "is_viewed": false,
+            "share": {
+              "shared": false
+            },
+            "game_metadata": null,
+            "legend": "Wraith"
+          },
+          {
+            "clip_id": "00000000-0000-0000-0000-0000000003ea",
+            "owner_id": "00000000-0000-0000-0000-000000000001",
+            "video_id": "00000000-0000-0000-0000-0000000007d2",
+            "game_category_id": "00000000-0000-0000-0000-000000000064",
+            "category_slug": "apex-legends",
+            "created_at": "2026-12-19T21:12:48Z",
+            "video": {
+              "id": "00000000-0000-0000-0000-0000000007d2",
+              "title": "Kraber cross-map",
+              "duration_seconds": 18,
+              "status": "ready",
+              "encode_progress": 100,
+              "storage_bytes": 8100000,
+              "uploaded_at": "2026-12-19T21:12:48Z",
+              "thumbnail_url": "fixture-media://thumb-3.jpg",
+              "sources": [
+                {
+                  "url": "fixture-media://clip.mp4",
+                  "type": "video/mp4; codecs=\"avc1.64001f, mp4a.40.2\"",
+                  "height": 720,
+                  "width": 1280,
+                  "fps": 30
+                }
+              ]
+            },
+            "tags": [],
+            "is_viewed": true,
+            "share": {
+              "shared": true
+            },
+            "game_metadata": null,
+            "legend": "Wraith"
+          },
+          {
+            "clip_id": "00000000-0000-0000-0000-0000000003eb",
+            "owner_id": "00000000-0000-0000-0000-000000000001",
+            "video_id": "00000000-0000-0000-0000-0000000007d3",
+            "game_category_id": "00000000-0000-0000-0000-000000000065",
+            "category_slug": "halo-infinite",
+            "created_at": "2026-12-18T19:05:30Z",
+            "video": {
+              "id": "00000000-0000-0000-0000-0000000007d3",
+              "title": "Skewer off the ramp",
+              "duration_seconds": 27,
+              "status": "ready",
+              "encode_progress": 100,
+              "storage_bytes": 12150000,
+              "uploaded_at": "2026-12-18T19:05:30Z",
+              "thumbnail_url": "fixture-media://thumb-4.jpg",
+              "sources": [
+                {
+                  "url": "fixture-media://clip.mp4",
+                  "type": "video/mp4; codecs=\"avc1.64001f, mp4a.40.2\"",
+                  "height": 720,
+                  "width": 1280,
+                  "fps": 30
+                }
+              ]
+            },
+            "tags": [],
+            "is_viewed": false,
+            "share": {
+              "shared": false
+            },
+            "game_metadata": null,
+            "legend": null
+          },
+          {
+            "clip_id": "00000000-0000-0000-0000-0000000003ec",
+            "owner_id": "00000000-0000-0000-0000-000000000001",
+            "video_id": "00000000-0000-0000-0000-0000000007d4",
+            "game_category_id": "00000000-0000-0000-0000-000000000064",
+            "category_slug": "apex-legends",
+            "created_at": "2026-12-18T18:44:02Z",
+            "video": {
+              "id": "00000000-0000-0000-0000-0000000007d4",
+              "title": "Encoding: squad wipe at Fragment",
+              "duration_seconds": 64,
+              "status": "processing",
+              "encode_progress": 62,
+              "storage_bytes": 28800000,
+              "uploaded_at": "2026-12-18T18:44:02Z",
+              "thumbnail_url": null,
+              "sources": []
+            },
+            "tags": [],
+            "is_viewed": false,
+            "share": {
+              "shared": false
+            },
+            "game_metadata": null,
+            "legend": null
+          },
+          {
+            "clip_id": "00000000-0000-0000-0000-0000000003ed",
+            "owner_id": "00000000-0000-0000-0000-000000000001",
+            "video_id": "00000000-0000-0000-0000-0000000007d5",
+            "game_category_id": "00000000-0000-0000-0000-000000000066",
+            "category_slug": "rocket-league",
+            "created_at": "2026-12-16T22:31:09Z",
+            "video": {
+              "id": "00000000-0000-0000-0000-0000000007d5",
+              "title": "Ceiling shot in overtime",
+              "duration_seconds": 21,
+              "status": "ready",
+              "encode_progress": 100,
+              "storage_bytes": 9450000,
+              "uploaded_at": "2026-12-16T22:31:09Z",
+              "thumbnail_url": "fixture-media://thumb-6.jpg",
+              "sources": [
+                {
+                  "url": "fixture-media://clip.mp4",
+                  "type": "video/mp4; codecs=\"avc1.64001f, mp4a.40.2\"",
+                  "height": 720,
+                  "width": 1280,
+                  "fps": 30
+                }
+              ]
+            },
+            "tags": [],
+            "is_viewed": true,
+            "share": {
+              "shared": false
+            },
+            "game_metadata": null,
+            "legend": null
+          },
+          {
+            "clip_id": "00000000-0000-0000-0000-0000000003ee",
+            "owner_id": "00000000-0000-0000-0000-000000000001",
+            "video_id": "00000000-0000-0000-0000-0000000007d6",
+            "game_category_id": "00000000-0000-0000-0000-000000000064",
+            "category_slug": "apex-legends",
+            "created_at": "2026-12-15T20:02:51Z",
+            "video": {
+              "id": "00000000-0000-0000-0000-0000000007d6",
+              "title": "Grapple into a triple",
+              "duration_seconds": 35,
+              "status": "ready",
+              "encode_progress": 100,
+              "storage_bytes": 15750000,
+              "uploaded_at": "2026-12-15T20:02:51Z",
+              "thumbnail_url": "fixture-media://thumb-1.jpg",
+              "sources": [
+                {
+                  "url": "fixture-media://clip.mp4",
+                  "type": "video/mp4; codecs=\"avc1.64001f, mp4a.40.2\"",
+                  "height": 720,
+                  "width": 1280,
+                  "fps": 30
+                }
+              ]
+            },
+            "tags": [],
+            "is_viewed": true,
+            "share": {
+              "shared": false
+            },
+            "game_metadata": null,
+            "legend": "Pathfinder"
+          },
+          {
+            "clip_id": "00000000-0000-0000-0000-0000000003ef",
+            "owner_id": "00000000-0000-0000-0000-000000000001",
+            "video_id": "00000000-0000-0000-0000-0000000007d7",
+            "game_category_id": "00000000-0000-0000-0000-000000000067",
+            "category_slug": "elden-ring",
+            "created_at": "2026-12-12T23:17:40Z",
+            "video": {
+              "id": "00000000-0000-0000-0000-0000000007d7",
+              "title": "Malenia, no hits taken",
+              "duration_seconds": 118,
+              "status": "ready",
+              "encode_progress": 100,
+              "storage_bytes": 53100000,
+              "uploaded_at": "2026-12-12T23:17:40Z",
+              "thumbnail_url": "fixture-media://thumb-2.jpg",
+              "sources": [
+                {
+                  "url": "fixture-media://clip.mp4",
+                  "type": "video/mp4; codecs=\"avc1.64001f, mp4a.40.2\"",
+                  "height": 720,
+                  "width": 1280,
+                  "fps": 30
+                }
+              ]
+            },
+            "tags": [],
+            "is_viewed": true,
+            "share": {
+              "shared": false
+            },
+            "game_metadata": null,
+            "legend": null
+          },
+          {
+            "clip_id": "00000000-0000-0000-0000-0000000003f0",
+            "owner_id": "00000000-0000-0000-0000-000000000001",
+            "video_id": "00000000-0000-0000-0000-0000000007d8",
+            "game_category_id": "00000000-0000-0000-0000-000000000065",
+            "category_slug": "halo-infinite",
+            "created_at": "2026-12-10T18:26:33Z",
+            "video": {
+              "id": "00000000-0000-0000-0000-0000000007d8",
+              "title": "Ninja from the tower",
+              "duration_seconds": 15,
+              "status": "ready",
+              "encode_progress": 100,
+              "storage_bytes": 6750000,
+              "uploaded_at": "2026-12-10T18:26:33Z",
+              "thumbnail_url": "fixture-media://thumb-3.jpg",
+              "sources": [
+                {
+                  "url": "fixture-media://clip.mp4",
+                  "type": "video/mp4; codecs=\"avc1.64001f, mp4a.40.2\"",
+                  "height": 720,
+                  "width": 1280,
+                  "fps": 30
+                }
+              ]
+            },
+            "tags": [],
+            "is_viewed": true,
+            "share": {
+              "shared": false
+            },
+            "game_metadata": null,
+            "legend": null
+          },
+          {
+            "clip_id": "00000000-0000-0000-0000-0000000003f1",
+            "owner_id": "00000000-0000-0000-0000-000000000001",
+            "video_id": "00000000-0000-0000-0000-0000000007d9",
+            "game_category_id": "00000000-0000-0000-0000-000000000064",
+            "category_slug": "apex-legends",
+            "created_at": "2026-12-08T21:55:27Z",
+            "video": {
+              "id": "00000000-0000-0000-0000-0000000007d9",
+              "title": "Horizon lift third party",
+              "duration_seconds": 29,
+              "status": "ready",
+              "encode_progress": 100,
+              "storage_bytes": 13050000,
+              "uploaded_at": "2026-12-08T21:55:27Z",
+              "thumbnail_url": "fixture-media://thumb-4.jpg",
+              "sources": [
+                {
+                  "url": "fixture-media://clip.mp4",
+                  "type": "video/mp4; codecs=\"avc1.64001f, mp4a.40.2\"",
+                  "height": 720,
+                  "width": 1280,
+                  "fps": 30
+                }
+              ]
+            },
+            "tags": [],
+            "is_viewed": true,
+            "share": {
+              "shared": false
+            },
+            "game_metadata": null,
+            "legend": "Horizon"
+          },
+          {
+            "clip_id": "00000000-0000-0000-0000-0000000003f2",
+            "owner_id": "00000000-0000-0000-0000-000000000001",
+            "video_id": "00000000-0000-0000-0000-0000000007da",
+            "game_category_id": "00000000-0000-0000-0000-000000000066",
+            "category_slug": "rocket-league",
+            "created_at": "2026-12-03T20:48:15Z",
+            "video": {
+              "id": "00000000-0000-0000-0000-0000000007da",
+              "title": "Zero-second equaliser",
+              "duration_seconds": 12,
+              "status": "ready",
+              "encode_progress": 100,
+              "storage_bytes": 5400000,
+              "uploaded_at": "2026-12-03T20:48:15Z",
+              "thumbnail_url": "fixture-media://thumb-5.jpg",
+              "sources": [
+                {
+                  "url": "fixture-media://clip.mp4",
+                  "type": "video/mp4; codecs=\"avc1.64001f, mp4a.40.2\"",
+                  "height": 720,
+                  "width": 1280,
+                  "fps": 30
+                }
+              ]
+            },
+            "tags": [],
+            "is_viewed": true,
+            "share": {
+              "shared": false
+            },
+            "game_metadata": null,
+            "legend": null
+          }
+        ],
+        "total_clips": 10,
+        "total_pages": 1
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/clips/bin",
+      "status": 200,
+      "body": {
+        "clips": [
+          {
+            "clip_id": "00000000-0000-0000-0000-0000000003f3",
+            "owner_id": "00000000-0000-0000-0000-000000000001",
+            "video_id": "00000000-0000-0000-0000-0000000007db",
+            "game_category_id": "00000000-0000-0000-0000-000000000065",
+            "category_slug": "halo-infinite",
+            "created_at": "2026-11-29T19:00:00Z",
+            "video": {
+              "id": "00000000-0000-0000-0000-0000000007db",
+              "title": "Missed everything",
+              "duration_seconds": 9,
+              "status": "ready",
+              "encode_progress": 100,
+              "storage_bytes": 4050000,
+              "uploaded_at": "2026-11-29T19:00:00Z",
+              "thumbnail_url": "fixture-media://thumb-6.jpg",
+              "sources": [
+                {
+                  "url": "fixture-media://clip.mp4",
+                  "type": "video/mp4; codecs=\"avc1.64001f, mp4a.40.2\"",
+                  "height": 720,
+                  "width": 1280,
+                  "fps": 30
+                }
+              ]
+            },
+            "tags": [],
+            "is_viewed": true,
+            "share": {
+              "shared": false
+            },
+            "game_metadata": null,
+            "legend": null,
+            "binned_at": "2026-12-17T10:00:00Z"
+          },
+          {
+            "clip_id": "00000000-0000-0000-0000-0000000003f4",
+            "owner_id": "00000000-0000-0000-0000-000000000001",
+            "video_id": "00000000-0000-0000-0000-0000000007dc",
+            "game_category_id": "00000000-0000-0000-0000-000000000067",
+            "category_slug": "elden-ring",
+            "created_at": "2026-11-21T21:30:00Z",
+            "video": {
+              "id": "00000000-0000-0000-0000-0000000007dc",
+              "title": "Rolled off the cliff",
+              "duration_seconds": 14,
+              "status": "ready",
+              "encode_progress": 100,
+              "storage_bytes": 6300000,
+              "uploaded_at": "2026-11-21T21:30:00Z",
+              "thumbnail_url": "fixture-media://thumb-1.jpg",
+              "sources": [
+                {
+                  "url": "fixture-media://clip.mp4",
+                  "type": "video/mp4; codecs=\"avc1.64001f, mp4a.40.2\"",
+                  "height": 720,
+                  "width": 1280,
+                  "fps": 30
+                }
+              ]
+            },
+            "tags": [],
+            "is_viewed": true,
+            "share": {
+              "shared": false
+            },
+            "game_metadata": null,
+            "legend": null,
+            "binned_at": "2026-12-05T08:30:00Z"
+          }
+        ],
+        "total_clips": 2,
+        "total_pages": 1,
+        "retention_days": 30
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/clips/bin",
+      "status": 200,
+      "body": {
+        "clip_ids": [
+          "00000000-0000-0000-0000-0000000003e9"
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/clips/bin/restore",
+      "status": 200,
+      "body": {
+        "clip_ids": [
+          "00000000-0000-0000-0000-0000000003f3"
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/clips/bin/delete",
+      "status": 200,
+      "body": {
+        "deleted_ids": [
+          "00000000-0000-0000-0000-0000000003f3",
+          "00000000-0000-0000-0000-0000000003f4"
+        ],
+        "held_ids": [],
+        "remaining": 0
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/clips/videos/00000000-0000-0000-0000-0000000003e9",
+      "status": 200,
+      "body": {
+        "clip_id": "00000000-0000-0000-0000-0000000003e9",
+        "owner_id": "00000000-0000-0000-0000-000000000001",
+        "video_id": "00000000-0000-0000-0000-0000000007d1",
+        "game_category_id": "00000000-0000-0000-0000-000000000064",
+        "category_slug": "apex-legends",
+        "created_at": "2026-12-19T21:40:12Z",
+        "video": {
+          "id": "00000000-0000-0000-0000-0000000007d1",
+          "title": "Final ring 1v3 clutch",
+          "duration_seconds": 42,
+          "status": "ready",
+          "encode_progress": 100,
+          "storage_bytes": 18900000,
+          "uploaded_at": "2026-12-19T21:40:12Z",
+          "thumbnail_url": "fixture-media://thumb-2.jpg",
+          "sources": [
+            {
+              "url": "fixture-media://clip.mp4",
+              "type": "video/mp4; codecs=\"avc1.64001f, mp4a.40.2\"",
+              "height": 720,
+              "width": 1280,
+              "fps": 30
+            }
+          ]
+        },
+        "tags": [],
+        "is_viewed": false,
+        "share": {
+          "shared": false
+        },
+        "game_metadata": null,
+        "legend": "Wraith"
+      }
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/clips/videos/00000000-0000-0000-0000-0000000003e9/title",
+      "status": 200,
+      "body": {
+        "clip_id": "00000000-0000-0000-0000-0000000003e9",
+        "owner_id": "00000000-0000-0000-0000-000000000001",
+        "video_id": "00000000-0000-0000-0000-0000000007d1",
+        "game_category_id": "00000000-0000-0000-0000-000000000064",
+        "category_slug": "apex-legends",
+        "created_at": "2026-12-19T21:40:12Z",
+        "video": {
+          "id": "00000000-0000-0000-0000-0000000007d1",
+          "title": "Final ring 1v3 clutch",
+          "duration_seconds": 42,
+          "status": "ready",
+          "encode_progress": 100,
+          "storage_bytes": 18900000,
+          "uploaded_at": "2026-12-19T21:40:12Z",
+          "thumbnail_url": "fixture-media://thumb-2.jpg",
+          "sources": [
+            {
+              "url": "fixture-media://clip.mp4",
+              "type": "video/mp4; codecs=\"avc1.64001f, mp4a.40.2\"",
+              "height": 720,
+              "width": 1280,
+              "fps": 30
+            }
+          ]
+        },
+        "tags": [],
+        "is_viewed": false,
+        "share": {
+          "shared": false
+        },
+        "game_metadata": null,
+        "legend": "Wraith"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/clips/videos/00000000-0000-0000-0000-0000000003ea",
+      "status": 200,
+      "body": {
+        "clip_id": "00000000-0000-0000-0000-0000000003ea",
+        "owner_id": "00000000-0000-0000-0000-000000000001",
+        "video_id": "00000000-0000-0000-0000-0000000007d2",
+        "game_category_id": "00000000-0000-0000-0000-000000000064",
+        "category_slug": "apex-legends",
+        "created_at": "2026-12-19T21:12:48Z",
+        "video": {
+          "id": "00000000-0000-0000-0000-0000000007d2",
+          "title": "Kraber cross-map",
+          "duration_seconds": 18,
+          "status": "ready",
+          "encode_progress": 100,
+          "storage_bytes": 8100000,
+          "uploaded_at": "2026-12-19T21:12:48Z",
+          "thumbnail_url": "fixture-media://thumb-3.jpg",
+          "sources": [
+            {
+              "url": "fixture-media://clip.mp4",
+              "type": "video/mp4; codecs=\"avc1.64001f, mp4a.40.2\"",
+              "height": 720,
+              "width": 1280,
+              "fps": 30
+            }
+          ]
+        },
+        "tags": [],
+        "is_viewed": true,
+        "share": {
+          "shared": true
+        },
+        "game_metadata": null,
+        "legend": "Wraith"
+      }
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/clips/videos/00000000-0000-0000-0000-0000000003ea/title",
+      "status": 200,
+      "body": {
+        "clip_id": "00000000-0000-0000-0000-0000000003ea",
+        "owner_id": "00000000-0000-0000-0000-000000000001",
+        "video_id": "00000000-0000-0000-0000-0000000007d2",
+        "game_category_id": "00000000-0000-0000-0000-000000000064",
+        "category_slug": "apex-legends",
+        "created_at": "2026-12-19T21:12:48Z",
+        "video": {
+          "id": "00000000-0000-0000-0000-0000000007d2",
+          "title": "Kraber cross-map",
+          "duration_seconds": 18,
+          "status": "ready",
+          "encode_progress": 100,
+          "storage_bytes": 8100000,
+          "uploaded_at": "2026-12-19T21:12:48Z",
+          "thumbnail_url": "fixture-media://thumb-3.jpg",
+          "sources": [
+            {
+              "url": "fixture-media://clip.mp4",
+              "type": "video/mp4; codecs=\"avc1.64001f, mp4a.40.2\"",
+              "height": 720,
+              "width": 1280,
+              "fps": 30
+            }
+          ]
+        },
+        "tags": [],
+        "is_viewed": true,
+        "share": {
+          "shared": true
+        },
+        "game_metadata": null,
+        "legend": "Wraith"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/clips/videos/00000000-0000-0000-0000-0000000003eb",
+      "status": 200,
+      "body": {
+        "clip_id": "00000000-0000-0000-0000-0000000003eb",
+        "owner_id": "00000000-0000-0000-0000-000000000001",
+        "video_id": "00000000-0000-0000-0000-0000000007d3",
+        "game_category_id": "00000000-0000-0000-0000-000000000065",
+        "category_slug": "halo-infinite",
+        "created_at": "2026-12-18T19:05:30Z",
+        "video": {
+          "id": "00000000-0000-0000-0000-0000000007d3",
+          "title": "Skewer off the ramp",
+          "duration_seconds": 27,
+          "status": "ready",
+          "encode_progress": 100,
+          "storage_bytes": 12150000,
+          "uploaded_at": "2026-12-18T19:05:30Z",
+          "thumbnail_url": "fixture-media://thumb-4.jpg",
+          "sources": [
+            {
+              "url": "fixture-media://clip.mp4",
+              "type": "video/mp4; codecs=\"avc1.64001f, mp4a.40.2\"",
+              "height": 720,
+              "width": 1280,
+              "fps": 30
+            }
+          ]
+        },
+        "tags": [],
+        "is_viewed": false,
+        "share": {
+          "shared": false
+        },
+        "game_metadata": null,
+        "legend": null
+      }
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/clips/videos/00000000-0000-0000-0000-0000000003eb/title",
+      "status": 200,
+      "body": {
+        "clip_id": "00000000-0000-0000-0000-0000000003eb",
+        "owner_id": "00000000-0000-0000-0000-000000000001",
+        "video_id": "00000000-0000-0000-0000-0000000007d3",
+        "game_category_id": "00000000-0000-0000-0000-000000000065",
+        "category_slug": "halo-infinite",
+        "created_at": "2026-12-18T19:05:30Z",
+        "video": {
+          "id": "00000000-0000-0000-0000-0000000007d3",
+          "title": "Skewer off the ramp",
+          "duration_seconds": 27,
+          "status": "ready",
+          "encode_progress": 100,
+          "storage_bytes": 12150000,
+          "uploaded_at": "2026-12-18T19:05:30Z",
+          "thumbnail_url": "fixture-media://thumb-4.jpg",
+          "sources": [
+            {
+              "url": "fixture-media://clip.mp4",
+              "type": "video/mp4; codecs=\"avc1.64001f, mp4a.40.2\"",
+              "height": 720,
+              "width": 1280,
+              "fps": 30
+            }
+          ]
+        },
+        "tags": [],
+        "is_viewed": false,
+        "share": {
+          "shared": false
+        },
+        "game_metadata": null,
+        "legend": null
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/clips/videos/00000000-0000-0000-0000-0000000003ec",
+      "status": 200,
+      "body": {
+        "clip_id": "00000000-0000-0000-0000-0000000003ec",
+        "owner_id": "00000000-0000-0000-0000-000000000001",
+        "video_id": "00000000-0000-0000-0000-0000000007d4",
+        "game_category_id": "00000000-0000-0000-0000-000000000064",
+        "category_slug": "apex-legends",
+        "created_at": "2026-12-18T18:44:02Z",
+        "video": {
+          "id": "00000000-0000-0000-0000-0000000007d4",
+          "title": "Encoding: squad wipe at Fragment",
+          "duration_seconds": 64,
+          "status": "processing",
+          "encode_progress": 62,
+          "storage_bytes": 28800000,
+          "uploaded_at": "2026-12-18T18:44:02Z",
+          "thumbnail_url": null,
+          "sources": []
+        },
+        "tags": [],
+        "is_viewed": false,
+        "share": {
+          "shared": false
+        },
+        "game_metadata": null,
+        "legend": null
+      }
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/clips/videos/00000000-0000-0000-0000-0000000003ec/title",
+      "status": 200,
+      "body": {
+        "clip_id": "00000000-0000-0000-0000-0000000003ec",
+        "owner_id": "00000000-0000-0000-0000-000000000001",
+        "video_id": "00000000-0000-0000-0000-0000000007d4",
+        "game_category_id": "00000000-0000-0000-0000-000000000064",
+        "category_slug": "apex-legends",
+        "created_at": "2026-12-18T18:44:02Z",
+        "video": {
+          "id": "00000000-0000-0000-0000-0000000007d4",
+          "title": "Encoding: squad wipe at Fragment",
+          "duration_seconds": 64,
+          "status": "processing",
+          "encode_progress": 62,
+          "storage_bytes": 28800000,
+          "uploaded_at": "2026-12-18T18:44:02Z",
+          "thumbnail_url": null,
+          "sources": []
+        },
+        "tags": [],
+        "is_viewed": false,
+        "share": {
+          "shared": false
+        },
+        "game_metadata": null,
+        "legend": null
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/clips/videos/00000000-0000-0000-0000-0000000003ed",
+      "status": 200,
+      "body": {
+        "clip_id": "00000000-0000-0000-0000-0000000003ed",
+        "owner_id": "00000000-0000-0000-0000-000000000001",
+        "video_id": "00000000-0000-0000-0000-0000000007d5",
+        "game_category_id": "00000000-0000-0000-0000-000000000066",
+        "category_slug": "rocket-league",
+        "created_at": "2026-12-16T22:31:09Z",
+        "video": {
+          "id": "00000000-0000-0000-0000-0000000007d5",
+          "title": "Ceiling shot in overtime",
+          "duration_seconds": 21,
+          "status": "ready",
+          "encode_progress": 100,
+          "storage_bytes": 9450000,
+          "uploaded_at": "2026-12-16T22:31:09Z",
+          "thumbnail_url": "fixture-media://thumb-6.jpg",
+          "sources": [
+            {
+              "url": "fixture-media://clip.mp4",
+              "type": "video/mp4; codecs=\"avc1.64001f, mp4a.40.2\"",
+              "height": 720,
+              "width": 1280,
+              "fps": 30
+            }
+          ]
+        },
+        "tags": [],
+        "is_viewed": true,
+        "share": {
+          "shared": false
+        },
+        "game_metadata": null,
+        "legend": null
+      }
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/clips/videos/00000000-0000-0000-0000-0000000003ed/title",
+      "status": 200,
+      "body": {
+        "clip_id": "00000000-0000-0000-0000-0000000003ed",
+        "owner_id": "00000000-0000-0000-0000-000000000001",
+        "video_id": "00000000-0000-0000-0000-0000000007d5",
+        "game_category_id": "00000000-0000-0000-0000-000000000066",
+        "category_slug": "rocket-league",
+        "created_at": "2026-12-16T22:31:09Z",
+        "video": {
+          "id": "00000000-0000-0000-0000-0000000007d5",
+          "title": "Ceiling shot in overtime",
+          "duration_seconds": 21,
+          "status": "ready",
+          "encode_progress": 100,
+          "storage_bytes": 9450000,
+          "uploaded_at": "2026-12-16T22:31:09Z",
+          "thumbnail_url": "fixture-media://thumb-6.jpg",
+          "sources": [
+            {
+              "url": "fixture-media://clip.mp4",
+              "type": "video/mp4; codecs=\"avc1.64001f, mp4a.40.2\"",
+              "height": 720,
+              "width": 1280,
+              "fps": 30
+            }
+          ]
+        },
+        "tags": [],
+        "is_viewed": true,
+        "share": {
+          "shared": false
+        },
+        "game_metadata": null,
+        "legend": null
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/clips/videos/00000000-0000-0000-0000-0000000003ee",
+      "status": 200,
+      "body": {
+        "clip_id": "00000000-0000-0000-0000-0000000003ee",
+        "owner_id": "00000000-0000-0000-0000-000000000001",
+        "video_id": "00000000-0000-0000-0000-0000000007d6",
+        "game_category_id": "00000000-0000-0000-0000-000000000064",
+        "category_slug": "apex-legends",
+        "created_at": "2026-12-15T20:02:51Z",
+        "video": {
+          "id": "00000000-0000-0000-0000-0000000007d6",
+          "title": "Grapple into a triple",
+          "duration_seconds": 35,
+          "status": "ready",
+          "encode_progress": 100,
+          "storage_bytes": 15750000,
+          "uploaded_at": "2026-12-15T20:02:51Z",
+          "thumbnail_url": "fixture-media://thumb-1.jpg",
+          "sources": [
+            {
+              "url": "fixture-media://clip.mp4",
+              "type": "video/mp4; codecs=\"avc1.64001f, mp4a.40.2\"",
+              "height": 720,
+              "width": 1280,
+              "fps": 30
+            }
+          ]
+        },
+        "tags": [],
+        "is_viewed": true,
+        "share": {
+          "shared": false
+        },
+        "game_metadata": null,
+        "legend": "Pathfinder"
+      }
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/clips/videos/00000000-0000-0000-0000-0000000003ee/title",
+      "status": 200,
+      "body": {
+        "clip_id": "00000000-0000-0000-0000-0000000003ee",
+        "owner_id": "00000000-0000-0000-0000-000000000001",
+        "video_id": "00000000-0000-0000-0000-0000000007d6",
+        "game_category_id": "00000000-0000-0000-0000-000000000064",
+        "category_slug": "apex-legends",
+        "created_at": "2026-12-15T20:02:51Z",
+        "video": {
+          "id": "00000000-0000-0000-0000-0000000007d6",
+          "title": "Grapple into a triple",
+          "duration_seconds": 35,
+          "status": "ready",
+          "encode_progress": 100,
+          "storage_bytes": 15750000,
+          "uploaded_at": "2026-12-15T20:02:51Z",
+          "thumbnail_url": "fixture-media://thumb-1.jpg",
+          "sources": [
+            {
+              "url": "fixture-media://clip.mp4",
+              "type": "video/mp4; codecs=\"avc1.64001f, mp4a.40.2\"",
+              "height": 720,
+              "width": 1280,
+              "fps": 30
+            }
+          ]
+        },
+        "tags": [],
+        "is_viewed": true,
+        "share": {
+          "shared": false
+        },
+        "game_metadata": null,
+        "legend": "Pathfinder"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/clips/videos/00000000-0000-0000-0000-0000000003ef",
+      "status": 200,
+      "body": {
+        "clip_id": "00000000-0000-0000-0000-0000000003ef",
+        "owner_id": "00000000-0000-0000-0000-000000000001",
+        "video_id": "00000000-0000-0000-0000-0000000007d7",
+        "game_category_id": "00000000-0000-0000-0000-000000000067",
+        "category_slug": "elden-ring",
+        "created_at": "2026-12-12T23:17:40Z",
+        "video": {
+          "id": "00000000-0000-0000-0000-0000000007d7",
+          "title": "Malenia, no hits taken",
+          "duration_seconds": 118,
+          "status": "ready",
+          "encode_progress": 100,
+          "storage_bytes": 53100000,
+          "uploaded_at": "2026-12-12T23:17:40Z",
+          "thumbnail_url": "fixture-media://thumb-2.jpg",
+          "sources": [
+            {
+              "url": "fixture-media://clip.mp4",
+              "type": "video/mp4; codecs=\"avc1.64001f, mp4a.40.2\"",
+              "height": 720,
+              "width": 1280,
+              "fps": 30
+            }
+          ]
+        },
+        "tags": [],
+        "is_viewed": true,
+        "share": {
+          "shared": false
+        },
+        "game_metadata": null,
+        "legend": null
+      }
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/clips/videos/00000000-0000-0000-0000-0000000003ef/title",
+      "status": 200,
+      "body": {
+        "clip_id": "00000000-0000-0000-0000-0000000003ef",
+        "owner_id": "00000000-0000-0000-0000-000000000001",
+        "video_id": "00000000-0000-0000-0000-0000000007d7",
+        "game_category_id": "00000000-0000-0000-0000-000000000067",
+        "category_slug": "elden-ring",
+        "created_at": "2026-12-12T23:17:40Z",
+        "video": {
+          "id": "00000000-0000-0000-0000-0000000007d7",
+          "title": "Malenia, no hits taken",
+          "duration_seconds": 118,
+          "status": "ready",
+          "encode_progress": 100,
+          "storage_bytes": 53100000,
+          "uploaded_at": "2026-12-12T23:17:40Z",
+          "thumbnail_url": "fixture-media://thumb-2.jpg",
+          "sources": [
+            {
+              "url": "fixture-media://clip.mp4",
+              "type": "video/mp4; codecs=\"avc1.64001f, mp4a.40.2\"",
+              "height": 720,
+              "width": 1280,
+              "fps": 30
+            }
+          ]
+        },
+        "tags": [],
+        "is_viewed": true,
+        "share": {
+          "shared": false
+        },
+        "game_metadata": null,
+        "legend": null
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/clips/videos/00000000-0000-0000-0000-0000000003f0",
+      "status": 200,
+      "body": {
+        "clip_id": "00000000-0000-0000-0000-0000000003f0",
+        "owner_id": "00000000-0000-0000-0000-000000000001",
+        "video_id": "00000000-0000-0000-0000-0000000007d8",
+        "game_category_id": "00000000-0000-0000-0000-000000000065",
+        "category_slug": "halo-infinite",
+        "created_at": "2026-12-10T18:26:33Z",
+        "video": {
+          "id": "00000000-0000-0000-0000-0000000007d8",
+          "title": "Ninja from the tower",
+          "duration_seconds": 15,
+          "status": "ready",
+          "encode_progress": 100,
+          "storage_bytes": 6750000,
+          "uploaded_at": "2026-12-10T18:26:33Z",
+          "thumbnail_url": "fixture-media://thumb-3.jpg",
+          "sources": [
+            {
+              "url": "fixture-media://clip.mp4",
+              "type": "video/mp4; codecs=\"avc1.64001f, mp4a.40.2\"",
+              "height": 720,
+              "width": 1280,
+              "fps": 30
+            }
+          ]
+        },
+        "tags": [],
+        "is_viewed": true,
+        "share": {
+          "shared": false
+        },
+        "game_metadata": null,
+        "legend": null
+      }
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/clips/videos/00000000-0000-0000-0000-0000000003f0/title",
+      "status": 200,
+      "body": {
+        "clip_id": "00000000-0000-0000-0000-0000000003f0",
+        "owner_id": "00000000-0000-0000-0000-000000000001",
+        "video_id": "00000000-0000-0000-0000-0000000007d8",
+        "game_category_id": "00000000-0000-0000-0000-000000000065",
+        "category_slug": "halo-infinite",
+        "created_at": "2026-12-10T18:26:33Z",
+        "video": {
+          "id": "00000000-0000-0000-0000-0000000007d8",
+          "title": "Ninja from the tower",
+          "duration_seconds": 15,
+          "status": "ready",
+          "encode_progress": 100,
+          "storage_bytes": 6750000,
+          "uploaded_at": "2026-12-10T18:26:33Z",
+          "thumbnail_url": "fixture-media://thumb-3.jpg",
+          "sources": [
+            {
+              "url": "fixture-media://clip.mp4",
+              "type": "video/mp4; codecs=\"avc1.64001f, mp4a.40.2\"",
+              "height": 720,
+              "width": 1280,
+              "fps": 30
+            }
+          ]
+        },
+        "tags": [],
+        "is_viewed": true,
+        "share": {
+          "shared": false
+        },
+        "game_metadata": null,
+        "legend": null
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/clips/videos/00000000-0000-0000-0000-0000000003f1",
+      "status": 200,
+      "body": {
+        "clip_id": "00000000-0000-0000-0000-0000000003f1",
+        "owner_id": "00000000-0000-0000-0000-000000000001",
+        "video_id": "00000000-0000-0000-0000-0000000007d9",
+        "game_category_id": "00000000-0000-0000-0000-000000000064",
+        "category_slug": "apex-legends",
+        "created_at": "2026-12-08T21:55:27Z",
+        "video": {
+          "id": "00000000-0000-0000-0000-0000000007d9",
+          "title": "Horizon lift third party",
+          "duration_seconds": 29,
+          "status": "ready",
+          "encode_progress": 100,
+          "storage_bytes": 13050000,
+          "uploaded_at": "2026-12-08T21:55:27Z",
+          "thumbnail_url": "fixture-media://thumb-4.jpg",
+          "sources": [
+            {
+              "url": "fixture-media://clip.mp4",
+              "type": "video/mp4; codecs=\"avc1.64001f, mp4a.40.2\"",
+              "height": 720,
+              "width": 1280,
+              "fps": 30
+            }
+          ]
+        },
+        "tags": [],
+        "is_viewed": true,
+        "share": {
+          "shared": false
+        },
+        "game_metadata": null,
+        "legend": "Horizon"
+      }
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/clips/videos/00000000-0000-0000-0000-0000000003f1/title",
+      "status": 200,
+      "body": {
+        "clip_id": "00000000-0000-0000-0000-0000000003f1",
+        "owner_id": "00000000-0000-0000-0000-000000000001",
+        "video_id": "00000000-0000-0000-0000-0000000007d9",
+        "game_category_id": "00000000-0000-0000-0000-000000000064",
+        "category_slug": "apex-legends",
+        "created_at": "2026-12-08T21:55:27Z",
+        "video": {
+          "id": "00000000-0000-0000-0000-0000000007d9",
+          "title": "Horizon lift third party",
+          "duration_seconds": 29,
+          "status": "ready",
+          "encode_progress": 100,
+          "storage_bytes": 13050000,
+          "uploaded_at": "2026-12-08T21:55:27Z",
+          "thumbnail_url": "fixture-media://thumb-4.jpg",
+          "sources": [
+            {
+              "url": "fixture-media://clip.mp4",
+              "type": "video/mp4; codecs=\"avc1.64001f, mp4a.40.2\"",
+              "height": 720,
+              "width": 1280,
+              "fps": 30
+            }
+          ]
+        },
+        "tags": [],
+        "is_viewed": true,
+        "share": {
+          "shared": false
+        },
+        "game_metadata": null,
+        "legend": "Horizon"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/clips/videos/00000000-0000-0000-0000-0000000003f2",
+      "status": 200,
+      "body": {
+        "clip_id": "00000000-0000-0000-0000-0000000003f2",
+        "owner_id": "00000000-0000-0000-0000-000000000001",
+        "video_id": "00000000-0000-0000-0000-0000000007da",
+        "game_category_id": "00000000-0000-0000-0000-000000000066",
+        "category_slug": "rocket-league",
+        "created_at": "2026-12-03T20:48:15Z",
+        "video": {
+          "id": "00000000-0000-0000-0000-0000000007da",
+          "title": "Zero-second equaliser",
+          "duration_seconds": 12,
+          "status": "ready",
+          "encode_progress": 100,
+          "storage_bytes": 5400000,
+          "uploaded_at": "2026-12-03T20:48:15Z",
+          "thumbnail_url": "fixture-media://thumb-5.jpg",
+          "sources": [
+            {
+              "url": "fixture-media://clip.mp4",
+              "type": "video/mp4; codecs=\"avc1.64001f, mp4a.40.2\"",
+              "height": 720,
+              "width": 1280,
+              "fps": 30
+            }
+          ]
+        },
+        "tags": [],
+        "is_viewed": true,
+        "share": {
+          "shared": false
+        },
+        "game_metadata": null,
+        "legend": null
+      }
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/clips/videos/00000000-0000-0000-0000-0000000003f2/title",
+      "status": 200,
+      "body": {
+        "clip_id": "00000000-0000-0000-0000-0000000003f2",
+        "owner_id": "00000000-0000-0000-0000-000000000001",
+        "video_id": "00000000-0000-0000-0000-0000000007da",
+        "game_category_id": "00000000-0000-0000-0000-000000000066",
+        "category_slug": "rocket-league",
+        "created_at": "2026-12-03T20:48:15Z",
+        "video": {
+          "id": "00000000-0000-0000-0000-0000000007da",
+          "title": "Zero-second equaliser",
+          "duration_seconds": 12,
+          "status": "ready",
+          "encode_progress": 100,
+          "storage_bytes": 5400000,
+          "uploaded_at": "2026-12-03T20:48:15Z",
+          "thumbnail_url": "fixture-media://thumb-5.jpg",
+          "sources": [
+            {
+              "url": "fixture-media://clip.mp4",
+              "type": "video/mp4; codecs=\"avc1.64001f, mp4a.40.2\"",
+              "height": 720,
+              "width": 1280,
+              "fps": 30
+            }
+          ]
+        },
+        "tags": [],
+        "is_viewed": true,
+        "share": {
+          "shared": false
+        },
+        "game_metadata": null,
+        "legend": null
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/clips/videos/*/share",
+      "status": 200,
+      "body": {
+        "share_path": "/share/sample",
+        "shared": true
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/clips/videos/*/view",
+      "status": 200
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/clips/videos/*",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/playback/fallback",
+      "status": 204
+    }
+  ]
+}
