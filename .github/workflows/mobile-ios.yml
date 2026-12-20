@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - "mobile/ios/**"
+      - "mobile/fixtures/**"
       - "frontend/src/api-client/Reelshelf.json"
       - ".github/workflows/mobile-ios.yml"
   push:
@@ -11,6 +12,7 @@ on:
       - main
     paths:
       - "mobile/ios/**"
+      - "mobile/fixtures/**"
       - "frontend/src/api-client/Reelshelf.json"
       - ".github/workflows/mobile-ios.yml"
 

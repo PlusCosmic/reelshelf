@@ -40,6 +40,7 @@ class AppContainer(val application: Application) {
 
     /** For the API (with the session's token and `X-Reelshelf-Client`) and images. */
     val httpClient: OkHttpClient = OkHttpClient.Builder()
+        .also { Fixtures.install(it, application, origin) }
         .addInterceptor(
             ApiSessionInterceptor(origin.toHttpUrl(), clientHeaderValue(BuildConfig.VERSION_NAME), tokens::token, events),
         )

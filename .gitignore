@@ -88,3 +88,6 @@ desktop/target/
 
 # Local legend detection eval dataset, media cache, and run logs (tools/Reelshelf.LegendEval).
 .eval-cache/
+
+# Your own sample data for the apps (mobile/fixtures/README.md).
+mobile/fixtures.local

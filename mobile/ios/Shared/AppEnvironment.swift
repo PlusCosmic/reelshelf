@@ -30,17 +30,42 @@ enum APIFactory {
         onUpgradeRequired: @escaping @Sendable (String?) async -> Void = { _ in },
         onUnauthorized: @escaping @Sendable () async -> Void = {}
     ) -> Client {
-        Client.reelshelf(
-            baseURL: AppInfo.siteURL,
-            context: ReelshelfClientContext(
-                clientHeader: AppInfo.clientHeader,
-                token: { tokens.read() },
-                onUpgradeRequired: onUpgradeRequired,
-                onUnauthorized: onUnauthorized
-            )
+        let context = ReelshelfClientContext(
+            clientHeader: AppInfo.clientHeader,
+            token: { tokens.read() },
+            onUpgradeRequired: onUpgradeRequired,
+            onUnauthorized: onUnauthorized
         )
+        #if DEBUG
+        if let directory = Fixtures.directory,
+           let client = try? Client.reelshelfFixtures(directory: directory, baseURL: AppInfo.siteURL, context: context) {
+            return client
+        }
+        #endif
+        return Client.reelshelf(baseURL: AppInfo.siteURL, context: context)
     }
 }
+
+#if DEBUG
+/// Debug builds launched with `-fixtures` start signed in and answer every API call from sample data: the copy of
+/// `mobile/fixtures` in the app, or the directory named after the flag (`-fixtures /path/to/fixtures.local`, which
+/// the simulator can read straight from the Mac).
+enum Fixtures {
+    static let launchArgument = "-fixtures"
+    static let token = "fixture"
+
+    static let directory: URL? = {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let flag = arguments.firstIndex(of: launchArgument) else { return nil }
+        let next = arguments.index(after: flag)
+        if next < arguments.endIndex, arguments[next].hasPrefix("/") {
+            return URL(fileURLWithPath: arguments[next], isDirectory: true)
+        }
+
+        return Bundle.main.url(forResource: "fixtures", withExtension: nil)
+    }()
+}
+#endif
 
 /// A failed call, said plainly: the copy shown is the caller's; this only tells a 426 from the rest.
 enum CallFailure: Error {

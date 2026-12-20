@@ -32,6 +32,10 @@ targets:
       - path: App/Sources
       - path: App/Resources
       - path: Shared
+      # Sample data for `-fixtures` launches; left out of Release builds below.
+      - path: ../fixtures
+        type: folder
+        buildPhase: resources
     dependencies:
       - package: ReelshelfCore
         product: ReelshelfCore
@@ -46,6 +50,9 @@ targets:
         CODE_SIGN_ENTITLEMENTS: App/Reelshelf.entitlements
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+      configs:
+        Release:
+          EXCLUDED_SOURCE_FILE_NAMES: fixtures
   ReelshelfShareExtension:
     type: app-extension
     platform: iOS

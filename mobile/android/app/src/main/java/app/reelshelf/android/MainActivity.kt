@@ -24,6 +24,7 @@ class MainActivity : ComponentActivity() {
 
     /** The sign-in callback, or a share link to play. */
     private fun handle(intent: Intent?) {
+        Fixtures.onLaunch(intent, container)
         if (intent?.action != Intent.ACTION_VIEW) return
         val uri = intent.data ?: return
         if (container.signIn.handle(uri)) return

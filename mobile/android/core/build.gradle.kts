@@ -28,3 +28,10 @@ dependencies {
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.okhttp.mockwebserver)
 }
+
+// FixtureInterceptorTest reads the sample data both apps share.
+tasks.test {
+    val fixtures = rootProject.projectDir.resolve("../fixtures")
+    inputs.dir(fixtures)
+    systemProperty("reelshelf.fixtures", fixtures.canonicalPath)
+}
