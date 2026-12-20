@@ -11,8 +11,12 @@ package="$ios_dir/Packages/ReelshelfAPI"
 output="$package/Sources/ReelshelfAPI/Generated"
 tool="$ios_dir/Tools/OpenAPIGenerator"
 
-swift build --package-path "$tool" -c release --product swift-openapi-generator >&2
-generator="$(swift build --package-path "$tool" -c release --show-bin-path)/swift-openapi-generator"
+# SWIFT_OPENAPI_GENERATOR names a generator already built from Tools/OpenAPIGenerator (CI keeps one); otherwise build it.
+generator="${SWIFT_OPENAPI_GENERATOR:-}"
+if [ ! -x "$generator" ]; then
+  swift build --package-path "$tool" -c release --product swift-openapi-generator >&2
+  generator="$(swift build --package-path "$tool" -c release --show-bin-path)/swift-openapi-generator"
+fi
 
 prepared="$(mktemp -d)/Reelshelf.json"
 python3 "$ios_dir/scripts/prepare-openapi.py" "$spec" "$prepared"

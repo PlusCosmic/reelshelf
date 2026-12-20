@@ -50,18 +50,55 @@ jobs:
           unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP/xcodegen"
           echo "$RUNNER_TEMP/xcodegen/xcodegen/bin" >> "$GITHUB_PATH"
 
+      - name: Pick a simulator
+        id: simulator
+        run: |
+          udid=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          devices = json.load(sys.stdin)["devices"]
+          for runtime in sorted(devices, reverse=True):
+              if "iOS" in runtime:
+                  for device in devices[runtime]:
+                      if device["name"].startswith("iPhone"):
+                          print(device["udid"])
+                          sys.exit(0)
+          sys.exit("No iPhone simulator is available")
+          ')
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+
+      # Caches are kept per Xcode: one built by another toolchain is rebuilt from scratch anyway.
+      - name: Read the Xcode version
+        id: xcode
+        run: echo "version=$(defaults read "$(xcode-select -p)/../version.plist" ProductBuildVersion)" >> "$GITHUB_OUTPUT"
+
       - name: Cache SwiftPM builds
         uses: actions/cache@v4
         with:
           path: |
-            mobile/ios/Tools/OpenAPIGenerator/.build
             mobile/ios/Packages/ReelshelfAPI/.build
             mobile/ios/Packages/ReelshelfCore/.build
-          key: spm-${{ runner.os }}-${{ hashFiles('mobile/ios/**/Package.resolved', 'mobile/ios/**/Package.swift') }}
+          key: spm-${{ runner.os }}-${{ steps.xcode.outputs.version }}-${{ hashFiles('mobile/ios/Packages/**/Package.resolved', 'mobile/ios/Packages/**/Package.swift') }}
+
+      # The generator only changes with its pinned version, so its binary is kept rather than rebuilt (about three
+      # minutes) on every run.
+      - name: Cache the OpenAPI generator
+        id: generator-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/swift-openapi-generator
+          key: openapi-generator-${{ runner.os }}-${{ steps.xcode.outputs.version }}-${{ hashFiles('mobile/ios/Tools/OpenAPIGenerator/Package.resolved', 'mobile/ios/Tools/OpenAPIGenerator/Package.swift') }}
+
+      - name: Build the OpenAPI generator
+        if: steps.generator-cache.outputs.cache-hit != 'true'
+        run: |
+          swift build --package-path Tools/OpenAPIGenerator -c release --product swift-openapi-generator
+          mkdir -p "$HOME/.cache/swift-openapi-generator"
+          cp "$(swift build --package-path Tools/OpenAPIGenerator -c release --show-bin-path)/swift-openapi-generator" \
+            "$HOME/.cache/swift-openapi-generator/"
 
       # The client is generated from the API's OpenAPI document; regenerating it must change nothing.
       - name: Check the API client is up to date
-        run: ./scripts/generate-api-client.sh
+        run: SWIFT_OPENAPI_GENERATOR="$HOME/.cache/swift-openapi-generator/swift-openapi-generator" ./scripts/generate-api-client.sh
 
       - name: Check the strings catalog is up to date
         run: python3 scripts/generate-strings-catalog.py
@@ -84,34 +121,60 @@ jobs:
       - name: Test ReelshelfCore
         run: swift test --package-path Packages/ReelshelfCore
 
-      - name: Pick a simulator
-        id: simulator
-        run: |
-          udid=$(xcrun simctl list devices available -j | python3 -c '
-          import json, sys
-          devices = json.load(sys.stdin)["devices"]
-          for runtime in sorted(devices, reverse=True):
-              if "iOS" in runtime:
-                  for device in devices[runtime]:
-                      if device["name"].startswith("iPhone"):
-                          print(device["udid"])
-                          sys.exit(0)
-          sys.exit("No iPhone simulator is available")
-          ')
-          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+      # Xcode's compilation cache is keyed by content, so it still hits on a fresh checkout. Main keeps it up to
+      # date; pull requests only read it.
+      - name: Restore the compilation cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/Library/Caches/reelshelf-compilation-cache
+          key: xcode-cas-${{ steps.xcode.outputs.version }}-${{ github.run_id }}
+          restore-keys: xcode-cas-${{ steps.xcode.outputs.version }}-
 
-      # Builds the app and its Share Extension, then runs the app's unit tests on the simulator.
-      - name: Build and test the app
+      # The cache only grows, so past 2 GB it starts again.
+      - name: Trim the compilation cache
+        run: |
+          cache="$HOME/Library/Caches/reelshelf-compilation-cache"
+          mkdir -p "$cache"
+          if [ "$(du -sk "$cache" | cut -f1)" -gt 2097152 ]; then rm -rf "$cache"; mkdir -p "$cache"; fi
+
+      # Builds the app, its Share Extension and the app's unit tests.
+      - name: Build the app
         run: |
           status=0
-          xcodebuild test \
+          xcodebuild build-for-testing \
             -project Reelshelf.xcodeproj \
             -scheme Reelshelf \
             -destination "id=${{ steps.simulator.outputs.udid }}" \
             -derivedDataPath "$RUNNER_TEMP/DerivedData" \
             CODE_SIGNING_ALLOWED=NO \
+            COMPILATION_CACHE_ENABLE_CACHING=YES \
+            COMPILATION_CACHE_CAS_PATH="$HOME/Library/Caches/reelshelf-compilation-cache" \
             > "$RUNNER_TEMP/xcodebuild.log" 2>&1 || status=$?
-          grep -E "error:|warning:|✔|✘|Test run|\*\* (BUILD|TEST)" "$RUNNER_TEMP/xcodebuild.log" || true
+          grep -E "error:|warning:|\*\* (BUILD|TEST)" "$RUNNER_TEMP/xcodebuild.log" || true
+          if [ "$status" -ne 0 ]; then tail -n 80 "$RUNNER_TEMP/xcodebuild.log"; fi
+          exit "$status"
+
+      - name: Save the compilation cache
+        if: github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/Library/Caches/reelshelf-compilation-cache
+          key: xcode-cas-${{ steps.xcode.outputs.version }}-${{ github.run_id }}
+
+      # Its own step, so the time a cold simulator takes to start shows apart from the tests.
+      - name: Boot the simulator
+        run: xcrun simctl bootstatus "${{ steps.simulator.outputs.udid }}" -b
+
+      - name: Test the app
+        run: |
+          status=0
+          xcodebuild test-without-building \
+            -project Reelshelf.xcodeproj \
+            -scheme Reelshelf \
+            -destination "id=${{ steps.simulator.outputs.udid }}" \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            >> "$RUNNER_TEMP/xcodebuild.log" 2>&1 || status=$?
+          grep -E "error:|✔|✘|Test run|\*\* (BUILD|TEST)" "$RUNNER_TEMP/xcodebuild.log" || true
           if [ "$status" -ne 0 ]; then tail -n 80 "$RUNNER_TEMP/xcodebuild.log"; fi
           exit "$status"
 
