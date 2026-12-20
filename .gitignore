@@ -90,4 +90,4 @@ desktop/target/
 .eval-cache/
 
 # Your own sample data for the apps (mobile/fixtures/README.md).
-mobile/fixtures.local/
+mobile/fixtures.local

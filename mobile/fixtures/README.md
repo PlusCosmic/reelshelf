@@ -30,7 +30,8 @@ adb shell am start -n app.reelshelf.android/.MainActivity --ez fixtures true
 
 ## Your own data
 
-A folder `mobile/fixtures.local/` with the same layout is never committed. Android debug builds use it in place of
+A folder `mobile/fixtures.local/` with the same layout (or a link of that name to one kept elsewhere) is never
+committed. Android debug builds use it in place of
 this folder when it exists. On iOS, pass its path after the flag (the simulator reads it straight from the Mac):
 
 ```sh
