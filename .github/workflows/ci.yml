@@ -19,8 +19,50 @@ env:
   DOTNET_NOLOGO: 1
 
 jobs:
+  # Which jobs this change can affect (.github/scripts/ci-areas.sh). A job it can't affect is skipped, which counts
+  # as passing. Pushes to main, and any trouble working it out, run everything.
+  changes:
+    name: Changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      frontend: ${{ steps.areas.outputs.frontend }}
+      api: ${{ steps.areas.outputs.api }}
+      api_client: ${{ steps.areas.outputs.api_client }}
+      desktop: ${{ steps.areas.outputs.desktop }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+
+      - name: Work out the affected jobs
+        id: areas
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          everything() { printf 'frontend=true\napi=true\napi_client=true\ndesktop=true\n'; }
+          if [ -z "$PR" ]; then
+            areas=$(everything)
+          elif files=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --paginate \
+              --jq '.[] | .filename, (.previous_filename // empty)') \
+            && areas=$(printf '%s\n' "$files" | .github/scripts/ci-areas.sh); then
+            printf '%s\n' "$files"
+          else
+            echo "::warning::Could not work out what changed; running every job."
+            areas=$(everything)
+          fi
+          echo "$areas"
+          echo "$areas" >> "$GITHUB_OUTPUT"
+
   frontend:
     name: Frontend
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.frontend == 'true') }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -46,6 +88,8 @@ jobs:
 
   api:
     name: API
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.api == 'true') }}
     runs-on: ubuntu-latest
     # A run takes about three minutes; anything much longer is stuck.
     timeout-minutes: 30
@@ -118,6 +162,8 @@ jobs:
 
   api-client-drift:
     name: API client drift
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.api_client == 'true') }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -171,6 +217,8 @@ jobs:
   # including the app's headless checks, which draw every window with Rune on lavapipe (Mesa's software Vulkan).
   desktop:
     name: Desktop
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.desktop == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     defaults:
@@ -237,6 +285,8 @@ jobs:
   # and packaging works. Not a required check until the app has shipped once.
   windows-uploader:
     name: Windows uploader
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.desktop == 'true') }}
     runs-on: windows-latest
     timeout-minutes: 45
     defaults:
