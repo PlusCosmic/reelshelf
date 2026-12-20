@@ -18,6 +18,7 @@
 - Regenerate API client after API contract changes: `bun run generate:api-client` (verify with `bun run check:api-client-drift`).
 - Migrations: `DatabaseConnectionString="..." bun run migrate` (first-time production adoption only: `bun run migrate:adopt-existing`).
 - Desktop (Rust): `cd desktop && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test`.
+- iOS: `mobile/ios/scripts/check.sh` (generated-file drift, package tests, and the app's tests on a simulator). CI runs the simulator tests only on `main`, so run this before pushing a change under `mobile/ios`.
 - Live dev: prefer `~/dev/infrastructure/services/clips-dev.yml` over manually starting the API and frontend.
 
 ## Rules automated checks cannot catch

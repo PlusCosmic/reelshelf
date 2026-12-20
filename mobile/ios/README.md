@@ -13,12 +13,12 @@ The iOS app (`App/`), its Share Extension (`ShareExtension/`), and the code they
 ## Checks
 
 ```sh
-swift test --package-path Packages/ReelshelfAPI
-swift test --package-path Packages/ReelshelfCore
+./scripts/check.sh
 ```
 
-Opening `Reelshelf.xcodeproj` in Xcode builds and runs the app; CI (`.github/workflows/mobile-ios.yml`) builds both
-targets and runs the app's tests on a simulator.
+runs everything: the generated files are up to date, both packages' tests, and the app's tests on a simulator. Run
+it before pushing. CI (`.github/workflows/mobile-ios.yml`) does the same on `main`; on a pull request it builds
+both targets and the tests but leaves the simulator run out, which takes a hosted runner about ten minutes.
 
 ## Sample data
 
