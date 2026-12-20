@@ -91,3 +91,6 @@ desktop/target/
 
 # Your own sample data for the apps (mobile/fixtures/README.md).
 mobile/fixtures.local
+
+# Xcode writes the app project's resolved packages here on every build.
+mobile/ios/Reelshelf.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/

@@ -161,11 +161,14 @@ jobs:
           path: ~/Library/Caches/reelshelf-compilation-cache
           key: xcode-cas-${{ steps.xcode.outputs.version }}-${{ github.run_id }}
 
-      # Its own step, so the time a cold simulator takes to start shows apart from the tests.
+      # The app's tests need a simulator, which takes a hosted runner about ten minutes to boot and launch the test
+      # host on, so they run on main only. Before pushing, mobile/ios/scripts/check.sh runs them locally in seconds.
       - name: Boot the simulator
+        if: github.event_name == 'push'
         run: xcrun simctl bootstatus "${{ steps.simulator.outputs.udid }}" -b
 
       - name: Test the app
+        if: github.event_name == 'push'
         run: |
           status=0
           xcodebuild test-without-building \
@@ -177,6 +180,11 @@ jobs:
           grep -E "error:|✔|✘|Test run|\*\* (BUILD|TEST)" "$RUNNER_TEMP/xcodebuild.log" || true
           if [ "$status" -ne 0 ]; then tail -n 80 "$RUNNER_TEMP/xcodebuild.log"; fi
           exit "$status"
+
+      # A simulator left running slows the job's clean-up.
+      - name: Shut the simulator down
+        if: always() && github.event_name == 'push'
+        run: xcrun simctl shutdown all || true
 
       - name: Upload the build log
         if: failure()
