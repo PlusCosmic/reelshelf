@@ -20,8 +20,7 @@ struct ShelfView: View {
     @State private var pastShelf = false
     /// How far down the page the bookcase ends, kept from when it was last laid out.
     @State private var shelfBottom: CGFloat = .infinity
-    /// Held for a moment to stop a scroll that is still coasting, so a jump to the shelf is not carried off.
-    @State private var scrollHeld = false
+    @State private var scrollHandle = ScrollHandle()
     /// The shelf bar's search box is open; the bar stays while it is, however short the list gets.
     @State private var barSearching = false
     /// A game was chosen from the shelf bar: once its clips arrive, go back to the top of them.
@@ -77,14 +76,9 @@ struct ShelfView: View {
                                 returnToClips = true
                             },
                             onBackToShelf: {
-                                Task {
-                                    // A list still coasting ignores the jump, so stop it first.
-                                    scrollHeld = true
-                                    try? await Task.sleep(for: .milliseconds(20))
-                                    scrollHeld = false
-                                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.3)) {
-                                        scroll.scrollTo(Self.shelfTop, anchor: .top)
-                                    }
+                                // A list still coasting ignores `scrollTo`, so this goes to the scroll view itself.
+                                if !scrollHandle.scrollToTop(animated: !reduceMotion) {
+                                    scroll.scrollTo(Self.shelfTop, anchor: .top)
                                 }
                             }
                         )
@@ -167,6 +161,7 @@ struct ShelfView: View {
             .padding(.top, 12)
             .padding(.bottom, floatingButtonClearance + shelfBarClearance)
             .coordinateSpace(.named(Self.page))
+            .scrollHandle(scrollHandle)
             // Measured on the page itself: the bookcase is unloaded once it is far off screen, so it cannot say.
             .onGeometryChange(for: Bool.self) { [shelfBottom] proxy in
                 proxy.frame(in: .scrollView).minY + shelfBottom < 0
@@ -174,7 +169,6 @@ struct ShelfView: View {
                 pastShelf = gone
             }
         }
-        .scrollDisabled(scrollHeld)
         .scrollDismissesKeyboard(.interactively)
         .background(palette.bg)
         .navigationTitle(L10n.tabShelf)
