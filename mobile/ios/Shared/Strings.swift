@@ -88,8 +88,12 @@ enum L10n {
     static var shelfEmptyBody: String { String(localized: "shelf.empty.body", defaultValue: "Add a game, then add your clips to it.") }
     static var shelfLoadFailed: String { String(localized: "shelf.loadFailed", defaultValue: "Your library didn't load. Try again.") }
     static var shelfIGDB: String { String(localized: "shelf.igdb", defaultValue: "Game covers and data from IGDB") }
-    static var shelfRecentClips: String { String(localized: "shelf.recentClips", defaultValue: "Recent clips") }
-    static var shelfAllClips: String { String(localized: "shelf.allClips", defaultValue: "All clips") }
+    static var shelfNoClipsYet: String { String(localized: "shelf.noClipsYet", defaultValue: "No clips yet") }
+    static func shelfBookPulledOut(_ book: String) -> String { String(localized: "shelf.bookPulledOut", defaultValue: "\(book). Pulled out; tap to put it back on the shelf") }
+    static func newCount(_ count: Int) -> String { String(localized: "shelf.newCount", defaultValue: "\(count.formatted()) new") }
+    static var bannerGame: String { String(localized: "banner.game", defaultValue: "Game") }
+    static var bannerCategory: String { String(localized: "banner.category", defaultValue: "Category") }
+    static var bannerPutBack: String { String(localized: "banner.putBack", defaultValue: "Put it back on the shelf") }
     static var shelfNoRecentClips: String { String(localized: "shelf.noRecentClips", defaultValue: "No clips on your shelf yet.") }
     static var shelfBookEmpty: String { String(localized: "shelf.bookEmpty", defaultValue: "Empty") }
     static var addClips: String { String(localized: "shelf.addClips", defaultValue: "Add clips") }
@@ -98,7 +102,6 @@ enum L10n {
     static var addGameNoResults: String { String(localized: "addGame.noResults", defaultValue: "No games match that.") }
     static var addGameSearchFailed: String { String(localized: "addGame.searchFailed", defaultValue: "Search didn't finish. Try again.") }
     static var addGameFailed: String { String(localized: "addGame.failed", defaultValue: "That game wasn't added. Try again.") }
-    static var allClipsTitle: String { String(localized: "allClips.title", defaultValue: "All clips") }
     static var bookEmpty: String { String(localized: "book.empty", defaultValue: "No clips in this book yet.") }
     static var bookLoadFailed: String { String(localized: "book.loadFailed", defaultValue: "These clips didn't load. Try again.") }
     static var bookAllLegends: String { String(localized: "book.allLegends", defaultValue: "All") }

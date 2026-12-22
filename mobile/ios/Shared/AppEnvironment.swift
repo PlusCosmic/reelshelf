@@ -64,6 +64,14 @@ enum Fixtures {
 
         return Bundle.main.url(forResource: "fixtures", withExtension: nil)
     }()
+
+    /// `-fixtureBook apex-legends` opens the shelf with that book pulled out, for a screenshot nobody has to tap for.
+    static let bookSlug: String? = {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard directory != nil, let flag = arguments.firstIndex(of: "-fixtureBook") else { return nil }
+        let next = arguments.index(after: flag)
+        return next < arguments.endIndex ? arguments[next] : nil
+    }()
 }
 #endif
 

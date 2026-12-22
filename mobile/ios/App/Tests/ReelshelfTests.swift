@@ -17,8 +17,9 @@ import Testing
             ("signIn.continueWith", L10n.signInContinueWith("Apple")),
             ("common.clips.other", L10n.clipCount(3)),
             ("shelf.summary", L10n.shelfSummary(games: 4, clips: 64, duration: "48 min")),
-            ("shelf.recentClips", L10n.shelfRecentClips),
-            ("shelf.allClips", L10n.shelfAllClips),
+            ("shelf.newCount", L10n.newCount(3)),
+            ("shelf.bookPulledOut", L10n.shelfBookPulledOut("Peak")),
+            ("banner.putBack", L10n.bannerPutBack),
             ("bin.intro", L10n.binIntro(28)),
         ]
         for sample in samples {

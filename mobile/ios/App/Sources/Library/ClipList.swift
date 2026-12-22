@@ -2,144 +2,66 @@ import ReelshelfAPI
 import ReelshelfCore
 import SwiftUI
 
-/// One book's clips (or all library clips when `book == nil`), newest first, grouped into gaming nights.
-struct BookView: View {
-    let book: GameCategory?
-
-    @Environment(AppModel.self) private var model
-    @Environment(\.palette) private var palette
-    @State private var clips: [Clip] = []
-    @State private var page: Int32 = 1
-    @State private var totalPages: Int64 = 1
-    @State private var totalClips: Int64?
-    @State private var loading = false
-    @State private var loadFailed = false
-    @State private var legends: [LegendCount] = []
-    @State private var legend: String?
-    @State private var toast: Toast?
-
-    private static let pageSize: Int32 = 48
-    private static let pollInterval: Duration = .seconds(5)
-
-    /// Apex Legends books can be filtered by the legend each clip was played as.
-    private var showsLegends: Bool {
-        guard let book else { return false }
-        return book.slug == "apex-legends" || book.name.caseInsensitiveCompare("Apex Legends") == .orderedSame
+/// A page-at-a-time list of clips, newest first: the whole library, or one book's, narrowed by legend.
+@MainActor @Observable
+final class ClipFeed {
+    struct Filter: Equatable {
+        var bookID: String?
+        var legend: String?
     }
 
+    private(set) var clips: [Clip] = []
+    private(set) var loading = false
+    private(set) var loadFailed = false
+    private var filter = Filter()
+    private var page: Int32 = 1
+    private var totalPages: Int64 = 1
+    /// Counts each fresh load, so an answer for a list that has since changed is dropped.
+    private var generation = 0
+
+    private static let pageSize: Int32 = 48
+
     /// Clips still on their way: the list checks back until they're ready.
-    private var anyProcessing: Bool {
+    var anyProcessing: Bool {
         clips.contains { [.awaitingUpload, .uploaded, .processing].contains($0.video.status) }
     }
 
-    private var allLegendsTotal: Int? {
-        if let book, let count = model.totals(for: book.id)?.clipCount {
-            return Int(count)
+    /// Shows the clips a filter matches; a different filter empties the list while its own clips load.
+    func show(_ filter: Filter, client: Client) async {
+        if filter != self.filter {
+            self.filter = filter
+            clips = []
         }
-        return totalClips.map(Int.init)
+        await reload(client: client)
     }
 
-    var body: some View {
-        let nights = GamingSession.group(clips) { $0.createdAt }
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 12) {
-                Text(book?.name ?? L10n.allClipsTitle)
-                    .font(Typography.display)
-                    .foregroundStyle(palette.fg)
-                    .padding(.horizontal, 16)
-                    .padding(.top, 4)
-
-                if showsLegends, !legends.isEmpty {
-                    LegendChips(legends: legends, totalCount: allLegendsTotal, selection: $legend)
-                        .padding(.vertical, 2)
-                }
-
-                if loadFailed && clips.isEmpty {
-                    InlineMessage(text: L10n.bookLoadFailed)
-                        .padding(.horizontal, 16)
-                } else if clips.isEmpty && !loading {
-                    Text(book == nil ? L10n.shelfNoRecentClips : L10n.bookEmpty)
-                        .foregroundStyle(palette.fgSoft)
-                        .padding(.horizontal, 16)
-                        .padding(.top, 8)
-                }
-
-                ForEach(nights) { night in
-                    VStack(alignment: .leading, spacing: 8) {
-                        NightHeader(day: night.day, count: night.items.count)
-                            .padding(.horizontal, 16)
-                            .padding(.top, 6)
-
-                        ForEach(night.items, id: \.clipId) { clip in
-                            let gameName = book == nil ? model.bookName(for: clip) : nil
-                            let ready = clip.video.status == .ready
-                            Group {
-                                if ready {
-                                    NavigationLink {
-                                        ClipPlayerView(clip: clip) { change in apply(change) }
-                                    } label: {
-                                        ClipCard(clip: clip, gameName: gameName)
-                                    }
-                                    .buttonStyle(.plain)
-                                } else {
-                                    ClipCard(clip: clip, gameName: gameName)
-                                }
-                            }
-                            .padding(.horizontal, 16)
-                            .onAppear {
-                                if clip.clipId == clips.last?.clipId { Task { await loadMore() } }
-                            }
-                        }
-                    }
-                }
-            }
-            .padding(.bottom, floatingButtonClearance)
-        }
-        .background(palette.bg)
-        .navigationTitle("")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.visible, for: .navigationBar)
-        .refreshable { await reload() }
-        .task(id: legend) { await reload() }
-        .task {
-            if showsLegends {
-                legends = (try? await model.client.getClipLegends().ok.body.json) ?? []
-            }
-        }
-        .task(id: anyProcessing) {
-            // While clips are getting ready, look again every few seconds.
-            while anyProcessing, !Task.isCancelled {
-                try? await Task.sleep(for: Self.pollInterval)
-                guard !Task.isCancelled else { return }
-                await reload(quietly: true)
-            }
-        }
-        .toast($toast)
-        .addClipsButton(bookID: book?.id)
-    }
-
-    private func reload(quietly: Bool = false) async {
+    func reload(client: Client, quietly: Bool = false) async {
+        generation += 1
+        let current = generation
         if !quietly { loading = true }
-        defer { loading = false }
         do {
-            let response = try await fetch(page: 1)
+            let response = try await fetch(page: 1, client: client)
+            guard current == generation else { return }
             clips = response.clips
             totalPages = response.totalPages
-            if legend == nil {
-                totalClips = response.totalClips
-            }
             page = 1
+            loading = false
             loadFailed = false
         } catch {
-            if !quietly { loadFailed = true }
+            guard current == generation else { return }
+            loading = false
+            if !quietly, !Task.isCancelled { loadFailed = true }
         }
     }
 
-    private func loadMore() async {
+    func loadMore(client: Client) async {
         guard !loading, Int64(page) < totalPages else { return }
         loading = true
-        defer { loading = false }
-        if let response = try? await fetch(page: page + 1) {
+        let current = generation
+        let response = try? await fetch(page: page + 1, client: client)
+        guard current == generation else { return }
+        loading = false
+        if let response {
             let known = Set(clips.map(\.clipId))
             clips += response.clips.filter { !known.contains($0.clipId) }
             page += 1
@@ -147,39 +69,23 @@ struct BookView: View {
         }
     }
 
-    private func fetch(page: Int32) async throws -> Components.Schemas.PagedClipsResponse {
-        try await model.client.getClips(query: .init(
+    func replace(_ clip: Clip) {
+        if let index = clips.firstIndex(where: { $0.clipId == clip.clipId }) {
+            clips[index] = clip
+        }
+    }
+
+    func remove(_ clip: Clip) {
+        clips.removeAll { $0.clipId == clip.clipId }
+    }
+
+    private func fetch(page: Int32, client: Client) async throws -> Components.Schemas.PagedClipsResponse {
+        try await client.getClips(query: .init(
             page: page,
             pageSize: Self.pageSize,
-            categoryId: book?.id,
-            legend: legend
+            categoryId: filter.bookID,
+            legend: filter.legend
         )).ok.body.json
-    }
-
-    private func apply(_ change: ClipChange) {
-        switch change {
-        case let .renamed(clip):
-            if let index = clips.firstIndex(where: { $0.clipId == clip.clipId }) {
-                clips[index] = clip
-            }
-        case let .binned(clip):
-            clips.removeAll { $0.clipId == clip.clipId }
-            Task { await model.refreshShelf() }
-            toast = Toast(message: L10n.toastBinned, actionTitle: L10n.toastUndo) {
-                Task { await undoBin(clip) }
-            }
-        }
-    }
-
-    private func undoBin(_ clip: Clip) async {
-        do {
-            _ = try await model.client.restoreClips(body: .json(.init(clipIds: [clip.clipId]))).ok
-            await reload(quietly: true)
-            await model.refreshShelf()
-            toast = Toast(message: L10n.toastRestored)
-        } catch {
-            toast = Toast(message: L10n.toastUndoFailed)
-        }
     }
 }
 
@@ -189,7 +95,7 @@ enum ClipChange {
     case binned(Clip)
 }
 
-private struct NightHeader: View {
+struct NightHeader: View {
     let day: Date
     let count: Int
     @Environment(\.palette) private var palette
@@ -205,7 +111,7 @@ private struct NightHeader: View {
     }
 }
 
-/// A rounded clip card used on the shelf's Recent clips and inside each book.
+/// A rounded clip card in the library's list.
 struct ClipCard: View {
     let clip: Clip
     var gameName: String?
