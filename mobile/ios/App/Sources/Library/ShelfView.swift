@@ -18,6 +18,10 @@ struct ShelfView: View {
     @State private var search: String?
     /// The bookcase has scrolled out of view, so the shelf bar stands in for it.
     @State private var pastShelf = false
+    /// How far down the page the bookcase ends, kept from when it was last laid out.
+    @State private var shelfBottom: CGFloat = .infinity
+    /// Held for a moment to stop a scroll that is still coasting, so a jump to the shelf is not carried off.
+    @State private var scrollHeld = false
     /// The shelf bar's search box is open; the bar stays while it is, however short the list gets.
     @State private var barSearching = false
     /// A game was chosen from the shelf bar: once its clips arrive, go back to the top of them.
@@ -31,6 +35,7 @@ struct ShelfView: View {
     private static let searchPause: Duration = .milliseconds(300)
     private static let shelfTop = "shelf-top"
     private static let clipsTop = "clips-top"
+    private static let page = "shelf-page"
 
     /// The pulled-out book, if it is still on the shelf.
     private var selected: GameCategory? {
@@ -72,8 +77,14 @@ struct ShelfView: View {
                                 returnToClips = true
                             },
                             onBackToShelf: {
-                                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.3)) {
-                                    scroll.scrollTo(Self.shelfTop, anchor: .top)
+                                Task {
+                                    // A list still coasting ignores the jump, so stop it first.
+                                    scrollHeld = true
+                                    try? await Task.sleep(for: .milliseconds(20))
+                                    scrollHeld = false
+                                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.3)) {
+                                        scroll.scrollTo(Self.shelfTop, anchor: .top)
+                                    }
                                 }
                             }
                         )
@@ -125,10 +136,10 @@ struct ShelfView: View {
                             .font(.caption2)
                             .foregroundStyle(palette.fgSoft)
                     }
-                    .onGeometryChange(for: Bool.self) { proxy in
-                        proxy.frame(in: .scrollView).maxY < 0
-                    } action: { gone in
-                        pastShelf = gone
+                    .onGeometryChange(for: CGFloat.self) { proxy in
+                        proxy.frame(in: .named(Self.page)).maxY
+                    } action: { bottom in
+                        shelfBottom = bottom
                     }
 
                     if let selected {
@@ -155,7 +166,15 @@ struct ShelfView: View {
             .padding(.horizontal, 16)
             .padding(.top, 12)
             .padding(.bottom, floatingButtonClearance + shelfBarClearance)
+            .coordinateSpace(.named(Self.page))
+            // Measured on the page itself: the bookcase is unloaded once it is far off screen, so it cannot say.
+            .onGeometryChange(for: Bool.self) { [shelfBottom] proxy in
+                proxy.frame(in: .scrollView).minY + shelfBottom < 0
+            } action: { gone in
+                pastShelf = gone
+            }
         }
+        .scrollDisabled(scrollHeld)
         .scrollDismissesKeyboard(.interactively)
         .background(palette.bg)
         .navigationTitle(L10n.tabShelf)
