@@ -16,7 +16,7 @@ struct RootView: View {
             case .onboarding:
                 OnboardingView()
             case .signedIn:
-                MainTabView()
+                MainView()
             case let .updateRequired(minimum):
                 UpdateRequiredView(minimumVersion: minimum)
             }

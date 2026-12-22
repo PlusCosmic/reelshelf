@@ -2,8 +2,8 @@ import ReelshelfAPI
 import ReelshelfCore
 import SwiftUI
 
-/// The bar that takes over from the bookcase once it has scrolled away: which game the list shows, a way to
-/// choose another, search, and a way back up to the shelf.
+/// The bar along the bottom that takes over from the bookcase once it has scrolled away: which game the list
+/// shows, a way to choose another, search, and a way back up to the shelf.
 struct ShelfBarView: View {
     let books: [GameCategory]
     let totals: [String: ClipCategoryTotals]
@@ -71,11 +71,7 @@ struct ShelfBarView: View {
                     .font(.system(.headline, design: .serif))
                     .foregroundStyle(palette.fg)
                     .lineLimit(1)
-                if newCount > 0 {
-                    NewCountLabel(count: newCount)
-                        .layoutPriority(1)
-                }
-                Image(systemName: "chevron.down")
+                Image(systemName: "chevron.up")
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(palette.fgSoft)
                 Spacer(minLength: 0)

@@ -53,13 +53,11 @@ struct ShelfView: View {
     }
 
     private var showsShelfBar: Bool { (pastShelf || barSearching) && !model.books.isEmpty }
-    /// Leaves the search box under the bookcase clear of the shelf bar.
-    private static let belowShelfBar = UnitPoint(x: 0.5, y: 0.1)
 
     var body: some View {
         ScrollViewReader { scroll in
             content
-                .overlay(alignment: .top) {
+                .overlay(alignment: .bottom) {
                     if showsShelfBar {
                         ShelfBarView(
                             books: model.books,
@@ -80,8 +78,8 @@ struct ShelfView: View {
                             }
                         )
                         .padding(.horizontal, 10)
-                        .padding(.top, 4)
-                        .transition(.move(edge: .top).combined(with: .opacity))
+                        .padding(.bottom, 8)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
                     }
                 }
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: showsShelfBar)
@@ -89,7 +87,7 @@ struct ShelfView: View {
                     // Stay in the list: the new game's clips start where the old one's did.
                     guard returnToClips, !loading else { return }
                     returnToClips = false
-                    scroll.scrollTo(Self.clipsTop, anchor: Self.belowShelfBar)
+                    scroll.scrollTo(Self.clipsTop, anchor: .top)
                 }
         }
     }
@@ -156,7 +154,7 @@ struct ShelfView: View {
             }
             .padding(.horizontal, 16)
             .padding(.top, 12)
-            .padding(.bottom, floatingButtonClearance)
+            .padding(.bottom, floatingButtonClearance + shelfBarClearance)
         }
         .scrollDismissesKeyboard(.interactively)
         .background(palette.bg)
@@ -203,10 +201,32 @@ struct ShelfView: View {
             }
         }
         .toast($toast)
-        .addClipsButton(bookID: selected?.id)
+        .addClipsButton(bookID: selected?.id, lift: showsShelfBar ? shelfBarClearance : 0, hidden: barSearching)
     }
 
     private var header: some View {
+        HStack(alignment: .top, spacing: 8) {
+            headerTitle
+            Spacer(minLength: 8)
+            headerLink(L10n.tabBin, symbol: "trash") { BinView() }
+            headerLink(L10n.tabSettings, symbol: "gearshape") { SettingsView() }
+        }
+    }
+
+    private func headerLink(_ label: String, symbol: String, @ViewBuilder to destination: () -> some View) -> some View {
+        NavigationLink(destination: destination) {
+            Image(systemName: symbol)
+                .font(.system(size: 18, weight: .medium))
+                .foregroundStyle(palette.fg)
+                .frame(width: 44, height: 44)
+                .background(palette.surface, in: RoundedRectangle(cornerRadius: 12))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(palette.line, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+
+    private var headerTitle: some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(L10n.shelfTitle)
                 .font(Typography.display)
