@@ -23,28 +23,20 @@ struct BookcaseView: View {
                             let bookTotals = totals[book.id]
                             let clipCount = Int(bookTotals?.clipCount ?? 0)
                             let unviewedCount = Int(bookTotals?.unviewedCount ?? 0)
-                            Group {
-                                if book.id == selectedID {
-                                    Button(action: onPutBack) {
-                                        FaceOutBookView(book: book, clipCount: clipCount, unviewedCount: unviewedCount)
-                                    }
-                                    .accessibilityLabel(L10n.shelfBookPulledOut(describe(book, clipCount, unviewedCount)))
-                                    .accessibilityAddTraits(.isSelected)
-                                    .transition(
-                                        .asymmetric(
-                                            insertion: .scale(scale: 0.8, anchor: .bottomLeading).combined(with: .opacity),
-                                            removal: .opacity
-                                        )
-                                    )
-                                } else {
-                                    Button {
-                                        onSelect(book)
-                                    } label: {
-                                        BookSpineView(book: book, clipCount: clipCount, unviewedCount: unviewedCount)
-                                    }
-                                    .accessibilityLabel(describe(book, clipCount, unviewedCount))
-                                }
+                            let pulledOut = book.id == selectedID
+                            let description = describe(book, clipCount, unviewedCount)
+                            Button {
+                                if pulledOut { onPutBack() } else { onSelect(book) }
+                            } label: {
+                                TurningBookView(
+                                    book: book,
+                                    clipCount: clipCount,
+                                    unviewedCount: unviewedCount,
+                                    turn: pulledOut ? 1 : 0
+                                )
                             }
+                            .accessibilityLabel(pulledOut ? L10n.shelfBookPulledOut(description) : description)
+                            .accessibilityAddTraits(pulledOut ? .isSelected : [])
                             .buttonStyle(BookButtonStyle())
                             .id(book.id)
                         }
@@ -84,29 +76,87 @@ struct BookcaseView: View {
     }
 }
 
-/// The pulled-out book, turned face-out on the shelf to show its cover.
-private struct FaceOutBookView: View {
+/// One book on the shelf, anywhere between standing spine-out (`turn` 0) and pulled out to show its cover
+/// (`turn` 1). The spine and the cover are two faces of the same book, at a right angle: as it turns on the
+/// edge they share, the spine narrows to a hinge while the cover swings round into view, and the shelf makes
+/// room at the same rate.
+private struct TurningBookView: View, @MainActor Animatable {
+    let book: GameCategory
+    let clipCount: Int
+    let unviewedCount: Int
+    var turn: Double
+
+    @Environment(\.palette) private var palette
+
+    var animatableData: Double {
+        get { turn }
+        set { turn = newValue }
+    }
+
+    private static let hingeWidth: CGFloat = 6
+    /// How far the cover still leans away once the book is out, in degrees.
+    private static let restAngle: Double = 12
+
+    var body: some View {
+        let turn = min(max(turn, 0), 1)
+        let spine = BookStyle.spineSize(id: book.id, clipCount: clipCount)
+        let cover = BookCoverFace.size
+        // The book grows to cover height as it comes out.
+        let height = spine.height + (cover.height - spine.height) * turn
+        let coverScale = height / cover.height
+        // The spine turns away until only a hinge's width of it is left.
+        let spineAngle = acos(Self.hingeWidth / spine.width) * turn
+        let spineWidth = spine.width * cos(spineAngle)
+        // The cover starts edge-on and stops leaning slightly away.
+        let coverAngle = 90 - (90 - Self.restAngle) * turn
+        let coverWidth = cover.width * coverScale * cos(coverAngle * .pi / 180) / cos(Self.restAngle * .pi / 180)
+
+        HStack(alignment: .bottom, spacing: 0) {
+            BookSpineView(book: book, clipCount: clipCount, unviewedCount: unviewedCount)
+                .overlay {
+                    ZStack(alignment: .trailing) {
+                        Color(hex: BookStyle.binding(id: book.id, clothColor: book.clothColor).cloth)
+                        Color.black.opacity(0.3).frame(width: 2 * spine.width / Self.hingeWidth)
+                    }
+                    .opacity(turn)
+                }
+                .scaleEffect(x: spineWidth / spine.width, y: height / spine.height, anchor: .bottomLeading)
+                .frame(width: spineWidth, height: height, alignment: .bottomLeading)
+
+            if turn > 0.001 {
+                BookCoverFace(book: book, clipCount: clipCount, unviewedCount: unviewedCount)
+                    .scaleEffect(coverScale, anchor: .bottomLeading)
+                    .rotation3DEffect(
+                        .degrees(coverAngle),
+                        axis: (x: 0, y: 1, z: 0),
+                        anchor: .bottomLeading,
+                        perspective: 0.4
+                    )
+                    .shadow(color: palette.shadow.opacity(0.35 * turn), radius: 6, x: 5, y: 2)
+                    .frame(width: coverWidth, height: height, alignment: .bottomLeading)
+            }
+        }
+        .padding(.leading, 5 * turn)
+        .contentShape(Rectangle())
+    }
+}
+
+/// The front cover of a pulled-out book, with its "N new" bookmark.
+private struct BookCoverFace: View {
     let book: GameCategory
     let clipCount: Int
     let unviewedCount: Int
 
     @Environment(\.palette) private var palette
 
-    private static let hingeWidth: CGFloat = 6
-    private static let coverSize = CGSize(width: 114, height: 152)
+    static let size = CGSize(width: 114, height: 152)
 
     var body: some View {
         let binding = BookStyle.binding(id: book.id, clothColor: book.clothColor)
         let cloth = Color(hex: binding.cloth)
         let empty = clipCount == 0
 
-        HStack(spacing: 0) {
-            ZStack(alignment: .trailing) {
-                cloth
-                Color.black.opacity(0.3).frame(width: 2)
-            }
-            .frame(width: Self.hingeWidth)
-
+        Group {
             ZStack {
                 cloth
                 if let coverURL = book.coverUrl.flatMap(URL.init(string:)) {
@@ -136,11 +186,10 @@ private struct FaceOutBookView: View {
                     }
                 }
             }
-            .frame(width: Self.coverSize.width, height: Self.coverSize.height)
+            .frame(width: Self.size.width, height: Self.size.height)
             .clipped()
         }
-        .frame(height: Self.coverSize.height)
-        .clipShape(UnevenRoundedRectangle(topLeadingRadius: 5, topTrailingRadius: 5))
+        .clipShape(UnevenRoundedRectangle(topTrailingRadius: 5))
         .background(alignment: .topTrailing) {
             if unviewedCount > 0 {
                 // A bookmark tab standing above the cover, as on the site.
@@ -155,9 +204,6 @@ private struct FaceOutBookView: View {
                     .offset(x: -12, y: -17)
             }
         }
-        .rotation3DEffect(.degrees(12), axis: (x: 0, y: 1, z: 0), anchor: .leading, perspective: 0.4)
-        .shadow(color: palette.shadow.opacity(0.35), radius: 6, x: 5, y: 2)
-        .padding(.leading, 5)
     }
 }
 

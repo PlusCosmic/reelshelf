@@ -28,6 +28,8 @@
 	<true/>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Reelshelf saves the clips you choose to your photos.</string>
+	<key>CADisableMinimumFrameDurationOnPhone</key>
+	<true/>
 	<key>ReelshelfSiteURL</key>
 	<string>https://reelshelf.app</string>
 	<key>UIApplicationSceneManifest</key>
