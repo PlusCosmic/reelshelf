@@ -200,7 +200,7 @@ struct ShelfView: View {
     /// Pulls a book out, or with `nil` puts the pulled-out one back.
     private func pull(_ id: String?) {
         legend = nil
-        withAnimation(reduceMotion ? nil : .spring(duration: 0.35, bounce: 0.15)) {
+        withAnimation(reduceMotion ? nil : .spring(duration: 0.32, bounce: 0)) {
             selectedID = id
         }
     }
