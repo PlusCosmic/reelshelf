@@ -56,13 +56,35 @@
         }
       }
     },
-    "allClips.title": {
+    "banner.category": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "All clips"
+            "value": "Category"
+          }
+        }
+      }
+    },
+    "banner.game": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Game"
+          }
+        }
+      }
+    },
+    "banner.putBack": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Put it back on the shelf"
           }
         }
       }
@@ -1519,17 +1541,6 @@
         }
       }
     },
-    "shelf.allClips": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "All clips"
-          }
-        }
-      }
-    },
     "shelf.bookEmpty": {
       "extractionState": "manual",
       "localizations": {
@@ -1537,6 +1548,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Empty"
+          }
+        }
+      }
+    },
+    "shelf.bookPulledOut": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@. Pulled out; tap to put it back on the shelf"
           }
         }
       }
@@ -1585,6 +1607,28 @@
         }
       }
     },
+    "shelf.newCount": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ new"
+          }
+        }
+      }
+    },
+    "shelf.noClipsYet": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No clips yet"
+          }
+        }
+      }
+    },
     "shelf.noRecentClips": {
       "extractionState": "manual",
       "localizations": {
@@ -1592,17 +1636,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "No clips on your shelf yet."
-          }
-        }
-      }
-    },
-    "shelf.recentClips": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Recent clips"
           }
         }
       }

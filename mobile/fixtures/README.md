@@ -20,6 +20,8 @@ iOS, on a simulator:
 
 ```sh
 xcrun simctl launch booted app.reelshelf.ios -fixtures
+# With a book already pulled out, by its slug:
+xcrun simctl launch booted app.reelshelf.ios -fixtures -fixtureBook apex-legends
 ```
 
 Android, on an emulator or phone (it stays on until started with `false`):

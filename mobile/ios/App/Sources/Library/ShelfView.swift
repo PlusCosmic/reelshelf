@@ -2,28 +2,47 @@ import ReelshelfAPI
 import ReelshelfCore
 import SwiftUI
 
-private enum ShelfDestination: Hashable {
-    case book(String)
-    case allClips
-    case clip(Clip)
-}
-
-/// The library shelf: cloth-bound books on a plank above your recent clips.
+/// The library: a bookcase of games over the clip list. Pulling a book out narrows the clips to that game without
+/// leaving the screen; putting it back shows the whole library again.
 struct ShelfView: View {
     @Environment(AppModel.self) private var model
     @Environment(UploadCenter.self) private var uploads
     @Environment(\.palette) private var palette
-    @State private var recentClips: [Clip] = []
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var selectedID: String?
+    @State private var feed = ClipFeed()
+    @State private var legends: [LegendCount] = []
+    @State private var legend: String?
     @State private var addingGame = false
     @State private var loading = false
     @State private var loadFailed = false
     @State private var toast: Toast?
 
-    private static let recentLimit: Int32 = 10
+    private static let pollInterval: Duration = .seconds(5)
+
+    /// The pulled-out book, if it is still on the shelf.
+    private var selected: GameCategory? {
+        selectedID.flatMap { id in model.books.first { $0.id == id } }
+    }
+
+    /// Only the Apex book filters by legend, the one game whose clips have them.
+    private var showsLegends: Bool {
+        guard let selected else { return false }
+        return selected.slug == "apex-legends" || selected.name.caseInsensitiveCompare("Apex Legends") == .orderedSame
+    }
+
+    private var filter: ClipFeed.Filter {
+        ClipFeed.Filter(bookID: selected?.id, legend: showsLegends ? legend : nil)
+    }
+
+    private var selectedIsEmpty: Bool {
+        guard let selected, let totals = model.totals(for: selected.id) else { return false }
+        return totals.clipCount == 0
+    }
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
+            LazyVStack(alignment: .leading, spacing: 14) {
                 header
 
                 if !uploads.active.isEmpty {
@@ -44,7 +63,9 @@ struct ShelfView: View {
                         BookcaseView(
                             books: model.books,
                             totals: model.categoryTotals,
-                            destination: { ShelfDestination.book($0.id) },
+                            selectedID: selected?.id,
+                            onSelect: { pull($0.id) },
+                            onPutBack: { pull(nil) },
                             onAddGame: { addingGame = true }
                         )
                         Text(L10n.shelfIGDB)
@@ -52,7 +73,23 @@ struct ShelfView: View {
                             .foregroundStyle(palette.fgSoft)
                     }
 
-                    recentSection
+                    if let selected {
+                        GameBannerView(book: selected, totals: model.totals(for: selected.id)) { pull(nil) }
+                            .transition(.opacity.combined(with: .offset(y: -6)))
+                    }
+
+                    if showsLegends, !legends.isEmpty {
+                        LegendChips(
+                            legends: legends,
+                            totalCount: selected.flatMap { model.totals(for: $0.id) }.map { Int($0.clipCount) },
+                            selection: $legend
+                        )
+                        .padding(.horizontal, -16)
+                    }
+
+                    if !selectedIsEmpty {
+                        clipList
+                    }
                 }
             }
             .padding(.horizontal, 16)
@@ -62,21 +99,32 @@ struct ShelfView: View {
         .background(palette.bg)
         .navigationTitle(L10n.tabShelf)
         .toolbar(.hidden, for: .navigationBar)
-        .navigationDestination(for: ShelfDestination.self) { destination in
-            switch destination {
-            case let .book(id):
-                if let book = model.books.first(where: { $0.id == id }) {
-                    BookView(book: book)
-                }
-            case .allClips:
-                BookView(book: nil)
-            case let .clip(clip):
-                ClipPlayerView(clip: clip) { change in apply(change) }
-            }
+        .navigationDestination(for: Clip.self) { clip in
+            ClipPlayerView(clip: clip) { change in apply(change) }
         }
         .refreshable { await refresh(quietly: false) }
         .task {
             await refresh(quietly: !model.books.isEmpty)
+            #if DEBUG
+            if selectedID == nil, let slug = Fixtures.bookSlug {
+                selectedID = model.books.first { $0.slug == slug }?.id
+            }
+            #endif
+        }
+        .task(id: filter) {
+            await feed.show(filter, client: model.client)
+        }
+        .task(id: showsLegends) {
+            guard showsLegends, legends.isEmpty else { return }
+            legends = (try? await model.client.getClipLegends().ok.body.json) ?? []
+        }
+        .task(id: feed.anyProcessing) {
+            // While clips are getting ready, look again every few seconds.
+            while feed.anyProcessing, !Task.isCancelled {
+                try? await Task.sleep(for: Self.pollInterval)
+                guard !Task.isCancelled else { return }
+                await feed.reload(client: model.client, quietly: true)
+            }
         }
         .sheet(isPresented: $addingGame) {
             AddGameView(client: model.client) { book in
@@ -85,7 +133,7 @@ struct ShelfView: View {
             }
         }
         .toast($toast)
-        .addClipsButton(bookID: nil)
+        .addClipsButton(bookID: selected?.id)
     }
 
     private var header: some View {
@@ -107,48 +155,53 @@ struct ShelfView: View {
         }
     }
 
-    private var recentSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text(L10n.shelfRecentClips.uppercased())
-                    .font(.caption.weight(.bold))
-                    .tracking(0.8)
-                    .foregroundStyle(palette.fgSoft)
-                Spacer()
-                NavigationLink(value: ShelfDestination.allClips) {
-                    HStack(spacing: 3) {
-                        Text(L10n.shelfAllClips.uppercased())
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 10, weight: .bold))
-                    }
-                    .font(.caption.weight(.bold))
-                    .tracking(0.6)
-                    .foregroundStyle(palette.fgSoft)
-                }
-                .buttonStyle(.plain)
-            }
-            .padding(.top, 4)
-
-            if recentClips.isEmpty && !loading {
-                Text(L10n.shelfNoRecentClips)
+    @ViewBuilder private var clipList: some View {
+        if feed.loadFailed && feed.clips.isEmpty {
+            InlineMessage(text: L10n.bookLoadFailed)
+        } else if feed.clips.isEmpty {
+            if feed.loading {
+                ProgressView()
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 24)
+            } else {
+                Text(selected == nil ? L10n.shelfNoRecentClips : L10n.bookEmpty)
                     .font(.subheadline)
                     .foregroundStyle(palette.fgSoft)
                     .padding(.vertical, 8)
-            } else {
-                LazyVStack(spacing: 10) {
-                    ForEach(recentClips, id: \.clipId) { clip in
-                        let ready = clip.video.status == .ready
-                        if ready {
-                            NavigationLink(value: ShelfDestination.clip(clip)) {
-                                ClipCard(clip: clip, gameName: model.bookName(for: clip))
-                            }
-                            .buttonStyle(.plain)
-                        } else {
-                            ClipCard(clip: clip, gameName: model.bookName(for: clip))
+            }
+        }
+
+        ForEach(GamingSession.group(feed.clips) { $0.createdAt }) { night in
+            NightHeader(day: night.day, count: night.items.count)
+                .padding(.top, 6)
+
+            ForEach(night.items, id: \.clipId) { clip in
+                // With every book on the shelf, each clip says which game it is from.
+                let gameName = selected == nil ? model.bookName(for: clip) : nil
+                Group {
+                    if clip.video.status == .ready {
+                        NavigationLink(value: clip) {
+                            ClipCard(clip: clip, gameName: gameName)
                         }
+                        .buttonStyle(.plain)
+                    } else {
+                        ClipCard(clip: clip, gameName: gameName)
+                    }
+                }
+                .onAppear {
+                    if clip.clipId == feed.clips.last?.clipId {
+                        Task { await feed.loadMore(client: model.client) }
                     }
                 }
             }
+        }
+    }
+
+    /// Pulls a book out, or with `nil` puts the pulled-out one back.
+    private func pull(_ id: String?) {
+        legend = nil
+        withAnimation(reduceMotion ? nil : .spring(duration: 0.35, bounce: 0.15)) {
+            selectedID = id
         }
     }
 
@@ -158,22 +211,17 @@ struct ShelfView: View {
         let hadBooks = !model.books.isEmpty
         async let shelfTask: Void = model.refreshShelf()
         async let planTask: Void = model.refreshPlan()
-        async let clipsTask = try? model.client.getClips(query: .init(page: 1, pageSize: Self.recentLimit)).ok.body.json
         _ = await (shelfTask, planTask)
-        if let response = await clipsTask {
-            recentClips = response.clips
-        }
+        if !quietly { await feed.reload(client: model.client, quietly: true) }
         loadFailed = model.books.isEmpty && !hadBooks
     }
 
     private func apply(_ change: ClipChange) {
         switch change {
         case let .renamed(clip):
-            if let index = recentClips.firstIndex(where: { $0.clipId == clip.clipId }) {
-                recentClips[index] = clip
-            }
+            feed.replace(clip)
         case let .binned(clip):
-            recentClips.removeAll { $0.clipId == clip.clipId }
+            feed.remove(clip)
             Task { await model.refreshShelf() }
             toast = Toast(message: L10n.toastBinned, actionTitle: L10n.toastUndo) {
                 Task { await undoBin(clip) }
@@ -184,7 +232,8 @@ struct ShelfView: View {
     private func undoBin(_ clip: Clip) async {
         do {
             _ = try await model.client.restoreClips(body: .json(.init(clipIds: [clip.clipId]))).ok
-            await refresh()
+            await feed.reload(client: model.client, quietly: true)
+            await model.refreshShelf()
             toast = Toast(message: L10n.toastRestored)
         } catch {
             toast = Toast(message: L10n.toastUndoFailed)
