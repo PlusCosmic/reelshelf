@@ -8,6 +8,7 @@ final class ClipFeed {
     struct Filter: Equatable {
         var bookID: String?
         var legend: String?
+        var search: String?
     }
 
     private(set) var clips: [Clip] = []
@@ -26,11 +27,12 @@ final class ClipFeed {
         clips.contains { [.awaitingUpload, .uploaded, .processing].contains($0.video.status) }
     }
 
-    /// Shows the clips a filter matches; a different filter empties the list while its own clips load.
+    /// Shows the clips a filter matches. Another book empties the list while its own clips load; narrowing
+    /// within a book keeps what is there until the answer arrives, so the list does not collapse mid-search.
     func show(_ filter: Filter, client: Client) async {
         if filter != self.filter {
+            if filter.bookID != self.filter.bookID { clips = [] }
             self.filter = filter
-            clips = []
         }
         await reload(client: client)
     }
@@ -84,6 +86,7 @@ final class ClipFeed {
             page: page,
             pageSize: Self.pageSize,
             categoryId: filter.bookID,
+            search: filter.search,
             legend: filter.legend
         )).ok.body.json
     }

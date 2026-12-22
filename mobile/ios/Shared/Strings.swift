@@ -91,6 +91,18 @@ enum L10n {
     static var shelfNoClipsYet: String { String(localized: "shelf.noClipsYet", defaultValue: "No clips yet") }
     static func shelfBookPulledOut(_ book: String) -> String { String(localized: "shelf.bookPulledOut", defaultValue: "\(book). Pulled out; tap to put it back on the shelf") }
     static func newCount(_ count: Int) -> String { String(localized: "shelf.newCount", defaultValue: "\(count.formatted()) new") }
+    static var shelfBarAllGames: String { String(localized: "shelfBar.allGames", defaultValue: "All games") }
+    static var shelfBarLabel: String { String(localized: "shelfBar.label", defaultValue: "Current game") }
+    static func shelfBarTrigger(_ name: String) -> String { String(localized: "shelfBar.trigger", defaultValue: "Showing \(name). Change game") }
+    static func shelfBarTriggerNew(_ name: String, _ new: String) -> String { String(localized: "shelfBar.triggerNew", defaultValue: "Showing \(name), \(new). Change game") }
+    static var shelfBarChooseGame: String { String(localized: "shelfBar.chooseGame", defaultValue: "Choose a game") }
+    static var shelfBarSearch: String { String(localized: "shelfBar.search", defaultValue: "Search clips") }
+    static func shelfBarSearchGame(_ game: String) -> String { String(localized: "shelfBar.searchGame", defaultValue: "Search \(game) clips") }
+    static var shelfBarSearchAll: String { String(localized: "shelfBar.searchAll", defaultValue: "Search every clip") }
+    static var shelfBarCloseSearch: String { String(localized: "shelfBar.closeSearch", defaultValue: "Close search") }
+    static var shelfBarClearSearch: String { String(localized: "shelfBar.clearSearch", defaultValue: "Clear search") }
+    static var shelfBarBackToShelf: String { String(localized: "shelfBar.backToShelf", defaultValue: "Back to shelf") }
+    static var shelfNoMatch: String { String(localized: "shelf.noMatch", defaultValue: "No clips match.") }
     static var bannerGame: String { String(localized: "banner.game", defaultValue: "Game") }
     static var bannerCategory: String { String(localized: "banner.category", defaultValue: "Category") }
     static var bannerPutBack: String { String(localized: "banner.putBack", defaultValue: "Put it back on the shelf") }
