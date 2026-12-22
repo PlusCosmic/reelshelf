@@ -5,13 +5,16 @@ import SwiftUI
 extension View {
     /// The floating + button: pick videos from Photos, then choose their book, titles and trims. In a book, that
     /// book is picked; on the shelf, the last book used.
-    func addClipsButton(bookID: String?) -> some View {
-        modifier(AddClipsFlow(bookID: bookID))
+    /// `lift` raises it clear of a bar along the bottom; `hidden` puts it away while something else has the floor.
+    func addClipsButton(bookID: String?, lift: CGFloat = 0, hidden: Bool = false) -> some View {
+        modifier(AddClipsFlow(bookID: bookID, lift: lift, hidden: hidden))
     }
 }
 
 private struct AddClipsFlow: ViewModifier {
     let bookID: String?
+    let lift: CGFloat
+    let hidden: Bool
 
     @Environment(AppModel.self) private var model
     @Environment(UploadCenter.self) private var uploads
@@ -44,8 +47,13 @@ private struct AddClipsFlow: ViewModifier {
                 .buttonStyle(.plain)
                 .disabled(staging)
                 .padding(.trailing, 20)
-                .padding(.bottom, 16)
+                .padding(.bottom, 16 + lift)
+                .opacity(hidden ? 0 : 1)
+                .allowsHitTesting(!hidden)
+                .accessibilityHidden(hidden)
                 .accessibilityLabel(L10n.addClips)
+                .animation(.easeOut(duration: 0.18), value: lift)
+                .animation(.easeOut(duration: 0.18), value: hidden)
             }
             .sheet(isPresented: $picking) {
                 PhotoPicker { providers in

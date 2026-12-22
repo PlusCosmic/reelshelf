@@ -1629,6 +1629,17 @@
         }
       }
     },
+    "shelf.noMatch": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No clips match."
+          }
+        }
+      }
+    },
     "shelf.noRecentClips": {
       "extractionState": "manual",
       "localizations": {
@@ -1658,6 +1669,127 @@
           "stringUnit": {
             "state": "translated",
             "value": "Your shelf"
+          }
+        }
+      }
+    },
+    "shelfBar.allGames": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All games"
+          }
+        }
+      }
+    },
+    "shelfBar.backToShelf": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Back to shelf"
+          }
+        }
+      }
+    },
+    "shelfBar.chooseGame": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a game"
+          }
+        }
+      }
+    },
+    "shelfBar.clearSearch": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear search"
+          }
+        }
+      }
+    },
+    "shelfBar.closeSearch": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close search"
+          }
+        }
+      }
+    },
+    "shelfBar.label": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Current game"
+          }
+        }
+      }
+    },
+    "shelfBar.search": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search clips"
+          }
+        }
+      }
+    },
+    "shelfBar.searchAll": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search every clip"
+          }
+        }
+      }
+    },
+    "shelfBar.searchGame": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search %@ clips"
+          }
+        }
+      }
+    },
+    "shelfBar.trigger": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Showing %@. Change game"
+          }
+        }
+      }
+    },
+    "shelfBar.triggerNew": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Showing %1$@, %2$@. Change game"
           }
         }
       }

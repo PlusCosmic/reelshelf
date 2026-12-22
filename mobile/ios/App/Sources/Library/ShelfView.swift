@@ -13,12 +13,28 @@ struct ShelfView: View {
     @State private var feed = ClipFeed()
     @State private var legends: [LegendCount] = []
     @State private var legend: String?
+    /// What is typed in the search box; the list follows once typing settles.
+    @State private var query = ""
+    @State private var search: String?
+    /// The bookcase has scrolled out of view, so the shelf bar stands in for it.
+    @State private var pastShelf = false
+    /// How far down the page the bookcase ends, kept from when it was last laid out.
+    @State private var shelfBottom: CGFloat = .infinity
+    @State private var scrollHandle = ScrollHandle()
+    /// The shelf bar's search box is open; the bar stays while it is, however short the list gets.
+    @State private var barSearching = false
+    /// A game was chosen from the shelf bar: once its clips arrive, go back to the top of them.
+    @State private var returnToClips = false
     @State private var addingGame = false
     @State private var loading = false
     @State private var loadFailed = false
     @State private var toast: Toast?
 
     private static let pollInterval: Duration = .seconds(5)
+    private static let searchPause: Duration = .milliseconds(300)
+    private static let shelfTop = "shelf-top"
+    private static let clipsTop = "clips-top"
+    private static let page = "shelf-page"
 
     /// The pulled-out book, if it is still on the shelf.
     private var selected: GameCategory? {
@@ -32,7 +48,7 @@ struct ShelfView: View {
     }
 
     private var filter: ClipFeed.Filter {
-        ClipFeed.Filter(bookID: selected?.id, legend: showsLegends ? legend : nil)
+        ClipFeed.Filter(bookID: selected?.id, legend: showsLegends ? legend : nil, search: search)
     }
 
     private var selectedIsEmpty: Bool {
@@ -40,10 +56,52 @@ struct ShelfView: View {
         return totals.clipCount == 0
     }
 
+    private var showsShelfBar: Bool { (pastShelf || barSearching) && !model.books.isEmpty }
+
     var body: some View {
+        ScrollViewReader { scroll in
+            content
+                .overlay(alignment: .bottom) {
+                    if showsShelfBar {
+                        ShelfBarView(
+                            books: model.books,
+                            totals: model.categoryTotals,
+                            libraryTotals: model.libraryTotals,
+                            selected: selected,
+                            query: $query,
+                            searching: $barSearching,
+                            onChoose: { book in
+                                guard book?.id != selected?.id else { return }
+                                pull(book?.id)
+                                returnToClips = true
+                            },
+                            onBackToShelf: {
+                                // A list still coasting ignores `scrollTo`, so this goes to the scroll view itself.
+                                if !scrollHandle.scrollToTop(animated: !reduceMotion) {
+                                    scroll.scrollTo(Self.shelfTop, anchor: .top)
+                                }
+                            }
+                        )
+                        .padding(.horizontal, 10)
+                        .padding(.bottom, 8)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
+                }
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: showsShelfBar)
+                .onChange(of: feed.loading) { _, loading in
+                    // Stay in the list: the new game's clips start where the old one's did.
+                    guard returnToClips, !loading else { return }
+                    returnToClips = false
+                    scroll.scrollTo(Self.clipsTop, anchor: .top)
+                }
+        }
+    }
+
+    private var content: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 14) {
                 header
+                    .id(Self.shelfTop)
 
                 if !uploads.active.isEmpty {
                     NavigationLink {
@@ -72,6 +130,11 @@ struct ShelfView: View {
                             .font(.caption2)
                             .foregroundStyle(palette.fgSoft)
                     }
+                    .onGeometryChange(for: CGFloat.self) { proxy in
+                        proxy.frame(in: .named(Self.page)).maxY
+                    } action: { bottom in
+                        shelfBottom = bottom
+                    }
 
                     if let selected {
                         GameBannerView(book: selected, totals: model.totals(for: selected.id)) { pull(nil) }
@@ -88,14 +151,25 @@ struct ShelfView: View {
                     }
 
                     if !selectedIsEmpty {
+                        ClipSearchField(text: $query, gameName: selected?.name, boxed: true)
+                            .id(Self.clipsTop)
                         clipList
                     }
                 }
             }
             .padding(.horizontal, 16)
             .padding(.top, 12)
-            .padding(.bottom, floatingButtonClearance)
+            .padding(.bottom, floatingButtonClearance + shelfBarClearance)
+            .coordinateSpace(.named(Self.page))
+            .scrollHandle(scrollHandle)
+            // Measured on the page itself: the bookcase is unloaded once it is far off screen, so it cannot say.
+            .onGeometryChange(for: Bool.self) { [shelfBottom] proxy in
+                proxy.frame(in: .scrollView).minY + shelfBottom < 0
+            } action: { gone in
+                pastShelf = gone
+            }
         }
+        .scrollDismissesKeyboard(.interactively)
         .background(palette.bg)
         .navigationTitle(L10n.tabShelf)
         .toolbar(.hidden, for: .navigationBar)
@@ -113,6 +187,13 @@ struct ShelfView: View {
         }
         .task(id: filter) {
             await feed.show(filter, client: model.client)
+        }
+        .task(id: query) {
+            let typed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+            // Clearing the box answers at once; typing waits for a pause.
+            if !typed.isEmpty { try? await Task.sleep(for: Self.searchPause) }
+            guard !Task.isCancelled else { return }
+            search = typed.isEmpty ? nil : typed
         }
         .task(id: showsLegends) {
             guard showsLegends, legends.isEmpty else { return }
@@ -133,10 +214,32 @@ struct ShelfView: View {
             }
         }
         .toast($toast)
-        .addClipsButton(bookID: selected?.id)
+        .addClipsButton(bookID: selected?.id, lift: showsShelfBar ? shelfBarClearance : 0, hidden: barSearching)
     }
 
     private var header: some View {
+        HStack(alignment: .top, spacing: 8) {
+            headerTitle
+            Spacer(minLength: 8)
+            headerLink(L10n.tabBin, symbol: "trash") { BinView() }
+            headerLink(L10n.tabSettings, symbol: "gearshape") { SettingsView() }
+        }
+    }
+
+    private func headerLink(_ label: String, symbol: String, @ViewBuilder to destination: () -> some View) -> some View {
+        NavigationLink(destination: destination) {
+            Image(systemName: symbol)
+                .font(.system(size: 18, weight: .medium))
+                .foregroundStyle(palette.fg)
+                .frame(width: 44, height: 44)
+                .background(palette.surface, in: RoundedRectangle(cornerRadius: 12))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(palette.line, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+
+    private var headerTitle: some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(L10n.shelfTitle)
                 .font(Typography.display)
@@ -164,7 +267,7 @@ struct ShelfView: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 24)
             } else {
-                Text(selected == nil ? L10n.shelfNoRecentClips : L10n.bookEmpty)
+                Text(search != nil ? L10n.shelfNoMatch : selected == nil ? L10n.shelfNoRecentClips : L10n.bookEmpty)
                     .font(.subheadline)
                     .foregroundStyle(palette.fgSoft)
                     .padding(.vertical, 8)
@@ -200,6 +303,10 @@ struct ShelfView: View {
     /// Pulls a book out, or with `nil` puts the pulled-out one back.
     private func pull(_ id: String?) {
         legend = nil
+        // Another game starts with a clean search.
+        query = ""
+        search = nil
+        barSearching = false
         withAnimation(reduceMotion ? nil : .spring(duration: 0.32, bounce: 0)) {
             selectedID = id
         }
