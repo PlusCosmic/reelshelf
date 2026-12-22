@@ -254,9 +254,13 @@ private struct BookSpineView: View {
             }
             .padding(.top, 8)
             .padding(.bottom, 7)
+            // The title is laid out sideways and then turned, so its own box is wider than the spine and would
+            // take taps meant for the books either side.
+            .allowsHitTesting(false)
         }
         .frame(width: size.width, height: size.height)
         .clipShape(Self.shape)
+        .contentShape(Self.shape)
         .overlay {
             if empty {
                 Self.shape.stroke(palette.fgSoft.opacity(0.45), lineWidth: 1.5)
