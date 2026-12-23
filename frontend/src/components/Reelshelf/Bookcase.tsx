@@ -26,8 +26,10 @@ import { libraryCopy } from "@/copy/library";
 import { dataTransferHasFiles } from "@/utils/bulkUploadDrop";
 import {
   bookBinding,
+  bookHeight,
   bookSize,
   spineTitle,
+  tallestBook,
   type GameShelfItem,
 } from "./reelshelf-model";
 import { StitchedDot } from "./StitchedDot";
@@ -123,7 +125,7 @@ function ghostSize(ghost: TwitchGhost) {
   const fullness = Math.sqrt(Math.min(ghost.clips.length, 300) / 300);
   return {
     width: Math.round(46 + 44 * fullness),
-    height: 236 + (ghost.igdbId % 65),
+    height: bookHeight(ghost.igdbId),
   };
 }
 
@@ -729,6 +731,9 @@ export function Bookcase({
     <div
       className={`rs-bookcase${arranging ? " arranging" : ""}`}
       ref={caseRef}
+      // The case stands as tall as the tallest book there can be, not the tallest one spine-out right
+      // now, so pulling a book out never changes its height.
+      style={{ "--tallest-book": `${tallestBook}px` } as CSSProperties}
     >
       <div
         className="rs-bookcase-back"

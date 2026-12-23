@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { Bookcase } from "./Bookcase";
-import type { GameShelfItem } from "./reelshelf-model";
+import { bookHeight, tallestBook, type GameShelfItem } from "./reelshelf-model";
 
 afterEach(() => cleanup());
 
@@ -63,6 +63,26 @@ function renderShelf(arranging: boolean) {
   );
   return { ...view, onReorder, onRemoveBook, onSelect };
 }
+
+describe("Bookcase height", () => {
+  it("builds the case for the tallest book there can be, so pulling one out can't change its height", () => {
+    const heights = Array.from({ length: 500 }, (_, seed) => bookHeight(seed));
+    expect(Math.max(...heights)).toBe(tallestBook);
+
+    const view = renderShelf(false);
+    const bookcase = view.container.querySelector<HTMLElement>(".rs-bookcase");
+    expect(bookcase?.style.getPropertyValue("--tallest-book")).toBe(
+      `${tallestBook}px`,
+    );
+    const spines =
+      view.container.querySelectorAll<HTMLElement>(".rs-book-spine");
+    expect(spines.length).toBe(2);
+    for (const spine of spines)
+      expect(
+        parseFloat(spine.style.getPropertyValue("--book-h")),
+      ).toBeLessThanOrEqual(tallestBook);
+  });
+});
 
 describe("Bookcase arranging", () => {
   it("shows face-out selection and Add button normally, and turns books spine-out with Remove on empty ones when arranging", () => {
