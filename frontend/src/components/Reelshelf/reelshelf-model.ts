@@ -58,12 +58,21 @@ export function makeGameShelf(
   });
 }
 
+const shortestBook = 236;
+/** The tallest a spine stands, in desktop pixels. The bookcase is built to this, whichever books are on it. */
+export const tallestBook = 300;
+
+/** A spine's height in desktop pixels: the same seed always gives the same height. */
+export function bookHeight(seed: number) {
+  return shortestBook + (seed % (tallestBook - shortestBook + 1));
+}
+
 /** Spine size in desktop pixels: busier games are thicker, heights vary like a real shelf. */
 export function bookSize(game: GameShelfItem) {
   const fullness = Math.sqrt(Math.min(game.clipCount, 300) / 300);
   return {
     width: Math.round(46 + 44 * fullness),
-    height: 236 + (hashBookId(game.id) % 65),
+    height: bookHeight(hashBookId(game.id)),
   };
 }
 

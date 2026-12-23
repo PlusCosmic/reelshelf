@@ -1722,7 +1722,6 @@ html:has(.rs-library-route) {
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
-  min-height: calc(334px * var(--book-scale));
   border: 16px solid var(--case-upright);
   border-top-width: 12px;
   border-bottom: 0;
@@ -1746,7 +1745,13 @@ html:has(.rs-library-route) {
   min-width: 100%;
   box-sizing: border-box;
   /* Room above the tallest book for the hover label and the lifted spine. */
-  padding: 64px 20px 0;
+  --shelf-headroom: 64px;
+  padding: var(--shelf-headroom) 20px 0;
+  /* Built for the tallest book there can be (--tallest-book, set by Bookcase) rather than the tallest one
+     standing spine-out, so the case keeps its height whichever book is pulled out. */
+  min-height: calc(
+    var(--shelf-headroom) + var(--tallest-book) * var(--book-scale)
+  );
 }
 
 /* Shown at whichever end of the shelf has books out of sight. */
@@ -2425,7 +2430,8 @@ html:has(.rs-library-route) {
   }
 
   .rs-bookcase-row {
-    padding: 40px 16px 0;
+    --shelf-headroom: 40px;
+    padding-inline: 16px;
   }
 
   .rs-bookcase-plank {
