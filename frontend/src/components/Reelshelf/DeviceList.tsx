@@ -91,6 +91,9 @@ function DeviceRow({ device, now }: { device: DeviceSummary; now?: Date }) {
             className="rs-primary"
             type="button"
             disabled={remove.isPending}
+            aria-label={
+              remove.isPending ? undefined : copy.removeDevice(device.name)
+            }
             onClick={handleRemove}
           >
             {remove.isPending ? copy.removing : copy.remove}
@@ -108,6 +111,7 @@ function DeviceRow({ device, now }: { device: DeviceSummary; now?: Date }) {
         <button
           className="rs-secondary"
           type="button"
+          aria-label={copy.removeDevice(device.name)}
           onClick={() => setConfirming(true)}
         >
           {copy.remove}

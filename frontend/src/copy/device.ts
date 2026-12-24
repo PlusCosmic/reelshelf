@@ -48,6 +48,9 @@ const clientLabel = (client: string | undefined) => {
 export const deviceCopy = {
   /** /device: approving a sign-in the uploader or the monitor app asked for. */
   approve: {
+    /** Above the page's name: where an account's devices are looked after. */
+    area: "Devices",
+    /** The page's name: its heading until a code names a sign-in, then the line above that sign-in's question. */
     eyebrow: "Sign in a device",
     /** Which app is asking, above the title. */
     app: (client: string | undefined) =>
@@ -76,6 +79,8 @@ export const deviceCopy = {
     denied: (device: string) => `${device} wasn't signed in. Nothing changed.`,
     failed: "That didn't go through, so nothing changed. Try again.",
     loadFailed: "The sign-in didn't load. Try again.",
+    /** Beside the form or the retry, when a code led nowhere. */
+    backToLibrary: "Back to your library",
   },
 
   /** Settings → Devices. */
@@ -91,6 +96,8 @@ export const deviceCopy = {
     ) =>
       `${clientLabel(client)} · added ${formatDeviceDate(added)} · last used ${formatLastUsed(lastUsed, now)}`,
     remove: "Remove",
+    /** The button's full name, for a screen reader or voice control: every device has a "Remove". */
+    removeDevice: (device: string) => `Remove ${device}`,
     confirm: (device: string, client?: string) =>
       isPhone(client)
         ? `Remove ${device}? It's signed out at once.`
