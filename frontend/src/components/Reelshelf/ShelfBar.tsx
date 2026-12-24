@@ -1,5 +1,6 @@
 import type { CSSProperties } from "react";
 import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import {
   IconArrowUp,
   IconCheck,
@@ -12,8 +13,6 @@ import { bookBinding, type GameShelfItem } from "./reelshelf-model";
 import { StitchedDot } from "./StitchedDot";
 
 type ShelfBarProps = {
-  /** Shown once the bookcase has scrolled out of view; until then the shelf itself is the control. */
-  visible: boolean;
   shelf: GameShelfItem[];
   selected: GameShelfItem | null;
   unviewedTotal: number;
@@ -23,6 +22,36 @@ type ShelfBarProps = {
   onChoose: (game: GameShelfItem | null) => void;
   onBackToShelf: () => void;
 };
+
+/**
+ * Whether the bar has taken over from the shelf. It takes over once the whole shelf and its header have scrolled
+ * up under the topbar, and hands back once they show again beneath the bar. In between, the last of the shelf is
+ * behind the bar and nothing changes hands. That is where a list shown from its start comes to rest, and where a
+ * search that finds little leaves the page, so the bar (and the search box being typed in) stays as the list changes.
+ *
+ * `shelfEdge` sits where the shelf ends and holds two markers, placed by the stylesheet from the topbar's and the
+ * bar's heights: the first leaves the window as the shelf goes under the topbar, the second is in it while any of
+ * the shelf shows below the bar. Their heights can change (a phone turned on its side) without this looking again.
+ */
+function useTakenOver(shelfEdge: HTMLElement | null) {
+  const [takenOver, setTakenOver] = useState(false);
+  useEffect(() => {
+    if (!shelfEdge || typeof IntersectionObserver === "undefined") return;
+    const [underTopbar, underBar] = shelfEdge.children;
+    const observer = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        if (entry.target === underTopbar && !entry.isIntersecting)
+          setTakenOver(true);
+        if (entry.target === underBar && entry.isIntersecting)
+          setTakenOver(false);
+      }
+    });
+    observer.observe(underTopbar);
+    observer.observe(underBar);
+    return () => observer.disconnect();
+  }, [shelfEdge]);
+  return takenOver;
+}
 
 /** Three books on a plank: the "All games" mark, standing in for a single game's cover. */
 function AllGamesMark() {
@@ -59,9 +88,24 @@ function GameMark({ game }: { game: GameShelfItem }) {
 
 /**
  * The bar that takes over from the bookcase once it has scrolled away: which game the list shows,
- * a switcher to choose another, search, and a way back up to the shelf.
+ * a switcher to choose another, search, and a way back up to the shelf. It goes straight after the
+ * shelf, and is shown once that has scrolled out of view; until then the shelf itself is the control.
  */
-export function ShelfBar({
+export function ShelfBar(props: ShelfBarProps) {
+  const [shelfEdge, setShelfEdge] = useState<HTMLElement | null>(null);
+  const visible = useTakenOver(shelfEdge);
+  return (
+    <>
+      <div className="rs-shelfbar-reach" ref={setShelfEdge} aria-hidden="true">
+        <span className="rs-shelfbar-reach-topbar" />
+        <span className="rs-shelfbar-reach-bar" />
+      </div>
+      <Bar {...props} visible={visible} />
+    </>
+  );
+}
+
+function Bar({
   visible,
   shelf,
   selected,
@@ -71,11 +115,16 @@ export function ShelfBar({
   onQueryChange,
   onChoose,
   onBackToShelf,
-}: ShelfBarProps) {
+}: ShelfBarProps & { visible: boolean }) {
   const [open, setOpen] = useState(false);
   const [searching, setSearching] = useState(false);
   const switcherRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const searchToggleRef = useRef<HTMLButtonElement>(null);
+  // On a phone the search takes the game's place in the bar. A search still applied keeps it there, so a
+  // narrowed list always says what it is narrowed to.
+  const searchOpen = searching || query !== "";
 
   useEffect(() => {
     if (!open) return;
@@ -106,6 +155,19 @@ export function ShelfBar({
     onChoose(game);
   };
 
+  const toggleSearch = () => {
+    if (searchOpen) {
+      // Closing the search ends it: the list goes back to every clip rather than staying narrowed out of sight.
+      setSearching(false);
+      if (query !== "") onQueryChange("");
+      searchToggleRef.current?.focus();
+      return;
+    }
+    // The box is laid out before it takes focus, inside the tap that asked for it, so a phone raises its keyboard.
+    flushSync(() => setSearching(true));
+    searchInputRef.current?.focus();
+  };
+
   return (
     <div className={`rs-shelfbar-anchor${visible ? " visible" : ""}`}>
       <div
@@ -121,7 +183,7 @@ export function ShelfBar({
         }
       >
         <div
-          className={`rs-shelfbar-switcher${searching ? " searching" : ""}`}
+          className={`rs-shelfbar-switcher${searchOpen ? " searching" : ""}`}
           ref={switcherRef}
         >
           <button
@@ -138,7 +200,7 @@ export function ShelfBar({
             {newCount > 0 ? (
               <span className="rs-shelfbar-new">
                 <StitchedDot />
-                {libraryCopy.newCount(newCount)}
+                <span>{libraryCopy.newCount(newCount)}</span>
               </span>
             ) : null}
             <IconChevronDown
@@ -240,38 +302,44 @@ export function ShelfBar({
         </div>
 
         <label
-          className={`rs-shelfbar-search${searching ? " open" : ""}`}
+          className={`rs-shelfbar-search${searchOpen ? " open" : ""}`}
           aria-label={libraryCopy.shelfBar.searchLabel}
         >
           <IconSearch size={16} aria-hidden="true" />
           <input
+            ref={searchInputRef}
             type="search"
             value={query}
+            // Once in use the box stays open while it is emptied, whichever search box the query came from.
+            onFocus={() => setSearching(true)}
             placeholder={libraryCopy.shelfBar.searchPlaceholder(selected?.name)}
             onChange={(event) => onQueryChange(event.target.value)}
           />
         </label>
         <button
           type="button"
+          ref={searchToggleRef}
           className="rs-shelfbar-search-toggle rs-icon-button"
           aria-label={
-            searching
+            searchOpen
               ? libraryCopy.shelfBar.closeSearch
               : libraryCopy.shelfBar.searchLabel
           }
-          aria-expanded={searching}
-          onClick={() => setSearching((value) => !value)}
+          aria-expanded={searchOpen}
+          onClick={toggleSearch}
         >
-          {searching ? (
+          {searchOpen ? (
             <IconX size={18} aria-hidden="true" />
           ) : (
             <IconSearch size={18} aria-hidden="true" />
           )}
         </button>
 
+        {/* On a phone only the arrow shows, so the button carries its name itself. */}
         <button
           type="button"
           className="rs-shelfbar-back"
+          aria-label={libraryCopy.shelfBar.backToShelf}
           onClick={onBackToShelf}
         >
           <IconArrowUp size={16} aria-hidden="true" />

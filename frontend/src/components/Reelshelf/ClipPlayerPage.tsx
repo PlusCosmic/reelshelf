@@ -113,6 +113,7 @@ function useTheatreMode() {
 
 function GameStrip({
   game,
+  counts,
   slug,
   list,
   onBack,
@@ -120,6 +121,8 @@ function GameStrip({
   onToggleTheatre,
 }: {
   game: GameShelfItem | undefined;
+  /** The totals of whatever the back link names: the game's book, or the whole library. */
+  counts: { clipCount: number; unviewedCount: number } | undefined;
   slug: string;
   list: ClipListSearch;
   /** Goes back to the list the clip was opened from, where it was; the link is the fallback. */
@@ -160,13 +163,13 @@ function GameStrip({
           </span>
         </Link>
       )}
-      {game ? (
+      {counts ? (
         <span className="rs-watch-counts">
-          {commonCopy.clips(game.clipCount)}
-          {game.unviewedCount > 0 ? (
+          {commonCopy.clips(counts.clipCount)}
+          {counts.unviewedCount > 0 ? (
             <strong>
               <StitchedDot />
-              {clipCopy.strip.newCount(game.unviewedCount)}
+              {clipCopy.strip.newCount(counts.unviewedCount)}
             </strong>
           ) : null}
         </span>
@@ -480,7 +483,12 @@ export function ClipPlayerPage({
   useEffect(() => {
     keptFrom.current = null;
   }, [clipId]);
-  const { categories, categoryTotals } = useLibraryData();
+  const {
+    categories,
+    categoryTotals,
+    totals,
+    isLoading: libraryLoading,
+  } = useLibraryData();
   const markViewed = useMarkAsViewed();
   const [theatre, toggleTheatre] = useTheatreMode();
   const shelf = useMemo(
@@ -490,6 +498,9 @@ export function ClipPlayerPage({
   const game = shelf.find((item) =>
     clip ? item.id === clip.gameCategoryId : item.slug === slug,
   );
+  // The strip counts whatever its back link names: the whole library for a clip opened from it, else the game's book.
+  const stripCounts =
+    list.from === "library" ? (libraryLoading ? undefined : totals) : game;
   const { data: sessionData } = useClipSession(clip);
   const session = useMemo(() => sessionData?.clips ?? [], [sessionData]);
   const neighboursQuery = useClipNeighbours(
@@ -630,6 +641,7 @@ export function ClipPlayerPage({
     >
       <GameStrip
         game={game}
+        counts={stripCounts}
         slug={clip.categorySlug}
         list={list}
         onBack={onBack}
