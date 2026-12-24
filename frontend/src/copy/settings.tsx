@@ -119,6 +119,8 @@ export const settingsCopy = {
     handle: (provider: string, username: string) =>
       `${provider} · @${username}`,
     unlink: "Unlink",
+    /** The button's full name, for a screen reader or voice control: every linked sign-in has an "Unlink". */
+    unlinkProvider: (provider: string) => `Unlink ${provider}`,
     cantUnlink: "Link another sign-in before removing this one",
     unlinkFailed: "That didn't unlink. Try again.",
     link: (provider: string) => `Link ${provider}`,

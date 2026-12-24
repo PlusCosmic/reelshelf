@@ -1,6 +1,8 @@
 import { Notice } from "@pluscosmic/ui";
+import { Link } from "@tanstack/react-router";
 import { useState } from "react";
-import type { FormEvent } from "react";
+import type { FormEvent, ReactNode } from "react";
+import { commonCopy } from "@/copy/common";
 import { deviceCopy } from "@/copy/device";
 import {
   useDecideDeviceAuthorization,
@@ -16,7 +18,7 @@ const copy = deviceCopy.approve;
 
 /**
  * /device (W1): the sign-in the desktop uploader or the monitor app asked for (saying which), approved or turned down by the signed-in owner. Without a
- * code it asks for the one the uploader shows.
+ * code, or with one that names no sign-in, it asks for the one the uploader shows.
  */
 export function DeviceApproval({
   code,
@@ -27,17 +29,45 @@ export function DeviceApproval({
 }) {
   return (
     <section className="rs-section rs-device-page">
-      <span className="rs-eyebrow">{copy.eyebrow}</span>
       {code ? (
-        <DeviceRequest key={code} code={code} />
+        <DeviceRequest key={code} code={code} onCode={onCode} />
       ) : (
-        <DeviceCodeForm onCode={onCode} />
+        <DeviceStep>
+          <DeviceCodeForm onCode={onCode} />
+        </DeviceStep>
       )}
     </section>
   );
 }
 
-function DeviceCodeForm({ onCode }: { onCode: (code: string) => void }) {
+/** The page under its own name: every state but a waiting sign-in, whose question is the heading. */
+function DeviceStep({ children }: { children: ReactNode }) {
+  return (
+    <>
+      <div className="rs-eyebrow">{copy.area}</div>
+      <h1 className="rs-display rs-h2">{copy.eyebrow}</h1>
+      <div className="rs-device-step">{children}</div>
+    </>
+  );
+}
+
+/** The way on from a code that led nowhere, beside the form or the retry. */
+function BackToLibrary() {
+  return (
+    <Link to="/" className="rs-secondary">
+      {copy.backToLibrary}
+    </Link>
+  );
+}
+
+function DeviceCodeForm({
+  onCode,
+  actions,
+}: {
+  onCode: (code: string) => void;
+  /** Beside Continue. */
+  actions?: ReactNode;
+}) {
   const [value, setValue] = useState("");
 
   const handleSubmit = (event: FormEvent) => {
@@ -65,6 +95,7 @@ function DeviceCodeForm({ onCode }: { onCode: (code: string) => void }) {
         <button className="rs-primary" type="submit">
           {copy.continue}
         </button>
+        {actions}
       </div>
     </form>
   );
@@ -72,24 +103,45 @@ function DeviceCodeForm({ onCode }: { onCode: (code: string) => void }) {
 
 type Outcome = { decision: DeviceDecision } | { error: string } | null;
 
-function DeviceRequest({ code }: { code: string }) {
+function DeviceRequest({
+  code,
+  onCode,
+}: {
+  code: string;
+  onCode: (code: string) => void;
+}) {
   const request = useDeviceAuthorization(code);
   const decide = useDecideDeviceAuthorization();
   const [outcome, setOutcome] = useState<Outcome>(null);
 
   if (request.isLoading) {
     return (
-      <p className="rs-sidebar-copy" role="status">
-        {copy.loading}
-      </p>
+      <DeviceStep>
+        <p className="rs-sidebar-copy" role="status">
+          {copy.loading}
+        </p>
+      </DeviceStep>
     );
   }
 
   if (request.isError) {
     return (
-      <Notice compact tone="error">
-        {copy.loadFailed}
-      </Notice>
+      <DeviceStep>
+        <Notice compact tone="error">
+          {copy.loadFailed}
+        </Notice>
+        <div className="rs-email-actions">
+          <button
+            className="rs-primary"
+            type="button"
+            disabled={request.isFetching}
+            onClick={() => void request.refetch()}
+          >
+            {commonCopy.tryAgain}
+          </button>
+          <BackToLibrary />
+        </div>
+      </DeviceStep>
     );
   }
 
@@ -98,23 +150,29 @@ function DeviceRequest({ code }: { code: string }) {
     !device ||
     (outcome && "error" in outcome && outcome.error === copy.unknown)
   ) {
+    // The code is wrong, expired or already answered: ask for another rather than stopping here.
     return (
-      <Notice compact tone="error">
-        {copy.unknown}
-      </Notice>
+      <DeviceStep>
+        <Notice compact tone="error">
+          {copy.unknown}
+        </Notice>
+        <DeviceCodeForm onCode={onCode} actions={<BackToLibrary />} />
+      </DeviceStep>
     );
   }
 
   if (outcome && "decision" in outcome) {
     return (
-      <Notice
-        compact
-        tone={outcome.decision === "allow" ? "success" : "warning"}
-      >
-        {outcome.decision === "allow"
-          ? copy.allowed(device.deviceName)
-          : copy.denied(device.deviceName)}
-      </Notice>
+      <DeviceStep>
+        <Notice
+          compact
+          tone={outcome.decision === "allow" ? "success" : "warning"}
+        >
+          {outcome.decision === "allow"
+            ? copy.allowed(device.deviceName)
+            : copy.denied(device.deviceName)}
+        </Notice>
+      </DeviceStep>
     );
   }
 
@@ -139,6 +197,7 @@ function DeviceRequest({ code }: { code: string }) {
 
   return (
     <>
+      <div className="rs-eyebrow">{copy.eyebrow}</div>
       <p className="rs-sidebar-copy">{copy.app(device.client)}</p>
       <h1 className="rs-display rs-h2">
         {copy.title(device.deviceName, device.client)}

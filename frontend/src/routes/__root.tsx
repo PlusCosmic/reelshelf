@@ -2,19 +2,72 @@ import {
   Navigate,
   Outlet,
   createRootRoute,
+  rootRouteId,
+  useMatches,
   useRouterState,
 } from "@tanstack/react-router";
 import { IconMoon, IconSun } from "@tabler/icons-react";
-import { Suspense, lazy, useEffect } from "react";
+import { type ReactNode, Suspense, lazy, useEffect, useState } from "react";
 import { commonCopy } from "@/copy/common";
+import { pageTitlesCopy } from "@/copy/pageTitles";
+import { privacyCopy } from "@/copy/privacy";
 import { shellCopy } from "@/copy/shell";
+import { termsCopy } from "@/copy/terms";
 import { LandingPage } from "@/components/Reelshelf/LandingPage";
+import {
+  InsideApp,
+  NotFound,
+  NotFoundPage,
+} from "@/components/Reelshelf/NotFound";
 import { useCurrentUser } from "@/hooks/auth.queries";
+import { useRoutePageTitle } from "@/shared/hooks/usePageTitle";
 import {
   AppearanceProvider,
   useAppearance,
 } from "@/shared/theme/AppearanceProvider";
 import { type Theme, defaultColorScheme } from "@/shared/theme/appearance";
+import type { FileRoutesById } from "@/routeTree.gen";
+
+type RouteId = keyof FileRoutesById;
+
+/** The pages anyone can open, signed in or not. They stand on their own, outside the app's chrome. */
+const publicRouteIds: ReadonlySet<RouteId> = new Set<RouteId>([
+  "/share/$token",
+  "/sign-in",
+  "/terms",
+  "/privacy",
+]);
+
+/** The library at /, which is the front page for anyone signed out. */
+const frontPageRouteId: RouteId = "/_library/";
+
+/**
+ * The name each page gives the browser tab, ahead of the site's. Null is the site's name alone: the library
+ * and front page, and the pages that name themselves after the game or clip they show (usePageTitle).
+ */
+const pageTitles: Record<RouteId, string | null> = {
+  // Nothing matched the address.
+  __root__: pageTitlesCopy.notFound,
+  "/_library": null,
+  "/_library/": null,
+  "/_library/games/$slug/": null,
+  "/games/$slug/$clipId": null,
+  "/share/$token": null,
+  "/sign-in": pageTitlesCopy.signIn,
+  "/terms": termsCopy.title,
+  "/privacy": privacyCopy.title,
+  "/settings": pageTitlesCopy.settings,
+  "/plan": pageTitlesCopy.plan,
+  "/bin": pageTitlesCopy.bin,
+  "/upload": pageTitlesCopy.addClips,
+  "/device": pageTitlesCopy.device,
+  "/admin/accounts": pageTitlesCopy.accounts,
+  "/admin/reports": pageTitlesCopy.reports,
+  "/legend-detection": pageTitlesCopy.legendDetection,
+  "/legend-detection_/baseline": pageTitlesCopy.legendBaseline,
+  "/legend-detection_/evals": pageTitlesCopy.legendEvals,
+  "/clip-transcription": pageTitlesCopy.transcription,
+};
 
 // Set once this browser has seen a signed-in session, so a first visit can show the front page
 // without waiting for the session check.
@@ -55,40 +108,57 @@ function RootComponent() {
 
 function RootShell() {
   const { theme, toggleTheme } = useAppearance();
-  const pathname = useRouterState({
-    select: (state) => state.location.pathname,
+  // The shell goes by the page on screen, not the address. While the next page loads the address is
+  // already the new one, and choosing by it would put the old page in the new page's shell: a signed-in
+  // page with none of the app around it. The matched route also reads /terms/ and /Terms as /terms.
+  const routeId = useMatches({
+    select: (matches): RouteId | undefined => matches.at(-1)?.routeId,
   });
+  useRoutePageTitle(routeId ? pageTitles[routeId] : null);
 
-  if (
-    pathname.startsWith("/share/") ||
-    pathname === "/sign-in" ||
-    pathname === "/terms" ||
-    pathname === "/privacy"
-  ) {
-    return <PublicShell theme={theme} onToggleTheme={toggleTheme} />;
+  if (routeId && publicRouteIds.has(routeId)) {
+    return (
+      <PublicShell theme={theme} onToggleTheme={toggleTheme}>
+        <Outlet />
+      </PublicShell>
+    );
   }
 
-  return <AuthenticatedShell theme={theme} onToggleTheme={toggleTheme} />;
+  return (
+    <AuthenticatedShell
+      routeId={routeId}
+      theme={theme}
+      onToggleTheme={toggleTheme}
+    />
+  );
 }
 
 function AuthenticatedShell({
+  routeId,
   theme,
   onToggleTheme,
 }: {
+  routeId: RouteId | undefined;
   theme: Theme;
   onToggleTheme: () => void;
 }) {
-  const pathname = useRouterState({
-    select: (state) => state.location.pathname,
+  const address = useRouterState({
+    select: (state) => `${state.location.pathname}${state.location.searchStr}`,
   });
-  const searchStr = useRouterState({
-    select: (state) => state.location.searchStr,
+  // False while a navigation is under way: the address has moved on but the page on screen hasn't yet.
+  const settled = useRouterState({
+    select: (state) => state.status === "idle",
   });
+  const onFrontPage = routeId === frontPageRouteId;
   const { data: user, isLoading, isError, refetch } = useCurrentUser();
   // Only the API saying there is no session counts as signed out (fetchMe answers null on a 401); a failed check
   // keeps the hint, the address and a session already loaded.
   const signedIn = !!user;
   const signedOut = !isLoading && !isError && !user;
+  // Whether this page has held a session since it loaded. Signing out, or a session ending, then leads to
+  // the front page; only arriving signed out is a link to sign in for and come back to.
+  const [hadSession, setHadSession] = useState(false);
+  if (signedIn && !hadSession) setHadSession(true);
 
   useEffect(() => {
     if (signedIn) rememberSignedIn(true);
@@ -108,7 +178,7 @@ function AuthenticatedShell({
     // Someone who has never signed in on this browser gets the front page straight away, rather
     // than a blank page while their session is checked. Anyone who has signed in before waits, so
     // they aren't shown the marketing page on the way to their library.
-    if (pathname === "/" && !wasSignedIn()) {
+    if (onFrontPage && !wasSignedIn()) {
       return <LandingPage theme={theme} onToggleTheme={onToggleTheme} />;
     }
     return <ShellPending />;
@@ -119,27 +189,38 @@ function AuthenticatedShell({
   }
 
   if (!signedIn) {
-    // Approving a device sign-in starts from a link the uploader opened, so sign in and come back to it.
-    if (pathname === "/device") {
+    if (onFrontPage) {
+      return <LandingPage theme={theme} onToggleTheme={onToggleTheme} />;
+    }
+    if (routeId === rootRouteId) {
       return (
-        <Navigate
-          to="/sign-in"
-          search={{ next: `${pathname}${searchStr}` }}
-          replace
-        />
+        <PublicShell theme={theme} onToggleTheme={onToggleTheme}>
+          <NotFoundPage />
+        </PublicShell>
       );
     }
-    // Signed out, every address is the front page; send deeper links there so the address bar
-    // matches what is shown.
-    if (pathname !== "/") return <Navigate to="/" replace />;
-    return <LandingPage theme={theme} onToggleTheme={onToggleTheme} />;
+    // A navigation already under way decides where this goes: the notice after deleting an account, say.
+    if (!settled) return <ShellPending />;
+    // Signing out of a page deeper in the app leaves for the front page.
+    if (hadSession) return <Navigate to="/" replace />;
+    // A link into the app, such as the one the uploader opens to approve a device: sign in, then come back.
+    return <SignInThenReturn address={address} />;
   }
 
   return (
-    <Suspense fallback={<ShellPending />}>
-      <AppShell user={user} />
-    </Suspense>
+    <InsideApp value={true}>
+      <Suspense fallback={<ShellPending />}>
+        <AppShell user={user} />
+      </Suspense>
+    </InsideApp>
   );
+}
+
+/** Sends a signed-out visitor to sign in, carrying the address they asked for. */
+function SignInThenReturn({ address }: { address: string }) {
+  // Kept from the first render: once the redirect starts, the address is the sign-in page's own.
+  const [next] = useState(address);
+  return <Navigate to="/sign-in" search={{ next }} replace />;
 }
 
 function ShellPending() {
@@ -162,9 +243,11 @@ function ShellUnavailable({ onRetry }: { onRetry: () => void }) {
 function PublicShell({
   theme,
   onToggleTheme,
+  children,
 }: {
   theme: Theme;
   onToggleTheme: () => void;
+  children: ReactNode;
 }) {
   const nextTheme = theme === "dark" ? "light" : "dark";
 
@@ -179,11 +262,13 @@ function PublicShell({
       >
         {theme === "dark" ? <IconSun size={16} /> : <IconMoon size={16} />}
       </button>
-      <Outlet />
+      {children}
     </div>
   );
 }
 
 export const Route = createRootRoute({
   component: RootComponent,
+  // Shown in place of a page when nothing lives at the address.
+  notFoundComponent: NotFound,
 });

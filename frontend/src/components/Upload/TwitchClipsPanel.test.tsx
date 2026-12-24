@@ -128,6 +128,21 @@ describe("TwitchClipsPanel", () => {
     cleanup();
   });
 
+  it("heads the page with one level-one heading, before the clips load and after", async () => {
+    twitchMocks.fetchTwitchClips.mockResolvedValueOnce(readyPage());
+    renderPanel();
+
+    const heading = () =>
+      screen
+        .getAllByRole("heading", { level: 1 })
+        .map((element) => element.textContent);
+    expect(heading()).toEqual(["Your Twitch clips."]);
+    expect(screen.getByText("Add clips")).toBeTruthy();
+
+    await screen.findByText("@harry_tv");
+    expect(heading()).toEqual(["Your Twitch clips."]);
+  });
+
   it("prompts to link or reconnect Twitch when not linked or missing authorization", async () => {
     twitchMocks.fetchTwitchClips.mockResolvedValueOnce(
       readyPage({ state: "NotLinked", twitchLogin: null, clips: [] }),

@@ -135,6 +135,7 @@ export function LinkedAccounts({ notice }: { notice: LinkNotice | null }) {
               type="button"
               disabled={!canUnlink || unlink.isPending}
               title={canUnlink ? undefined : copy.cantUnlink}
+              aria-label={copy.unlinkProvider(providerLabel(identity.provider))}
               onClick={() => handleUnlink(identity.provider)}
             >
               {copy.unlink}

@@ -44,6 +44,10 @@ export function TwitchClipsPanel({ notice }: { notice: LinkNotice | null }) {
       className="rs-twitch-panel"
       aria-label={twitchImportCopy.panel.label}
     >
+      <header className="rs-twitch-head">
+        <div className="rs-eyebrow">{twitchImportCopy.panel.eyebrow}</div>
+        <h1 className="rs-display rs-h1">{twitchImportCopy.panel.title}</h1>
+      </header>
       {notice ? (
         <Notice compact tone={notice.tone}>
           {notice.text}

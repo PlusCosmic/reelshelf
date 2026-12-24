@@ -6,6 +6,7 @@ import { ClipVideoPlayer } from "@/components/Video/ClipVideoPlayer";
 import { commonCopy } from "@/copy/common";
 import { shareCopy } from "@/copy/share";
 import { useSharedClip } from "@/hooks/queries";
+import { usePageTitle } from "@/shared/hooks/usePageTitle";
 import { ApiError } from "@/shared/services/apiError";
 import {
   formatDate,
@@ -19,6 +20,7 @@ export const Route = createFileRoute("/share/$token")({
 function SharedClipRoute() {
   const { token } = Route.useParams();
   const { data: clip, isLoading, isError, error } = useSharedClip(token);
+  usePageTitle(clip?.title);
 
   useEffect(() => {
     const existing = document.querySelector<HTMLMetaElement>(
@@ -85,6 +87,9 @@ function SharedClipError({ error }: { error: unknown }) {
   return (
     <section className="rs-public-state" aria-live="polite">
       <h1 className="rs-display rs-h2">{message}</h1>
+      <Link to="/" className="rs-secondary">
+        {commonCopy.goToFrontPage}
+      </Link>
     </section>
   );
 }

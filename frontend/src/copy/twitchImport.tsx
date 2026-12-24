@@ -20,6 +20,9 @@ export const twitchImportCopy = {
   },
   panel: {
     label: "Twitch clips",
+    /** The page's heading at /upload. */
+    eyebrow: "Add clips",
+    title: "Your Twitch clips.",
     checking: "Checking your Twitch account…",
     loadFailed: "Your Twitch clips could not be loaded.",
     tryAgain: "Try again",

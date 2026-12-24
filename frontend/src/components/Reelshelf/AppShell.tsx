@@ -1,4 +1,4 @@
-import { Link, Outlet, useRouterState } from "@tanstack/react-router";
+import { Link, Outlet } from "@tanstack/react-router";
 import {
   IconFlag,
   IconLogout,
@@ -11,7 +11,6 @@ import { useState } from "react";
 import {
   AppShell as UiAppShell,
   MenuItem,
-  Nav,
   ProfileMenu,
   ThemeMenuItem,
   menuItemClass,
@@ -28,20 +27,15 @@ import { useLogout, usePlan } from "@/hooks/queries";
 import type { CurrentUser } from "@/shared/services/user";
 
 /**
- * The signed-in app's chrome. It is loaded lazily from the root route so the landing page, which is
+ * The signed-in app's chrome. The library is the one place to go, so the logo is the way home and there is
+ * no navigation beside it. It is loaded lazily from the root route so the landing page, which is
  * all a signed-out visitor sees, doesn't wait on the upload machinery and the rest of the library.
  */
 export function AppShell({ user }: { user: CurrentUser }) {
   // The plan is fetched only once the menu that shows it opens.
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
-  const pathname = useRouterState({
-    select: (state) => state.location.pathname,
-  });
   const plan = usePlan(profileMenuOpen);
   const logout = useLogout();
-
-  const active = (path: string) =>
-    path === "/" ? pathname === "/" : pathname.startsWith(path);
 
   const adminLinks = [
     {
@@ -68,17 +62,11 @@ export function AppShell({ user }: { user: CurrentUser }) {
 
   return (
     <UiAppShell
+      className="rs-app"
       brand={
         <Link to="/" className="rs-brand" aria-label={shellCopy.brandLink}>
           <BrandLogo />
         </Link>
-      }
-      nav={
-        <Nav>
-          <Link to="/" className={active("/") ? "active" : undefined}>
-            {shellCopy.nav.library}
-          </Link>
-        </Nav>
       }
       actions={
         <ProfileMenu
