@@ -81,6 +81,23 @@ describe("LinkedAccounts", () => {
     ).toEqual(["Link Twitch", "Link Google"]);
   });
 
+  it("names each Unlink after the sign-in it unlinks, with the same word on every button", () => {
+    mocks.identities = [
+      identity({ isPrimary: true }),
+      identity({ provider: "twitch", providerUserId: "2002" }),
+      identity({ provider: "google", providerUserId: "3003" }),
+    ];
+
+    render(<LinkedAccounts notice={null} />);
+
+    for (const provider of ["Discord", "Twitch", "Google"]) {
+      expect(
+        screen.getByRole("button", { name: `Unlink ${provider}` }).textContent,
+      ).toBe("Unlink");
+    }
+    expect(screen.queryByRole("button", { name: "Unlink" })).toBeNull();
+  });
+
   it("names an Apple identity that shared no name or email after Apple", () => {
     mocks.identities = [
       identity({ isPrimary: true }),

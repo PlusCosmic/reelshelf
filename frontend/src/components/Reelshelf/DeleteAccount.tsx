@@ -18,7 +18,7 @@ export function DeleteAccount() {
     <>
       <div>
         <button
-          className="rs-small-button rs-small-button-danger"
+          className="rs-small-button rs-small-button-danger rs-delete-account-open"
           type="button"
           onClick={() => setOpen(true)}
         >

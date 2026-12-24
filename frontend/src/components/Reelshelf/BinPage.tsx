@@ -82,7 +82,7 @@ export function BinPage() {
   const chosenIds = selection.allMatching ? order : [...selection.selected];
 
   return (
-    <main className="rs-bin-page">
+    <div className="rs-bin-page">
       <section className="rs-hero rs-bin-hero">
         <Link to="/" className="rs-bin-back">
           <IconChevronLeft size={16} aria-hidden="true" />
@@ -230,7 +230,7 @@ export function BinPage() {
           )}
         </Dialog>
       ) : null}
-    </main>
+    </div>
   );
 }
 

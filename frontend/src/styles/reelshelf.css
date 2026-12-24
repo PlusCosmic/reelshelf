@@ -658,6 +658,18 @@ a {
   line-height: 1.4;
 }
 
+/* /device, under its heading: the form the code is typed into, or word of what became of it. */
+.rs-device-step {
+  display: grid;
+  gap: 16px;
+  max-width: 760px;
+  margin-top: 18px;
+}
+
+.rs-device-step .rs-sidebar-copy {
+  margin: 0;
+}
+
 .rs-linked-actions {
   display: flex;
   flex-wrap: wrap;
@@ -2814,6 +2826,15 @@ html:has(.rs-library-route) {
 .rs-sidebar-copy {
   margin-top: 0;
   font-size: 14px;
+}
+
+/* A link inside a sentence is underlined in the main text colour, as on the legal pages: a bare <a> looks like the
+   words around it. */
+.rs-sidebar-copy a,
+.rs-twitch-cta-footnote a {
+  color: var(--fg);
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 .rs-meta {
@@ -5296,6 +5317,11 @@ html:has(.rs-library-route) {
   padding: 20px 0 80px;
 }
 
+/* /upload's heading, in the page's centred column with the clips under it. */
+.rs-twitch-head {
+  padding-bottom: 10px;
+}
+
 .rs-twitch-loading {
   color: var(--fg-soft);
   font-size: 13px;
@@ -5701,6 +5727,30 @@ html:has(.rs-library-route) {
 
 .rs-email-form {
   gap: 10px;
+}
+
+/* Touch screens: these controls are drawn less than 44px tall, so each takes taps in an area that tall around it.
+   Nothing moves, and a mouse sees no change. */
+@media (pointer: coarse) {
+  .rs-bin-back,
+  .rs-settings .ui-segment,
+  .rs-delete-account-open,
+  .rs-twitch-toolbar .ui-button {
+    position: relative;
+  }
+
+  .rs-bin-back::after,
+  .rs-settings .ui-segment::after,
+  .rs-delete-account-open::after,
+  .rs-twitch-toolbar .ui-button::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    right: 0;
+    left: 0;
+    height: max(100%, 44px);
+    transform: translateY(-50%);
+  }
 }
 
 /* Settings → Appearance: the theme's segments, then a card per colour scheme, each previewing its own tokens. */
