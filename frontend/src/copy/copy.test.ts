@@ -1,7 +1,14 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { basename, extname, resolve } from "node:path";
+import { renderToStaticMarkup } from "react-dom/server";
 import ts from "typescript";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { addGameCopy } from "./addGame";
+import { binCopy } from "./bin";
+import { clipCopy } from "./clip";
+import { commonCopy } from "./common";
+import { libraryCopy } from "./library";
+import { plural } from "./plural";
 
 const copyDir = resolve(__dirname);
 const utilityModules = new Set(["planLimits.ts", "plural.ts"]);
@@ -129,5 +136,58 @@ describe("frontend/src/copy conventions and house style", () => {
       }
     }
     expect(violations).toEqual([]);
+  });
+});
+
+describe("counts shown to people", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  /** Pins the reader's locale, so the separators asserted below don't depend on the machine running the test. */
+  function readAsBritish() {
+    const british = new Intl.NumberFormat("en-GB");
+    vi.spyOn(Number.prototype, "toLocaleString").mockImplementation(function (
+      this: number,
+    ) {
+      return british.format(this);
+    });
+  }
+
+  it("writes a count with thousands separators wherever the plural helper is used", () => {
+    readAsBritish();
+    expect(plural(1, "clip", "clips")).toBe("1 clip");
+    expect(plural(999, "clip", "clips")).toBe("999 clips");
+    expect(plural(1189, "clip", "clips")).toBe("1,189 clips");
+    expect(commonCopy.clips(1189)).toBe("1,189 clips");
+    expect(libraryCopy.shelfBar.optionClips(1189)).toBe("1,189 clips");
+    expect(libraryCopy.bookcase.tipClips(1189)).toBe("1,189 clips");
+    expect(binCopy.sort.startLabel(1189)).toBe(
+      "Sort through these 1,189 clips, keeping or binning each in turn",
+    );
+    expect(clipCopy.session.summary("Friday", 1189, "9pm", "1am")).toBe(
+      "Friday · 1,189 clips, 9pm to 1am",
+    );
+  });
+
+  it("writes the library's and the clip page's own counts the same way", () => {
+    readAsBritish();
+    expect(libraryCopy.statLine(1189, "14 h")).toBe("1,189\u00a0clips · 14 h");
+    expect(libraryCopy.newCount(1794)).toBe("1,794 new");
+    expect(libraryCopy.shelfBar.trigger("All games", 1794)).toBe(
+      "Showing All games, 1,794 new. Change game",
+    );
+    expect(libraryCopy.bookcase.spine("Apex Legends", 1189, 1042, 0)).toBe(
+      "Apex Legends, 1,189 clips, 1,042 new",
+    );
+    expect(renderToStaticMarkup(libraryCopy.greeting.title(1794))).toBe(
+      "Welcome back. <em>1,794 new clips</em> are waiting.",
+    );
+    expect(addGameCopy.pendingTitle(1200)).toBe(
+      "Which game are these 1,200 clips from?",
+    );
+    expect(clipCopy.strip.newCount(1794)).toBe("1,794 new");
+    expect(clipCopy.allClips(1189)).toBe("All 1,189 clips");
+    expect(clipCopy.allGameClips(1189, "Apex Legends")).toBe(
+      "All 1,189 Apex Legends clips",
+    );
   });
 });

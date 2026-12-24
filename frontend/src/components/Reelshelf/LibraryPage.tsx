@@ -12,6 +12,7 @@ import {
 import {
   useEffect,
   useEffectEvent,
+  useLayoutEffect,
   useMemo,
   useReducer,
   useRef,
@@ -88,16 +89,6 @@ declare module "@tanstack/react-router" {
 }
 
 const APEX_LEGENDS_SLUG = "apex-legends";
-
-function topbarHeight() {
-  return (
-    parseFloat(
-      getComputedStyle(document.documentElement).getPropertyValue(
-        "--ui-topbar-height",
-      ),
-    ) || 0
-  );
-}
 
 type LibraryState = {
   addCategoryOpen: boolean;
@@ -185,6 +176,10 @@ export function LibraryPage({ selectedSlug }: { selectedSlug: string | null }) {
       setQuery(urlSearch.q ?? "");
   }
   const debouncedQuery = useDebouncedValue(query);
+  // Which search box the query was last typed in: the bar's, or the one above the list.
+  const typedInBar = useRef(false);
+  // A search the bar has sent to the list, until the list shows it.
+  const barSearchPending = useRef<string | null>(null);
   const listKey = `${selectedSlug ?? ""}|${urlSearch.q ?? ""}|${urlSearch.tag ?? ""}|${urlSearch.legend ?? ""}`;
   const [shownListKey, setShownListKey] = useState(listKey);
   if (shownListKey !== listKey) {
@@ -192,9 +187,7 @@ export function LibraryPage({ selectedSlug }: { selectedSlug: string | null }) {
     // Choices belong to the list they were made in.
     select({ type: "clear" });
   }
-  const [topSection, setTopSection] = useState<HTMLElement | null>(null);
   const [clipsSection, setClipsSection] = useState<HTMLElement | null>(null);
-  const [pastShelf, setPastShelf] = useState(false);
   // A fresh object per navigation, so the scroll below runs once each time the bar is used.
   const historyState = useRouterState({
     select: (router) => router.location.state,
@@ -272,12 +265,26 @@ export function LibraryPage({ selectedSlug }: { selectedSlug: string | null }) {
 
   // Typing settles into the URL, and so into the list.
   const writeQuery = useEffectEvent((value: string) => {
-    if (value.trim() !== (urlSearch.q ?? ""))
-      setFilters({ q: value.trim() || null });
+    if (value.trim() === (urlSearch.q ?? "")) return;
+    barSearchPending.current = typedInBar.current ? value.trim() : null;
+    setFilters({ q: value.trim() || null });
   });
   useEffect(() => {
     if (isCurrentPage) writeQuery(debouncedQuery);
   }, [debouncedQuery, isCurrentPage]);
+
+  // A search typed in the bar is read from the top of what it found: the list's start, just under the bar. The
+  // reader was somewhere down the old list, and where that leaves them in the new one would be chance. It moves
+  // before the new list is painted, so the old place is never seen in it.
+  const landBarSearch = useEffectEvent(() => {
+    const pending = barSearchPending.current;
+    barSearchPending.current = null;
+    if (pending === (search ?? "") && isCurrentPage)
+      clipsSection?.scrollIntoView({ block: "start" });
+  });
+  useLayoutEffect(() => {
+    landBarSearch();
+  }, [search]);
 
   const chosen = chosenCount(selection, matching);
   /** The chosen clips: those picked, or every clip the list's filters match. */
@@ -372,17 +379,6 @@ export function LibraryPage({ selectedSlug }: { selectedSlug: string | null }) {
     window.addEventListener("keydown", listener);
     return () => window.removeEventListener("keydown", listener);
   }, []);
-
-  // The bar takes over once the whole shelf and its header have scrolled up under the topbar.
-  useEffect(() => {
-    if (!topSection || typeof IntersectionObserver === "undefined") return;
-    const observer = new IntersectionObserver(
-      ([entry]) => setPastShelf(!entry.isIntersecting),
-      { rootMargin: `-${topbarHeight()}px 0px 0px 0px` },
-    );
-    observer.observe(topSection);
-    return () => observer.disconnect();
-  }, [topSection]);
 
   // Escape puts the shelf down, unless a dialog over it has the key.
   useEffect(() => {
@@ -566,7 +562,8 @@ export function LibraryPage({ selectedSlug }: { selectedSlug: string | null }) {
   }
 
   return (
-    <main
+    // The app shell's <main> wraps every page, so this is a plain block inside it.
+    <div
       className="rs-library-route"
       onDragEnter={onDragEnter}
       onDragLeave={onDragLeave}
@@ -588,12 +585,14 @@ export function LibraryPage({ selectedSlug }: { selectedSlug: string | null }) {
           )}
         </div>
       ) : null}
+      {/* Add clips opens this; it is out of sight, so Tab passes it by rather than stopping on nothing. */}
       <input
         ref={fileInputRef}
         className="rs-visually-hidden"
         type="file"
         accept="video/mp4,video/quicktime,video/webm,video/x-matroska"
         multiple
+        tabIndex={-1}
         aria-label={libraryCopy.chooseClips}
         onChange={(event) => {
           const files = Array.from(event.currentTarget.files ?? []);
@@ -602,7 +601,7 @@ export function LibraryPage({ selectedSlug }: { selectedSlug: string | null }) {
         }}
       />
 
-      <section className="rs-library-top" ref={setTopSection}>
+      <section className="rs-library-top">
         {/* The greeting heads the page whether or not a book is pulled out, so choosing a game
             never moves the shelf; the pulled-out book's banner opens under it. */}
         <div className="rs-library-greeting">
@@ -674,14 +673,17 @@ export function LibraryPage({ selectedSlug }: { selectedSlug: string | null }) {
         ) : null}
       </section>
 
+      {/* Straight after the shelf: the bar works out from here when the shelf has scrolled away. */}
       <ShelfBar
-        visible={pastShelf}
         shelf={shelf}
         selected={selected}
         unviewedTotal={totals.unviewedCount}
         clipTotal={totals.clipCount}
         query={query}
-        onQueryChange={setQuery}
+        onQueryChange={(value) => {
+          typedInBar.current = true;
+          setQuery(value);
+        }}
         onChoose={chooseFromBar}
         onBackToShelf={() => window.scrollTo({ top: 0, behavior: "smooth" })}
       />
@@ -729,7 +731,9 @@ export function LibraryPage({ selectedSlug }: { selectedSlug: string | null }) {
                   }
                 >
                   #{topTag.name}{" "}
-                  <span className="rs-muted-count">{topTag.count}</span>
+                  <span className="rs-muted-count">
+                    {topTag.count.toLocaleString()}
+                  </span>
                 </Chip>
               ))}
             </div>
@@ -743,7 +747,10 @@ export function LibraryPage({ selectedSlug }: { selectedSlug: string | null }) {
             ) : null}
             <SearchBox
               value={query}
-              onChange={setQuery}
+              onChange={(value) => {
+                typedInBar.current = false;
+                setQuery(value);
+              }}
               placeholder={libraryCopy.filters.search}
             />
             <div className="rs-list-tools">
@@ -857,6 +864,6 @@ export function LibraryPage({ selectedSlug }: { selectedSlug: string | null }) {
           void openBook(category);
         }}
       />
-    </main>
+    </div>
   );
 }

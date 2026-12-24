@@ -1,9 +1,11 @@
+import type { Ref } from "react";
 import { IconPhoto, IconPlus, IconSearch } from "@tabler/icons-react";
 import type { GameSearchResult } from "@/api-client";
 import { addGameCopy } from "@/copy/addGame";
 
 export function GameSearchPanel({
   debouncedSearch,
+  inputRef,
   isSaving,
   isSearching,
   onAddGame,
@@ -12,6 +14,8 @@ export function GameSearchPanel({
   setSearch,
 }: {
   debouncedSearch: string;
+  /** The title field, which the dialog puts focus in when it opens on this tab. */
+  inputRef?: Ref<HTMLInputElement>;
   isSaving: boolean;
   isSearching: boolean;
   onAddGame: (igdbId: number) => void;
@@ -26,6 +30,7 @@ export function GameSearchPanel({
         <span className="rs-input-shell">
           <IconSearch size={16} />
           <input
+            ref={inputRef}
             value={search}
             onChange={(event) => setSearch(event.currentTarget.value)}
             placeholder={addGameCopy.search.placeholder}

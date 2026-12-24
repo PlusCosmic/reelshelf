@@ -1424,6 +1424,8 @@ a {
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
+  /* At least as tall as the bar that covers it once the list is at its start, so none of the shelf shows above the bar there. */
+  min-height: var(--rs-shelfbar-height, 0px);
   padding: 20px 32px 8px;
 }
 
@@ -1718,7 +1720,15 @@ a {
 }
 
 .rs-library-route {
+  /* How tall the bar that takes over from the shelf is. The list lands beneath it. */
+  --rs-shelfbar-height: 64px;
   min-height: 100%;
+}
+
+@media (max-width: 720px) {
+  .rs-library-route {
+    --rs-shelfbar-height: 56px;
+  }
 }
 
 /*
@@ -1768,6 +1778,21 @@ html:has(.rs-library-route) {
 
 .rs-library-greeting {
   margin-bottom: 28px;
+}
+
+/* The greeting breaks where its sentence does: lines of about the same length, not one word left over. */
+.rs-library-greeting .rs-h1 {
+  text-wrap: balance;
+}
+
+/*
+ * The count stays with what it counts ("794 new clips"). Narrower than this the phrase can't share a line with
+ * the rest of its sentence, and holding it together would cost a phone a third line.
+ */
+@media (min-width: 560px) {
+  .rs-library-greeting .rs-h1 em {
+    white-space: nowrap;
+  }
 }
 
 .rs-bookcase {
@@ -7139,20 +7164,47 @@ legend.rs-appearance-label {
  * sticky and zero-height, so the bar appears over the list without pushing it down.
  */
 /*
- * Where a list lands when a game is chosen from the bar: just beneath the topbar and the bar. The
- * minimum height lets it reach that spot while its first page is still loading.
+ * Where a list lands when a game is chosen from the bar, or searched from it: just beneath the topbar and the
+ * bar. The minimum height lets it reach that spot while its first page is still loading, and keeps it there
+ * when a search finds few clips or none, so the page never shortens enough to bring the shelf back.
  */
 .rs-clips {
-  min-height: calc(100vh - var(--ui-topbar-height, 0px) - 64px);
+  min-height: calc(
+    100vh - var(--ui-topbar-height, 0px) - var(--rs-shelfbar-height, 64px)
+  );
   box-sizing: border-box;
   padding-top: 14px;
-  scroll-margin-top: calc(var(--ui-topbar-height, 0px) + 64px);
+  scroll-margin-top: calc(
+    var(--ui-topbar-height, 0px) + var(--rs-shelfbar-height, 64px)
+  );
 }
 
-@media (max-width: 720px) {
-  .rs-clips {
-    scroll-margin-top: calc(var(--ui-topbar-height, 0px) + 56px);
-  }
+/*
+ * Where the shelf ends, two markers for ShelfBar.tsx to watch, each reaching up from a line above that edge. The
+ * first ends a topbar's height above it, so it leaves the window as the last of the shelf goes under the topbar.
+ * The second ends a bar's height higher still, so it is in the window while any of the shelf shows below the bar.
+ * They are tall so that neither is ever below the window, and unseen.
+ */
+.rs-shelfbar-reach {
+  position: relative;
+  height: 0;
+}
+
+.rs-shelfbar-reach > span {
+  position: absolute;
+  left: 0;
+  width: 1px;
+  height: 100000px;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.rs-shelfbar-reach-topbar {
+  bottom: var(--ui-topbar-height, 0px);
+}
+
+.rs-shelfbar-reach-bar {
+  bottom: calc(var(--ui-topbar-height, 0px) + var(--rs-shelfbar-height, 64px));
 }
 
 .rs-shelfbar-anchor {
@@ -7170,7 +7222,7 @@ legend.rs-appearance-label {
   display: flex;
   align-items: center;
   gap: 16px;
-  height: 64px;
+  height: var(--rs-shelfbar-height, 64px);
   padding: 0 32px;
   box-sizing: border-box;
   border-bottom: 1px solid var(--line);
@@ -7227,6 +7279,10 @@ legend.rs-appearance-label {
 .rs-shelfbar-trigger[aria-expanded="true"] {
   border-color: var(--track-bg);
   background: var(--bg-soft);
+}
+
+.rs-shelfbar-chevron {
+  flex: none;
 }
 
 .rs-shelfbar-trigger[aria-expanded="true"] .rs-shelfbar-chevron {
@@ -7437,7 +7493,6 @@ legend.rs-appearance-label {
 @media (max-width: 720px) {
   .rs-shelfbar {
     gap: 4px;
-    height: 56px;
     padding: 0 6px 0 12px;
   }
 
@@ -7456,12 +7511,36 @@ legend.rs-appearance-label {
     border: 0;
   }
 
+  /*
+   * On a narrow bar the game's name comes first. The count of new clips gives way before the name does: when
+   * there isn't room for the whole count its words drop to a line that is cut off, leaving the dot to say there
+   * are new clips. A name still too long for the room takes a second line before it is cut short.
+   */
   .rs-shelfbar-name {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
     font-size: 17px;
+    text-align: start;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 
   .rs-shelfbar-new {
+    /* Far readier to shrink than the name, so the name keeps its full width until the count is down to its dot. */
+    flex: 0 1000000 auto;
+    flex-wrap: wrap;
+    min-width: 12px;
+    height: 18px;
+    overflow: hidden;
     font-size: 13px;
+    line-height: 18px;
+  }
+
+  /* As tall as the line, so the dot sits at the same height with or without the count beside it. */
+  .rs-shelfbar-new .rs-stitched-dot {
+    margin: 3px 0;
   }
 
   .rs-shelfbar-search {
@@ -8606,6 +8685,18 @@ legend.rs-appearance-label {
 .rs-row-select:focus-within > .rs-row-check,
 .rs-row-select.choosing > .rs-row-check {
   opacity: 1;
+}
+
+/*
+ * A touch screen has no hover to show the check, and an unseen one over the thumbnail would take the tap meant
+ * to open the clip. There it stays out of the way, unseen and untouchable, until Select clips is on. The keyboard
+ * still reaches it: with focus on it, it shows and can be pressed.
+ */
+@media (hover: none) {
+  .rs-row-select:not(.choosing) > .rs-row-check:not(:focus-visible) {
+    opacity: 0;
+    pointer-events: none;
+  }
 }
 
 .rs-row-check[aria-checked="true"],

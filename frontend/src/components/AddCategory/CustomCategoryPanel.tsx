@@ -1,10 +1,11 @@
-import type { FormEvent } from "react";
+import type { FormEvent, Ref } from "react";
 import { IconPhoto } from "@tabler/icons-react";
 import { addGameCopy } from "@/copy/addGame";
 
 export function CustomCategoryPanel({
   customCoverUrl,
   customName,
+  inputRef,
   isSaving,
   isSubmitting,
   onSubmit,
@@ -13,6 +14,8 @@ export function CustomCategoryPanel({
 }: {
   customCoverUrl: string;
   customName: string;
+  /** The name field, which the dialog puts focus in when it opens on this tab. */
+  inputRef?: Ref<HTMLInputElement>;
   isSaving: boolean;
   isSubmitting: boolean;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
@@ -25,6 +28,7 @@ export function CustomCategoryPanel({
         <span>{addGameCopy.custom.nameLabel}</span>
         <span className="rs-input-shell">
           <input
+            ref={inputRef}
             value={customName}
             onChange={(event) => setCustomName(event.currentTarget.value)}
             placeholder={addGameCopy.custom.namePlaceholder}

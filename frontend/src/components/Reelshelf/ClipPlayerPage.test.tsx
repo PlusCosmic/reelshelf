@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   neighbours: undefined as unknown,
   fromList: false,
   currentUserId: "owner",
+  library: { categories: [], categoryTotals: [] } as Record<string, unknown>,
 }));
 
 vi.mock("@tanstack/react-router", () => ({
@@ -56,7 +57,7 @@ vi.mock("@/hooks/clips.queries", () => ({
 }));
 
 vi.mock("./useLibraryData", () => ({
-  useLibraryData: () => ({ categories: [], categoryTotals: [] }),
+  useLibraryData: () => mocks.library,
 }));
 
 vi.mock("./ReelshelfPrimitives", () => ({
@@ -135,12 +136,44 @@ beforeEach(() => {
 afterEach(() => {
   mocks.neighbours = undefined;
   mocks.fromList = false;
+  mocks.library = { categories: [], categoryTotals: [] };
   cleanup();
   vi.clearAllMocks();
   vi.unstubAllGlobals();
 });
 
 describe("ClipPlayerPage", () => {
+  it("counts the clips of whatever its back link goes back to: the game's book, or the whole library", () => {
+    const totals = (clipCount: number, unviewedCount: number) => ({
+      clipCount,
+      unviewedCount,
+      durationSeconds: 0,
+      storageBytes: 0,
+    });
+    mocks.library = {
+      categories: [{ id: "game", name: "Apex Legends", slug: "apex-legends" }],
+      categoryTotals: [{ gameCategoryId: "game", ...totals(424, 142) }],
+      totals: totals(1189, 794),
+      isLoading: false,
+    };
+    const counts = (view: { container: HTMLElement }) =>
+      view.container.querySelector(".rs-watch-counts")?.textContent;
+
+    const fromBook = renderPage("a");
+    expect(fromBook.container.textContent).toContain("Back toApex Legends");
+    expect(counts(fromBook)).toBe("424 clips142 new");
+    cleanup();
+
+    const fromLibrary = renderPage("a", { from: "library" });
+    expect(fromLibrary.container.textContent).toContain("Back toyour library");
+    expect(counts(fromLibrary)).toBe(`${(1189).toLocaleString()} clips794 new`);
+    cleanup();
+
+    // Until the library's totals have loaded there is nothing true to show beside "your library".
+    mocks.library = { ...mocks.library, totals: totals(0, 0), isLoading: true };
+    expect(counts(renderPage("a", { from: "library" }))).toBeUndefined();
+  });
+
   it("plays the clip over its thumbnail and reuses the same video element across clip switches", () => {
     const view = renderPage("a");
     expect(view.video.getAttribute("poster")).toBe(

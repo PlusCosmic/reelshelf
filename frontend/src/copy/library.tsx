@@ -10,7 +10,7 @@ const describeBook = (name: string, clips: number, unviewed: number) => {
   if (clips === 0) return `${name}, no clips yet`;
   const counted = commonCopy.clips(clips);
   return unviewed > 0
-    ? `${name}, ${counted}, ${unviewed} new`
+    ? `${name}, ${counted}, ${unviewed.toLocaleString()} new`
     : `${name}, ${counted}`;
 };
 
@@ -19,7 +19,7 @@ export const libraryCopy = {
   loading: "Loading your library…",
   loadFailed: "Your library didn't load.",
   gameNotFound: "That game isn't on your shelf.",
-  newCount: (count: number) => `${count} new`,
+  newCount: (count: number) => `${count.toLocaleString()} new`,
   noClipsYet: "No clips yet",
   /** The plural noun the clip list's "Load more" names. */
   clipsNoun: "clips",
@@ -51,7 +51,8 @@ export const libraryCopy = {
         </>
       ) : (
         <>
-          Welcome back. <em>{unviewed} new clips</em> are waiting.
+          Welcome back. <em>{unviewed.toLocaleString()} new clips</em> are
+          waiting.
         </>
       ),
   },
@@ -137,7 +138,7 @@ export const libraryCopy = {
     allGames: "All games",
     label: "Current game",
     trigger: (name: string, newCount: number) =>
-      `Showing ${name}${newCount > 0 ? `, ${newCount} new` : ""}. Change game`,
+      `Showing ${name}${newCount > 0 ? `, ${newCount.toLocaleString()} new` : ""}. Change game`,
     chooseGame: "Choose a game",
     closeGames: "Close game list",
     optionClips: (count: number) =>

@@ -4,7 +4,7 @@ export const addGameCopy = {
   title: "Add a game",
   /** The title when clips dropped on New book are waiting for their game. */
   pendingTitle: (clips: number) =>
-    `Which game ${clips === 1 ? "is this clip" : `are these ${clips} clips`} from?`,
+    `Which game ${clips === 1 ? "is this clip" : `are these ${clips.toLocaleString()} clips`} from?`,
   closeLabel: "Close",
   addFailed: "Couldn't add that. Try again.",
   tabs: {
