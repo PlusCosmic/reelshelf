@@ -28,5 +28,11 @@ categories:
           - "desktop/*/tests/**/*.rs"
           - "frontend/src/**/*.test.{ts,tsx}"
     outcome: merge
+  flagged_feature:
+    gates: []
+    evaluators:
+      - id: fully_flag_gated
+        min_confidence: 0.85
+    outcome: merge
 
 fallback: escalate
