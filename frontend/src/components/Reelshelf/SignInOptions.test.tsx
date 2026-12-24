@@ -78,6 +78,26 @@ describe("SignInOptions", () => {
     expect(mocks.startLogin).toHaveBeenLastCalledWith("google", returnUrl);
   });
 
+  it("keeps the last provider's name and badge in one label beside its logo, so the badge can drop under the name", () => {
+    window.localStorage.setItem(lastProviderStorageKey, "discord");
+    render(<SignInOptions returnUrl={returnUrl} />);
+
+    const last = screen.getByRole("button", { name: /Continue with Discord/ });
+    const [logo, label, ...rest] = Array.from(last.children);
+    expect(rest).toEqual([]);
+    expect(logo?.tagName.toLowerCase()).toBe("svg");
+    expect(label?.className).toBe("rs-signin-provider-label");
+    expect(
+      Array.from(label?.children ?? []).map((part) => [
+        part.className,
+        part.textContent,
+      ]),
+    ).toEqual([
+      ["rs-signin-provider-text", "Continue with Discord"],
+      ["rs-signin-last-used", "Last used"],
+    ]);
+  });
+
   it("treats an unknown stored provider as a first visit", () => {
     window.localStorage.setItem(lastProviderStorageKey, "myspace");
     render(<SignInOptions returnUrl={returnUrl} providers={allProviders} />);
