@@ -1179,6 +1179,28 @@ a {
   }
 }
 
+/* The app's top bar has no navigation. On phones the shared shell leaves the space under the brand to a
+   nav strip, so without one the bar keeps that space itself. */
+@media (max-width: 900px) {
+  .rs-app > .ui-topbar {
+    row-gap: 0;
+    padding-bottom: 10px;
+  }
+}
+
+/* The account button is a 28px avatar. On touch screens its tappable area reaches a little past it. */
+@media (pointer: coarse) {
+  .rs-app .ui-profile-trigger {
+    position: relative;
+  }
+
+  .rs-app .ui-profile-trigger::after {
+    content: "";
+    position: absolute;
+    inset: -8px;
+  }
+}
+
 .rs-brand {
   display: inline-flex;
   align-items: center;

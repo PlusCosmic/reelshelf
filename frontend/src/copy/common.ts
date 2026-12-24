@@ -13,6 +13,7 @@ export const commonCopy = {
   deleting: "Deleting…",
   tryAgain: "Try again",
   backToFrontPage: "Back to the front page",
+  goToFrontPage: "Go to the front page",
   termsLink: "Terms of service",
   privacyLink: "Privacy policy",
   legalNav: "Legal",
