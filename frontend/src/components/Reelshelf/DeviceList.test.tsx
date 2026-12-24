@@ -62,7 +62,13 @@ describe("DeviceList", () => {
     expect(
       screen.getByText("Monitor · added 2 Oct 2026 · last used 12 Oct 2026"),
     ).toBeTruthy();
-    expect(screen.getAllByRole("button", { name: "Remove" })).toHaveLength(2);
+    // Each Remove says which device it removes; what's written on it stays "Remove".
+    expect(
+      screen.getByRole("button", { name: "Remove Gaming PC" }).textContent,
+    ).toBe("Remove");
+    expect(
+      screen.getByRole("button", { name: "Remove Studio Mac" }).textContent,
+    ).toBe("Remove");
     expect(
       screen.getByRole("link", {
         name: "Get the Windows app from the Microsoft Store",
@@ -103,7 +109,9 @@ describe("DeviceList", () => {
       screen.queryByRole("link", { name: deviceCopy.devices.storeLink }),
     ).toBeNull();
 
-    fireEvent.click(screen.getAllByRole("button", { name: "Remove" })[0]!);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Remove Harry's iPhone" }),
+    );
     expect(
       screen.getByText("Remove Harry's iPhone? It's signed out at once."),
     ).toBeTruthy();
@@ -141,7 +149,7 @@ describe("DeviceList", () => {
     ];
     render(<DeviceList now={now} showUploaderLink />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove Gaming PC" }));
     expect(
       screen.getByText("Remove Gaming PC? It stops uploading at once."),
     ).toBeTruthy();
@@ -153,8 +161,8 @@ describe("DeviceList", () => {
     mocks.remove.mockImplementationOnce(
       (_id: string, options: { onError?: () => void }) => options.onError?.(),
     );
-    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
-    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove Gaming PC" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove Gaming PC" }));
     expect(mocks.remove).toHaveBeenCalledWith("a", expect.anything());
     expect(
       screen.getByText(deviceCopy.devices.removeFailed("Gaming PC")),

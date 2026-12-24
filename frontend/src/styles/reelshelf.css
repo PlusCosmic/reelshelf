@@ -438,6 +438,12 @@ a {
   background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='120' height='120'><filter id='n'><feTurbulence baseFrequency='0.9' numOctaves='2'/><feColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .12 0'/></filter><rect width='120' height='120' filter='url(%23n)'/></svg>");
 }
 
+/* Each preview lies over the right-hand end of the one before it, so its duration sits bottom left, where it shows. */
+.rs-landing-thumb .rs-duration {
+  right: auto;
+  left: 8px;
+}
+
 .rs-landing-title {
   margin: 0 0 16px;
   text-align: center;
@@ -658,12 +664,25 @@ a {
   line-height: 1.4;
 }
 
+/* /device, under its heading: the form the code is typed into, or word of what became of it. */
+.rs-device-step {
+  display: grid;
+  gap: 16px;
+  max-width: 760px;
+  margin-top: 18px;
+}
+
+.rs-device-step .rs-sidebar-copy {
+  margin: 0;
+}
+
 .rs-linked-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
 }
 
+/* Small print, so it takes --fg-soft at full strength: faded any further it falls under 4.5:1 on the page. */
 .rs-landing-footer {
   position: relative;
   z-index: 2;
@@ -671,7 +690,6 @@ a {
   color: var(--fg-soft);
   font-size: 11px;
   letter-spacing: 0.4px;
-  opacity: 0.7;
   text-align: center;
 }
 
@@ -923,8 +941,13 @@ a {
   flex-direction: column;
 }
 
+/*
+ * One column that takes the card's width. Left to size itself, the column is as wide as the widest thing in it that
+ * can't wrap, which on a phone is wider than the card.
+ */
 .rs-signin-card {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 24px;
   width: min(460px, 100%);
   margin: 6vh auto 0;
@@ -950,35 +973,39 @@ a {
 
 .rs-signin-providers {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
 }
 
+/* 44px tall, and taller rather than cut off if its words need a second line. */
 .rs-signin-provider {
   justify-content: center;
   width: 100%;
-  height: 44px;
-  padding: 0 16px;
+  min-height: 44px;
+  padding: 7px 16px;
   font-size: 15px;
 }
 
-/* The last-used provider: its name on the left and a badge on the right, side by side so they never overlap. */
+/*
+ * The last-used provider: its logo, then its name on the left and a badge on the right, side by side so they never
+ * overlap. Where the button is too narrow for both (phones up to about 375px), the badge goes under the name.
+ */
 .rs-signin-provider-last {
-  justify-content: space-between;
-  gap: 12px;
+  justify-content: flex-start;
 }
 
 .rs-signin-provider-label {
-  display: inline-flex;
+  display: flex;
   flex: 1 1 auto;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 11px;
+  justify-content: space-between;
+  gap: 4px 12px;
   min-width: 0;
 }
 
 .rs-signin-provider-text {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  text-align: start;
 }
 
 .rs-signin-last-used {
@@ -1018,6 +1045,13 @@ a {
 
 .rs-signin-provider-icon {
   padding: 0;
+}
+
+/* A phone has little width to spare, so the card gives more of it to the buttons. */
+@media (max-width: 420px) {
+  .rs-signin-card {
+    padding: 24px 20px;
+  }
 }
 
 .rs-signin-error {
@@ -1176,6 +1210,28 @@ a {
 
   .rs-landing-cta {
     padding: 72px 0 24px;
+  }
+}
+
+/* The app's top bar has no navigation. On phones the shared shell leaves the space under the brand to a
+   nav strip, so without one the bar keeps that space itself. */
+@media (max-width: 900px) {
+  .rs-app > .ui-topbar {
+    row-gap: 0;
+    padding-bottom: 10px;
+  }
+}
+
+/* The account button is a 28px avatar. On touch screens its tappable area reaches a little past it. */
+@media (pointer: coarse) {
+  .rs-app .ui-profile-trigger {
+    position: relative;
+  }
+
+  .rs-app .ui-profile-trigger::after {
+    content: "";
+    position: absolute;
+    inset: -8px;
   }
 }
 
@@ -2839,6 +2895,15 @@ html:has(.rs-library-route) {
 .rs-sidebar-copy {
   margin-top: 0;
   font-size: 14px;
+}
+
+/* A link inside a sentence is underlined in the main text colour, as on the legal pages: a bare <a> looks like the
+   words around it. */
+.rs-sidebar-copy a,
+.rs-twitch-cta-footnote a {
+  color: var(--fg);
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 .rs-meta {
@@ -5321,6 +5386,11 @@ html:has(.rs-library-route) {
   padding: 20px 0 80px;
 }
 
+/* /upload's heading, in the page's centred column with the clips under it. */
+.rs-twitch-head {
+  padding-bottom: 10px;
+}
+
 .rs-twitch-loading {
   color: var(--fg-soft);
   font-size: 13px;
@@ -5728,6 +5798,30 @@ html:has(.rs-library-route) {
   gap: 10px;
 }
 
+/* Touch screens: these controls are drawn less than 44px tall, so each takes taps in an area that tall around it.
+   Nothing moves, and a mouse sees no change. */
+@media (pointer: coarse) {
+  .rs-bin-back,
+  .rs-settings .ui-segment,
+  .rs-delete-account-open,
+  .rs-twitch-toolbar .ui-button {
+    position: relative;
+  }
+
+  .rs-bin-back::after,
+  .rs-settings .ui-segment::after,
+  .rs-delete-account-open::after,
+  .rs-twitch-toolbar .ui-button::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    right: 0;
+    left: 0;
+    height: max(100%, 44px);
+    transform: translateY(-50%);
+  }
+}
+
 /* Settings → Appearance: the theme's segments, then a card per colour scheme, each previewing its own tokens. */
 .rs-appearance {
   display: grid;
@@ -5882,17 +5976,30 @@ legend.rs-appearance-label {
     padding-bottom: 36px;
   }
 
-  .rs-landing-previews {
-    height: 140px;
-    transform: scale(0.6);
-    transform-origin: top center;
-  }
-
   .rs-landing-shelf-demo {
     margin: 0 -16px;
     border-left: 0;
     border-right: 0;
     border-radius: 0;
+  }
+}
+
+/*
+ * The row of previews is 620px across at full size. A window without room for that shows it at 0.6 (372px), and the
+ * smallest phones at 0.5 (310px), so neither end of the row is cut off.
+ */
+@media (max-width: 640px) {
+  .rs-landing-previews {
+    height: 140px;
+    transform: scale(0.6);
+    transform-origin: top center;
+  }
+}
+
+@media (max-width: 380px) {
+  .rs-landing-previews {
+    height: 126px;
+    transform: scale(0.5);
   }
 }
 

@@ -77,6 +77,7 @@ import {
   type GameShelfItem,
 } from "./reelshelf-model";
 import { useLibraryData } from "./useLibraryData";
+import { usePageTitle } from "@/shared/hooks/usePageTitle";
 
 declare module "@tanstack/react-router" {
   interface HistoryState {
@@ -207,6 +208,7 @@ export function LibraryPage({ selectedSlug }: { selectedSlug: string | null }) {
     ? (shelf.find((game) => game.slug === selectedSlug) ?? null)
     : null;
   const selectedId = selected?.id ?? null;
+  usePageTitle(selected?.name);
   // On a game's page, wait for the library to say which category it is before asking for its tags.
   const tags = (
     useTopTags(selectedId, !selectedSlug || selectedId !== null).data ?? []

@@ -46,13 +46,13 @@ export function SignInOptions({
             type="button"
             onClick={() => signIn(last.id)}
           >
+            <ProviderIcon provider={last.id} size={20} />
             <span className="rs-signin-provider-label">
-              <ProviderIcon provider={last.id} size={20} />
               <span className="rs-signin-provider-text">
                 {signInCopy.continueWith(last.label)}
               </span>
+              <span className="rs-signin-last-used">{signInCopy.lastUsed}</span>
             </span>
-            <span className="rs-signin-last-used">{signInCopy.lastUsed}</span>
           </button>
 
           <p className="rs-signin-divider">{signInCopy.otherProviders}</p>

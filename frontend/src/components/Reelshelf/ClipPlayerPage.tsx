@@ -58,6 +58,7 @@ import {
 } from "./reelshelf-model";
 import { StitchedDot } from "./StitchedDot";
 import { useLibraryData } from "./useLibraryData";
+import { usePageTitle } from "@/shared/hooks/usePageTitle";
 
 const THEATRE_KEY = "reelshelf.theatre";
 
@@ -467,6 +468,7 @@ export function ClipPlayerPage({
   list?: ClipListSearch;
 }) {
   const { data: clip, isLoading, isError } = useClip(clipId);
+  usePageTitle(clip?.video.title);
   const navigate = useNavigate();
   const router = useRouter();
   const fromList = useRouterState({
