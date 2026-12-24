@@ -1,8 +1,14 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { useState } from "react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
+import { createRef, useState } from "react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { Bookcase } from "./Bookcase";
+import { Bookcase, type BookcaseHandle } from "./Bookcase";
 import { bookHeight, tallestBook, type GameShelfItem } from "./reelshelf-model";
 
 afterEach(() => cleanup());
@@ -233,6 +239,32 @@ describe("Bookcase focus", () => {
     expect(document.activeElement).toBe(faceOut());
     pullOut("apex");
     expect(document.activeElement).toBe(spineOf("Celeste"));
+  });
+
+  it("takes focus when the page asks it to, on the pulled-out book or else the first one, without scrolling to it", () => {
+    const ref = createRef<BookcaseHandle>();
+    const props = { ref, shelf, onSelect: () => {}, onPutBack: () => {} };
+    const view = render(<Bookcase {...props} selectedId={null} />);
+    const focus = vi.spyOn(HTMLElement.prototype, "focus");
+
+    act(() => ref.current!.focus());
+    expect(document.activeElement).toBe(spineOf("Apex Legends"));
+    expect(focus).toHaveBeenLastCalledWith({ preventScroll: true });
+
+    view.rerender(<Bookcase {...props} selectedId="doom" />);
+    act(() => ref.current!.focus());
+    expect(faceOut().textContent).toContain("Doom");
+    expect(document.activeElement).toBe(faceOut());
+    expect(focus).toHaveBeenLastCalledWith({ preventScroll: true });
+
+    // Being arranged, every book is back on its spine and the first of them takes it.
+    view.rerender(<Bookcase {...props} selectedId="doom" arranging />);
+    act(() => ref.current!.focus());
+    expect(document.activeElement).toBe(
+      view.container.querySelector(".rs-bookcase-row button"),
+    );
+    expect(document.activeElement?.textContent).toContain("Apex Legends");
+    focus.mockRestore();
   });
 });
 

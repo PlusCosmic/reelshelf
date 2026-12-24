@@ -46,7 +46,7 @@ import {
   dataTransferHasFiles,
 } from "@/utils/bulkUploadDrop";
 import { useClipSearchAvailable } from "@/hooks/clipSearch.queries";
-import { Bookcase } from "./Bookcase";
+import { Bookcase, type BookcaseHandle } from "./Bookcase";
 import { ClipSearchForm, ClipSearchResults } from "./ClipSearch";
 import {
   loadClipSearch,
@@ -124,6 +124,7 @@ export function LibraryPage({ selectedSlug }: { selectedSlug: string | null }) {
   const twitch = useTwitchSuggestions();
   const addFromIgdb = useAddGameFromIgdb();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const bookcaseRef = useRef<BookcaseHandle>(null);
   // Clips dropped on New book wait here while their game is chosen.
   const [pendingClips, setPendingClips] = useState<BulkUploadFileInput[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
@@ -432,6 +433,13 @@ export function LibraryPage({ selectedSlug }: { selectedSlug: string | null }) {
     void navigate({ to: "/" });
   };
 
+  // The bar steps aside as the shelf comes back into view, and would take focus with it to nowhere. Focus goes
+  // ahead to the shelf, where the page is headed.
+  const backToShelf = () => {
+    bookcaseRef.current?.focus();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
   const reorderShelf = (ids: string[]) =>
     setShelfOrder.mutate(ids, {
       onSuccess: () => setNotice(null),
@@ -613,6 +621,7 @@ export function LibraryPage({ selectedSlug }: { selectedSlug: string | null }) {
           </Greeting>
         </div>
         <Bookcase
+          ref={bookcaseRef}
           shelf={shelf}
           selectedId={selectedId}
           onSelect={selectGame}
@@ -685,7 +694,7 @@ export function LibraryPage({ selectedSlug }: { selectedSlug: string | null }) {
           setQuery(value);
         }}
         onChoose={chooseFromBar}
-        onBackToShelf={() => window.scrollTo({ top: 0, behavior: "smooth" })}
+        onBackToShelf={backToShelf}
       />
 
       {describeAvailable && !selectedSlug ? (
