@@ -233,6 +233,20 @@ describe("the root route", () => {
     },
   );
 
+  it("names the tab after the page", async () => {
+    mocks.set(signedIn);
+    start("/settings");
+    expect(await screen.findByText("settings")).toBeTruthy();
+    expect(document.title).toBe("Settings · Reelshelf");
+
+    await act(() => router.navigate({ to: "/" }));
+    expect(document.title).toBe("Reelshelf");
+
+    act(() => router.history.push("/settings/nowhere"));
+    expect(await screen.findByText(shellCopy.notFound.title)).toBeTruthy();
+    expect(document.title).toBe("Page not found · Reelshelf");
+  });
+
   it("goes to the front page when someone signs out of a page deeper in the app", async () => {
     mocks.set(signedIn);
     start("/settings");
