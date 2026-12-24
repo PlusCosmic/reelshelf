@@ -85,6 +85,9 @@ function SharedClipError({ error }: { error: unknown }) {
   return (
     <section className="rs-public-state" aria-live="polite">
       <h1 className="rs-display rs-h2">{message}</h1>
+      <Link to="/" className="rs-secondary">
+        {commonCopy.goToFrontPage}
+      </Link>
     </section>
   );
 }
