@@ -9,7 +9,10 @@ import {
 import { IconMoon, IconSun } from "@tabler/icons-react";
 import { type ReactNode, Suspense, lazy, useEffect, useState } from "react";
 import { commonCopy } from "@/copy/common";
+import { pageTitlesCopy } from "@/copy/pageTitles";
+import { privacyCopy } from "@/copy/privacy";
 import { shellCopy } from "@/copy/shell";
+import { termsCopy } from "@/copy/terms";
 import { LandingPage } from "@/components/Reelshelf/LandingPage";
 import {
   InsideApp,
@@ -17,6 +20,7 @@ import {
   NotFoundPage,
 } from "@/components/Reelshelf/NotFound";
 import { useCurrentUser } from "@/hooks/auth.queries";
+import { useRoutePageTitle } from "@/shared/hooks/usePageTitle";
 import {
   AppearanceProvider,
   useAppearance,
@@ -36,6 +40,34 @@ const publicRouteIds: ReadonlySet<RouteId> = new Set<RouteId>([
 
 /** The library at /, which is the front page for anyone signed out. */
 const frontPageRouteId: RouteId = "/_library/";
+
+/**
+ * The name each page gives the browser tab, ahead of the site's. Null is the site's name alone: the library
+ * and front page, and the pages that name themselves after the game or clip they show (usePageTitle).
+ */
+const pageTitles: Record<RouteId, string | null> = {
+  // Nothing matched the address.
+  __root__: pageTitlesCopy.notFound,
+  "/_library": null,
+  "/_library/": null,
+  "/_library/games/$slug/": null,
+  "/games/$slug/$clipId": null,
+  "/share/$token": null,
+  "/sign-in": pageTitlesCopy.signIn,
+  "/terms": termsCopy.title,
+  "/privacy": privacyCopy.title,
+  "/settings": pageTitlesCopy.settings,
+  "/plan": pageTitlesCopy.plan,
+  "/bin": pageTitlesCopy.bin,
+  "/upload": pageTitlesCopy.addClips,
+  "/device": pageTitlesCopy.device,
+  "/admin/accounts": pageTitlesCopy.accounts,
+  "/admin/reports": pageTitlesCopy.reports,
+  "/legend-detection": pageTitlesCopy.legendDetection,
+  "/legend-detection_/baseline": pageTitlesCopy.legendBaseline,
+  "/legend-detection_/evals": pageTitlesCopy.legendEvals,
+  "/clip-transcription": pageTitlesCopy.transcription,
+};
 
 // Set once this browser has seen a signed-in session, so a first visit can show the front page
 // without waiting for the session check.
@@ -82,6 +114,7 @@ function RootShell() {
   const routeId = useMatches({
     select: (matches): RouteId | undefined => matches.at(-1)?.routeId,
   });
+  useRoutePageTitle(routeId ? pageTitles[routeId] : null);
 
   if (routeId && publicRouteIds.has(routeId)) {
     return (

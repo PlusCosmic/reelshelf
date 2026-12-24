@@ -2,7 +2,9 @@ import { Link } from "@tanstack/react-router";
 import { createContext, useContext } from "react";
 import { BrandLogo } from "@/components/Reelshelf/BrandLogo";
 import { commonCopy } from "@/copy/common";
+import { pageTitlesCopy } from "@/copy/pageTitles";
 import { shellCopy } from "@/copy/shell";
+import { usePageTitle } from "@/shared/hooks/usePageTitle";
 
 /** True inside the signed-in app's chrome, so the view below knows whether it needs a page of its own. */
 export const InsideApp = createContext(false);
@@ -12,6 +14,8 @@ export const InsideApp = createContext(false);
  * chrome or not: the address can be unknown outright, or run on past a page that exists.
  */
 export function NotFound() {
+  // The address can run on past a page that exists, and the tab would otherwise carry that page's name.
+  usePageTitle(pageTitlesCopy.notFound);
   if (!useContext(InsideApp)) return <NotFoundPage />;
 
   return (
