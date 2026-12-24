@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import type { ReactNode } from "react";
+import { useImperativeHandle, type ReactNode, type Ref } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -7,6 +7,7 @@ import { LibraryPage } from "./LibraryPage";
 
 const mocks = vi.hoisted(() => ({
   navigate: vi.fn(),
+  focusShelf: vi.fn(),
   location: {
     pathname: "/",
     search: {} as Record<string, unknown>,
@@ -87,7 +88,12 @@ vi.mock("./useLibraryData", () => ({
     isError: false,
   }),
 }));
-vi.mock("./Bookcase", () => ({ Bookcase: () => null }));
+vi.mock("./Bookcase", () => ({
+  Bookcase: ({ ref }: { ref?: Ref<{ focus: () => void }> }) => {
+    useImperativeHandle(ref, () => ({ focus: mocks.focusShelf }));
+    return null;
+  },
+}));
 vi.mock("./GameBanner", () => ({ GameBanner: () => null }));
 vi.mock("./UploaderHint", () => ({ UploaderHint: () => null }));
 vi.mock("./ReelshelfPrimitives", () => ({
@@ -171,5 +177,18 @@ describe("LibraryPage", () => {
     // The box above the list is already at the list's start; searching there must not move the page.
     expect(search(listSearch, "ace")).toBe(0);
     expect(scrollIntoView).toHaveBeenCalledTimes(2);
+  });
+
+  it("sends focus ahead to the shelf when the bar's way back to it is used", () => {
+    const scrollTo = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+    const { getByRole } = renderPage();
+
+    // The bar is out of reach in a page that hasn't scrolled, as jsdom's never has; its button still works.
+    fireEvent.click(
+      getByRole("button", { name: "Back to shelf", hidden: true }),
+    );
+    expect(mocks.focusShelf).toHaveBeenCalledTimes(1);
+    expect(scrollTo).toHaveBeenCalledWith({ top: 0, behavior: "smooth" });
+    scrollTo.mockRestore();
   });
 });

@@ -5,11 +5,13 @@ import type {
   KeyboardEvent,
   PointerEvent,
   ReactNode,
+  Ref,
 } from "react";
 import {
   Component,
   useCallback,
   useEffect,
+  useImperativeHandle,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -35,7 +37,14 @@ import {
 } from "./reelshelf-model";
 import { StitchedDot } from "./StitchedDot";
 
+/** What the page around the shelf can ask of it. */
+export type BookcaseHandle = {
+  /** Puts focus on the shelf without scrolling to it: on the pulled-out book, or the first book when none is out. */
+  focus: () => void;
+};
+
 type BookcaseProps = {
+  ref?: Ref<BookcaseHandle>;
   shelf: GameShelfItem[];
   selectedId: string | null;
   onSelect: (game: GameShelfItem) => void;
@@ -356,6 +365,7 @@ function FaceOutBook({
  * whichever end has more.
  */
 export function Bookcase({
+  ref,
   shelf,
   selectedId,
   onSelect,
@@ -598,6 +608,21 @@ export function Bookcase({
     }
     target?.focus({ preventScroll: true });
   });
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      focus: () => {
+        const pulledOut = shownSelectedId
+          ? bookButton(items.current.get(shownSelectedId))
+          : null;
+        const book =
+          pulledOut ?? rowRef.current?.querySelector<HTMLElement>("button");
+        book?.focus({ preventScroll: true });
+      },
+    }),
+    [shownSelectedId],
+  );
 
   // Which ends of the shelf have something cut off by the case. The row's padding running past it doesn't
   // count: there is nothing more to scroll to.

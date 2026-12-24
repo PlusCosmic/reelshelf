@@ -150,8 +150,14 @@ function Bar({
 
   const newCount = selected ? selected.unviewedCount : unviewedTotal;
   const name = selected?.name ?? libraryCopy.shelfBar.allGames;
-  const choose = (game: GameShelfItem | null) => {
+  // The list of games leaves the page as it closes, and would take focus with it to nowhere. Closed from inside,
+  // it hands focus back to the button that opened it, which then names the game the list shows.
+  const closeGames = () => {
+    triggerRef.current?.focus();
     setOpen(false);
+  };
+  const choose = (game: GameShelfItem | null) => {
+    closeGames();
     onChoose(game);
   };
 
@@ -215,7 +221,7 @@ function Bar({
               <div
                 className="rs-shelfbar-backdrop"
                 aria-hidden="true"
-                onClick={() => setOpen(false)}
+                onClick={closeGames}
               />
               <div
                 id="rs-shelfbar-games"
@@ -231,7 +237,7 @@ function Bar({
                     type="button"
                     className="rs-icon-button"
                     aria-label={libraryCopy.shelfBar.closeGames}
-                    onClick={() => setOpen(false)}
+                    onClick={closeGames}
                   >
                     <IconX size={18} aria-hidden="true" />
                   </button>

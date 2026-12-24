@@ -48,6 +48,7 @@ function renderBar({
   takenOver = true,
 }: { initialQuery?: string; takenOver?: boolean } = {}) {
   const onQueryChange = vi.fn();
+  const onChoose = vi.fn();
   function Harness() {
     const [query, setQuery] = useState(initialQuery);
     return (
@@ -61,7 +62,7 @@ function renderBar({
           onQueryChange(value);
           setQuery(value);
         }}
-        onChoose={() => {}}
+        onChoose={onChoose}
         onBackToShelf={() => {}}
       />
     );
@@ -84,7 +85,7 @@ function renderBar({
   const toggle = bar.querySelector<HTMLButtonElement>(
     ".rs-shelfbar-search-toggle",
   )!;
-  return { ...view, bar, input, toggle, onQueryChange, scrollShelf };
+  return { ...view, bar, input, toggle, onQueryChange, onChoose, scrollShelf };
 }
 
 beforeEach(() => {
@@ -173,6 +174,52 @@ describe("ShelfBar", () => {
       "open",
     );
     expect(onQueryChange).toHaveBeenCalledTimes(1);
+  });
+
+  it("hands focus back to the button that opened the list of games when it is closed from inside", () => {
+    const { getByRole, queryByRole, bar, onChoose } = renderBar();
+    const trigger = getByRole("button", { name: /^Showing All games/ });
+    const games = () => queryByRole("group", { name: "Choose a game" });
+    /** Presses something in the list as a keyboard would: with focus on it. */
+    const press = (control: HTMLElement) => {
+      control.focus();
+      fireEvent.click(control);
+    };
+
+    // Choosing a game takes the list, and the option that had focus, off the page.
+    fireEvent.click(trigger);
+    press(getByRole("button", { name: /^Call of Duty: Warzone/ }));
+    expect(onChoose).toHaveBeenLastCalledWith(warzone);
+    expect(games()).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+
+    fireEvent.click(trigger);
+    press(getByRole("button", { name: /^All games/ }));
+    expect(onChoose).toHaveBeenLastCalledWith(null);
+    expect(document.activeElement).toBe(trigger);
+
+    // So does closing it without choosing, by its button or by the backdrop behind a phone's sheet.
+    fireEvent.click(trigger);
+    press(getByRole("button", { name: "Close game list" }));
+    expect(games()).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+
+    fireEvent.click(trigger);
+    trigger.blur();
+    fireEvent.click(bar.querySelector(".rs-shelfbar-backdrop")!);
+    expect(games()).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+    expect(onChoose).toHaveBeenCalledTimes(2);
+  });
+
+  it("leaves focus where a press outside the list of games put it", () => {
+    const { getByRole, queryByRole, input } = renderBar();
+    fireEvent.click(getByRole("button", { name: /^Showing All games/ }));
+
+    input.focus();
+    fireEvent.pointerDown(input);
+    expect(queryByRole("group", { name: "Choose a game" })).toBeNull();
+    expect(document.activeElement).toBe(input);
   });
 
   it("writes counts in the switcher with thousands separators", () => {
