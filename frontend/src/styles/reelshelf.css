@@ -1716,13 +1716,18 @@ html:has(.rs-library-route) {
 
 .rs-bookcase {
   position: relative;
+  /* The uprights either side of the shelf, and the scroll buttons that stand a little way in from the
+     case's edges, over them. Together they say how much of each end of the shelf a button covers. */
+  --upright: 16px;
+  --scroll-button: 36px;
+  --scroll-button-inset: 6px;
 }
 
 .rs-bookcase-back {
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
-  border: 16px solid var(--case-upright);
+  border: var(--upright) solid var(--case-upright);
   border-top-width: 12px;
   border-bottom: 0;
   border-radius: var(--radius-lg) var(--radius-lg) 0 0;
@@ -1730,6 +1735,13 @@ html:has(.rs-library-route) {
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
+  /* The shelf keeps its own stacking order, so nothing on it (a lifted or focused spine, a dragged book)
+     can paint over the scroll buttons. */
+  isolation: isolate;
+  /* A book brought into view, pulled out or reached by keyboard, stops clear of the scroll buttons. */
+  scroll-padding-inline: calc(
+    var(--scroll-button-inset) + var(--scroll-button) - var(--upright) + 8px
+  );
 }
 
 .rs-bookcase-back::-webkit-scrollbar {
@@ -1761,7 +1773,7 @@ html:has(.rs-library-route) {
   z-index: 4;
   display: grid;
   place-items: center;
-  width: 36px;
+  width: var(--scroll-button);
   height: 56px;
   padding: 0;
   border: 1px solid var(--case-upright);
@@ -1781,11 +1793,11 @@ html:has(.rs-library-route) {
 }
 
 .rs-bookcase-scroll.left {
-  left: 6px;
+  left: var(--scroll-button-inset);
 }
 
 .rs-bookcase-scroll.right {
-  right: 6px;
+  right: var(--scroll-button-inset);
 }
 
 @keyframes rs-banner-in {
@@ -2422,9 +2434,11 @@ html:has(.rs-library-route) {
     margin-right: 16px;
   }
 
+  .rs-bookcase {
+    --upright: 0px;
+  }
+
   .rs-bookcase-back {
-    border-left: 0;
-    border-right: 0;
     border-top-width: 10px;
     border-radius: 0;
   }

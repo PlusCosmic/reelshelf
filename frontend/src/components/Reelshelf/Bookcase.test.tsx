@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { useState } from "react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { Bookcase } from "./Bookcase";
 import { bookHeight, tallestBook, type GameShelfItem } from "./reelshelf-model";
@@ -137,5 +138,187 @@ describe("Bookcase arranging", () => {
       key: "Delete",
     });
     expect(onRemoveBook).toHaveBeenCalledTimes(1);
+  });
+});
+
+/** A library around the shelf: somewhere else to put focus, and a banner whose button leaves with the book. */
+function Library({ pulledOut = null }: { pulledOut?: string | null }) {
+  const [selectedId, setSelectedId] = useState(pulledOut);
+  return (
+    <>
+      <button type="button">Elsewhere</button>
+      <Bookcase
+        shelf={shelf}
+        selectedId={selectedId}
+        onSelect={(game) => setSelectedId(game.id)}
+        onPutBack={() => setSelectedId(null)}
+        onAddGame={() => {}}
+      />
+      {selectedId ? (
+        <button type="button" onClick={() => setSelectedId(null)}>
+          Put it back
+        </button>
+      ) : null}
+    </>
+  );
+}
+
+const spineOf = (name: string) =>
+  document.querySelector<HTMLElement>(`.rs-book-spine[aria-label^="${name},"]`);
+const faceOut = () => screen.getByRole("button", { pressed: true });
+
+describe("Bookcase focus", () => {
+  it("keeps focus on a book as it is pulled out and put back, without scrolling to it", () => {
+    render(<Library />);
+    const focus = vi.spyOn(HTMLElement.prototype, "focus");
+
+    spineOf("Celeste")!.focus();
+    focus.mockClear();
+    fireEvent.click(spineOf("Celeste")!);
+    expect(faceOut().textContent).toBe("CelesteNo clips yet");
+    expect(document.activeElement).toBe(faceOut());
+    expect(focus).toHaveBeenLastCalledWith({ preventScroll: true });
+
+    fireEvent.click(faceOut());
+    expect(document.activeElement).toBe(spineOf("Celeste"));
+    expect(focus).toHaveBeenLastCalledWith({ preventScroll: true });
+    focus.mockRestore();
+  });
+
+  it("puts focus on the spine when a control that leaves with the book put it back", () => {
+    render(<Library pulledOut="doom" />);
+    const putBack = screen.getByRole("button", { name: "Put it back" });
+
+    putBack.focus();
+    fireEvent.click(putBack);
+    expect(putBack.isConnected).toBe(false);
+    expect(document.activeElement).toBe(spineOf("Doom"));
+  });
+
+  it("never takes focus from elsewhere, or from nowhere, when the pulled-out book changes", () => {
+    const props = { shelf, onSelect: () => {}, onPutBack: () => {} };
+    const view = render(
+      <>
+        <button type="button">Elsewhere</button>
+        <Bookcase {...props} selectedId="doom" />
+      </>,
+    );
+    const pullOut = (selectedId: string | null) =>
+      view.rerender(
+        <>
+          <button type="button">Elsewhere</button>
+          <Bookcase {...props} selectedId={selectedId} />
+        </>,
+      );
+    const elsewhere = screen.getByRole("button", { name: "Elsewhere" });
+
+    elsewhere.focus();
+    pullOut("apex");
+    pullOut(null);
+    expect(document.activeElement).toBe(elsewhere);
+
+    elsewhere.blur();
+    pullOut("celeste");
+    pullOut(null);
+    expect(document.activeElement).toBe(document.body);
+
+    // Focus on a book that isn't the one changing stays where it is.
+    spineOf("Celeste")!.focus();
+    pullOut("doom");
+    expect(document.activeElement).toBe(spineOf("Celeste"));
+
+    // And on one the page turns round without being asked, as the landing page's shelf does, it stays on
+    // that book.
+    pullOut("celeste");
+    expect(document.activeElement).toBe(faceOut());
+    pullOut("apex");
+    expect(document.activeElement).toBe(spineOf("Celeste"));
+  });
+});
+
+/**
+ * jsdom lays nothing out, so the shelf is given its measurements: everything on the row 100px wide, end to end
+ * after the row's 20px of padding, in a case `caseWidth` wide scrolled to `scrollLeft`.
+ */
+function layOut(
+  container: HTMLElement,
+  { caseWidth, scrollLeft }: { caseWidth: number; scrollLeft: number },
+) {
+  const back = container.querySelector<HTMLElement>(".rs-bookcase-back")!;
+  const row = container.querySelector<HTMLElement>(".rs-bookcase-row")!;
+  [...row.children].forEach((item, index) => {
+    Object.defineProperty(item, "offsetLeft", {
+      configurable: true,
+      value: 20 + index * 100,
+    });
+    Object.defineProperty(item, "offsetWidth", {
+      configurable: true,
+      value: 100,
+    });
+  });
+  Object.defineProperty(back, "clientWidth", {
+    configurable: true,
+    value: caseWidth,
+  });
+  Object.defineProperty(back, "scrollLeft", {
+    configurable: true,
+    writable: true,
+    value: scrollLeft,
+  });
+  fireEvent.scroll(back);
+}
+
+const scrollButton = (end: "left" | "right") =>
+  screen.queryByRole("button", { name: `Scroll the shelf ${end}` });
+
+describe("Bookcase scroll buttons", () => {
+  // Three books and Add a game: the last of them ends 420px along a row 440px long.
+  it("shows one only where something on the shelf is cut off, not where the row's padding runs past the case", () => {
+    const { container } = renderShelf(false);
+
+    layOut(container, { caseWidth: 421, scrollLeft: 0 });
+    expect(scrollButton("left")).toBeNull();
+    expect(scrollButton("right")).toBeNull();
+
+    // Scrolled as far as that shelf goes, the first book is still whole.
+    layOut(container, { caseWidth: 421, scrollLeft: 19 });
+    expect(scrollButton("left")).toBeNull();
+    expect(scrollButton("right")).toBeNull();
+
+    layOut(container, { caseWidth: 400, scrollLeft: 0 });
+    expect(scrollButton("left")).toBeNull();
+    expect(scrollButton("right")).not.toBeNull();
+
+    layOut(container, { caseWidth: 400, scrollLeft: 40 });
+    expect(scrollButton("left")).not.toBeNull();
+    expect(scrollButton("right")).toBeNull();
+  });
+
+  it("hands focus to the button at the other end when the focused one reaches its end of the shelf", () => {
+    const { container } = renderShelf(false);
+
+    layOut(container, { caseWidth: 300, scrollLeft: 0 });
+    scrollButton("right")!.focus();
+    layOut(container, { caseWidth: 300, scrollLeft: 140 });
+    expect(scrollButton("right")).toBeNull();
+    expect(document.activeElement).toBe(scrollButton("left"));
+
+    layOut(container, { caseWidth: 300, scrollLeft: 0 });
+    expect(document.activeElement).toBe(scrollButton("right"));
+  });
+
+  it("hands focus over even when the other button appears a moment later, as on a shelf barely too long", () => {
+    const { container } = renderShelf(false);
+
+    // The last item is cut off by 10px: the right button goes at 9px, the left one comes at 22px.
+    layOut(container, { caseWidth: 410, scrollLeft: 0 });
+    scrollButton("right")!.focus();
+    layOut(container, { caseWidth: 410, scrollLeft: 15 });
+    expect(scrollButton("right")).toBeNull();
+    expect(scrollButton("left")).toBeNull();
+    expect(document.activeElement).toBe(document.body);
+
+    layOut(container, { caseWidth: 410, scrollLeft: 30 });
+    expect(document.activeElement).toBe(scrollButton("left"));
   });
 });

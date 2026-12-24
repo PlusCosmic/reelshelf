@@ -7,6 +7,7 @@ import type {
   ReactNode,
 } from "react";
 import {
+  Component,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -86,6 +87,8 @@ type Drag = {
 /** An order being shown ahead of the shelf it was made from, until the shelf catches up. */
 type Arrangement = { ids: string[]; shelf: GameShelfItem[] };
 
+// The room kept either side of a book brought into view, where the stylesheet doesn't say.
+const SHELF_MARGIN = 24;
 // A pointer that moves less than this is a press, not a drag.
 const DRAG_SLOP = 6;
 // How close to either end of the case a dragged book starts scrolling the shelf.
@@ -136,6 +139,46 @@ const EASE = "cubic-bezier(0.2, 0.7, 0.2, 1)";
 
 function reducedMotion() {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+/**
+ * Calls `before` just ahead of each update reaching the page: the one moment an element the update is about
+ * to take away can still be seen holding focus. Only a class component is told when that moment comes.
+ */
+class BeforeUpdate extends Component<{ before: () => void }> {
+  getSnapshotBeforeUpdate() {
+    this.props.before();
+    return null;
+  }
+
+  // React asks for this alongside getSnapshotBeforeUpdate.
+  componentDidUpdate() {}
+
+  render() {
+    return null;
+  }
+}
+
+type ShelfEnd = "left" | "right";
+
+/** What held focus going into an update. */
+type FocusBefore = {
+  element: Element;
+  /** The book, or other thing on the shelf, it was on or inside. */
+  itemKey: string | null;
+  /** The scroll button it was, if it was one. */
+  scrollButton: ShelfEnd | null;
+};
+
+// How long a scroll button's focus waits for the one at the other end to appear.
+const HANDOVER_MS = 1000;
+
+/** The button to focus for whatever stands on the shelf under a key: the book itself, or the one in its slot. */
+function bookButton(item: HTMLElement | undefined) {
+  if (!item) return null;
+  return item.matches("button")
+    ? item
+    : item.querySelector<HTMLElement>("button");
 }
 
 type ArrangeHandlers = {
@@ -208,8 +251,11 @@ function Spine({
             onPointerEnter: (event: PointerEvent<HTMLElement>) =>
               onShowTip(event.currentTarget),
             onPointerLeave: onHideTip,
-            onFocus: (event: FocusEvent<HTMLElement>) =>
-              onShowTip(event.currentTarget),
+            // Keyboard focus only: focus that follows a clicked book back to its spine says nothing new.
+            onFocus: (event: FocusEvent<HTMLElement>) => {
+              if (event.currentTarget.matches(":focus-visible"))
+                onShowTip(event.currentTarget);
+            },
             onBlur: onHideTip,
             "aria-label": libraryCopy.bookcase.spine(
               game.name,
@@ -332,6 +378,10 @@ export function Bookcase({
   const backRef = useRef<HTMLDivElement>(null);
   const rowRef = useRef<HTMLDivElement>(null);
   const tipRef = useRef<HTMLDivElement>(null);
+  const scrollButtons = useRef<Record<ShelfEnd, HTMLButtonElement | null>>({
+    left: null,
+    right: null,
+  });
   const items = useRef(new Map<string, HTMLElement>());
   const offsets = useRef(new Map<string, number>());
   const [tip, setTip] = useState<Tip | null>(null);
@@ -445,17 +495,20 @@ export function Bookcase({
     moved?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [shownSelectedId, books, arranging, placeDragged]);
 
-  // Keep the pulled-out book wholly in view, on arrival and whenever another is chosen.
-  const firstScroll = useRef(true);
-  useLayoutEffect(() => {
+  /**
+   * Scrolls the shelf, and only the shelf, until something on it is wholly in view. The case's scroll padding
+   * is the room the scroll buttons take at either end, so it stops clear of them too.
+   */
+  const bringIntoView = useCallback((item: HTMLElement, smooth: boolean) => {
     const back = backRef.current;
-    const face = shownSelectedId
-      ? items.current.get(shownSelectedId)
-      : undefined;
-    if (!back || !face) return;
-    const margin = 24;
-    const start = face.offsetLeft - margin;
-    const end = face.offsetLeft + face.offsetWidth + margin;
+    if (!back) return;
+    const style = getComputedStyle(back);
+    const start =
+      item.offsetLeft - (parseFloat(style.scrollPaddingLeft) || SHELF_MARGIN);
+    const end =
+      item.offsetLeft +
+      item.offsetWidth +
+      (parseFloat(style.scrollPaddingRight) || SHELF_MARGIN);
     let target = back.scrollLeft;
     if (start < back.scrollLeft) target = start;
     else if (end > back.scrollLeft + back.clientWidth)
@@ -463,20 +516,107 @@ export function Bookcase({
     if (target !== back.scrollLeft)
       back.scrollTo({
         left: target,
-        behavior: firstScroll.current || reducedMotion() ? "auto" : "smooth",
+        behavior: smooth && !reducedMotion() ? "smooth" : "auto",
       });
-    firstScroll.current = false;
-  }, [shownSelectedId]);
+  }, []);
 
-  // Which ends of the shelf run past the case.
+  // Keep the pulled-out book wholly in view, on arrival and whenever another is chosen.
+  const firstScroll = useRef(true);
+  useLayoutEffect(() => {
+    const face = shownSelectedId
+      ? items.current.get(shownSelectedId)
+      : undefined;
+    if (!face) return;
+    bringIntoView(face, !firstScroll.current);
+    firstScroll.current = false;
+  }, [shownSelectedId, bringIntoView]);
+
+  // What has focus is noted going into every update, because an element taken off the page takes focus
+  // with it, to nowhere, and says nothing.
+  const focusBefore = useRef<FocusBefore | null>(null);
+  const noteFocus = useCallback(() => {
+    const element = document.activeElement;
+    focusBefore.current = null;
+    if (!element || element === document.body) return;
+    let itemKey: string | null = null;
+    if (rowRef.current?.contains(element))
+      for (const [key, item] of items.current)
+        if (item.contains(element)) {
+          itemKey = key;
+          break;
+        }
+    focusBefore.current = {
+      element,
+      itemKey,
+      scrollButton:
+        element === scrollButtons.current.left
+          ? "left"
+          : element === scrollButtons.current.right
+            ? "right"
+            : null,
+    };
+  }, []);
+
+  // When this update took the focused element away, focus goes on to what stands in its place: a book
+  // turned face-out or back to its spine keeps it, a scroll button that reached its end of the shelf hands
+  // it to the one at the other end, and a control elsewhere that left with the pulled-out book (the
+  // banner's, say) leaves it on that book. Focus anywhere else is never touched, and nothing scrolls.
+  const selectedBefore = useRef(shownSelectedId);
+  const handover = useRef<{ to: ShelfEnd; until: number } | null>(null);
+  useLayoutEffect(() => {
+    const before = focusBefore.current;
+    focusBefore.current = null;
+    const previousId = selectedBefore.current;
+    selectedBefore.current = shownSelectedId;
+    const nowhere =
+      !document.activeElement || document.activeElement === document.body;
+    if (!nowhere) {
+      handover.current = null;
+      return;
+    }
+
+    let target: HTMLElement | null = null;
+    if (before && !before.element.isConnected) {
+      if (before.itemKey !== null)
+        target = bookButton(items.current.get(before.itemKey));
+      else if (before.scrollButton)
+        // The other button may be a moment behind, while a short shelf is still sliding.
+        handover.current = {
+          to: before.scrollButton === "left" ? "right" : "left",
+          until: performance.now() + HANDOVER_MS,
+        };
+      else if (previousId !== shownSelectedId)
+        target = bookButton(
+          items.current.get(shownSelectedId ?? previousId ?? ""),
+        );
+    }
+    const waiting = handover.current;
+    if (!target && waiting) {
+      if (performance.now() > waiting.until) handover.current = null;
+      else target = scrollButtons.current[waiting.to];
+      if (target) handover.current = null;
+    }
+    target?.focus({ preventScroll: true });
+  });
+
+  // Which ends of the shelf have something cut off by the case. The row's padding running past it doesn't
+  // count: there is nothing more to scroll to.
   useEffect(() => {
     const back = backRef.current;
     if (!back) return;
-    const measure = () =>
-      setOverflow({
-        left: back.scrollLeft > 1,
-        right: back.scrollLeft + back.clientWidth < back.scrollWidth - 1,
-      });
+    const measure = () => {
+      const first = rowRef.current?.firstElementChild;
+      const last = rowRef.current?.lastElementChild;
+      const left =
+        first instanceof HTMLElement && first.offsetLeft < back.scrollLeft - 1;
+      const right =
+        last instanceof HTMLElement &&
+        last.offsetLeft + last.offsetWidth >
+          back.scrollLeft + back.clientWidth + 1;
+      setOverflow((shown) =>
+        shown.left === left && shown.right === right ? shown : { left, right },
+      );
+    };
     measure();
     const observer = new ResizeObserver(() => {
       measure();
@@ -689,18 +829,36 @@ export function Bookcase({
     },
   });
 
-  // The label lives outside the scrolling shelf, so neither end of the case can clip it.
+  // The label lives outside the scrolling shelf, so neither end of the case can clip it. It is placed by
+  // where the book stands on the shelf, not where a slide or a turn has it this instant.
   const showTip = (game: GameShelfItem) => (element: HTMLElement) => {
-    const box = caseRef.current?.getBoundingClientRect();
-    if (!box) return;
-    const rect = element.getBoundingClientRect();
+    const back = backRef.current;
+    const row = rowRef.current;
+    if (!back || !row) return;
     setTip({
       game,
-      left: rect.left + rect.width / 2 - box.left,
-      top: rect.top - box.top,
+      left:
+        row.offsetLeft +
+        element.offsetLeft +
+        element.offsetWidth / 2 -
+        back.scrollLeft,
+      top: row.offsetTop + element.offsetTop,
     });
   };
   const hideTip = () => setTip(null);
+  // The shelf scrolled. A book reached by keyboard is scrolled into view as it takes focus, and its label
+  // goes with it; a label the pointer brought up is over a different book now.
+  const moveTip = () => {
+    if (!tip) return;
+    const book = items.current.get(tip.game.id);
+    if (
+      book &&
+      book === document.activeElement &&
+      book.matches(":focus-visible")
+    )
+      showTip(tip.game)(book);
+    else hideTip();
+  };
 
   const openGhost = (ghost: TwitchGhost, element: HTMLElement) => {
     const box = caseRef.current?.getBoundingClientRect();
@@ -735,14 +893,25 @@ export function Bookcase({
       // now, so pulling a book out never changes its height.
       style={{ "--tallest-book": `${tallestBook}px` } as CSSProperties}
     >
+      <BeforeUpdate before={noteFocus} />
       <div
         className="rs-bookcase-back"
         role="region"
         aria-label={libraryCopy.bookcase.label}
         ref={backRef}
-        onScroll={hideTip}
+        onScroll={moveTip}
       >
-        <div className="rs-bookcase-row" ref={rowRef}>
+        <div
+          className="rs-bookcase-row"
+          ref={rowRef}
+          // The browser only scrolls to a book reached by keyboard when the case cuts it off; one standing
+          // under a scroll button needs moving clear as well.
+          onFocus={(event) => {
+            if (!event.target.matches(":focus-visible")) return;
+            for (const item of items.current.values())
+              if (item.contains(event.target)) return bringIntoView(item, true);
+          }}
+        >
           {books.map((game, index) =>
             arranging ? (
               <span
@@ -868,6 +1037,9 @@ export function Bookcase({
       {overflow.left ? (
         <button
           type="button"
+          ref={(element) => {
+            scrollButtons.current.left = element;
+          }}
           className="rs-bookcase-scroll left"
           onClick={() => scrollShelf(-1)}
           aria-label={libraryCopy.bookcase.scrollLeft}
@@ -878,6 +1050,9 @@ export function Bookcase({
       {overflow.right ? (
         <button
           type="button"
+          ref={(element) => {
+            scrollButtons.current.right = element;
+          }}
           className="rs-bookcase-scroll right"
           onClick={() => scrollShelf(1)}
           aria-label={libraryCopy.bookcase.scrollRight}
