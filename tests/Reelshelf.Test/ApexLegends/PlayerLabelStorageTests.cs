@@ -124,10 +124,11 @@ public class PlayerLabelStorageTests
             }
 
             Guid clipId = Guid.NewGuid();
+            DateTime originalLabelledAt = new(2026, 1, 15, 12, 30, 0, DateTimeKind.Utc);
             await connection.ExecuteAsync("INSERT INTO clip (id) VALUES (@ClipId)", new { ClipId = clipId });
             await connection.ExecuteAsync(
-                "INSERT INTO legend_detection_label (clip_id, player_legend) VALUES (@ClipId, 'Horizon')",
-                new { ClipId = clipId });
+                "INSERT INTO legend_detection_label (clip_id, player_legend, labelled_at) VALUES (@ClipId, 'Horizon', @LabelledAt)",
+                new { ClipId = clipId, LabelledAt = originalLabelledAt });
 
             Guid geminiRun = Guid.NewGuid();
             Guid openaiRun = Guid.NewGuid();
@@ -170,7 +171,17 @@ public class PlayerLabelStorageTests
             DateTime? legendLabelledAt = await connection.ExecuteScalarAsync<DateTime?>(
                 "SELECT legend_labelled_at FROM legend_detection_label WHERE clip_id = @ClipId",
                 new { ClipId = clipId });
-            Assert.NotNull(legendLabelledAt);
+            Assert.Equal(originalLabelledAt, legendLabelledAt);
+
+            // Inserts omitting legend_labelled_at after migration still default to now().
+            Guid clip2 = Guid.NewGuid();
+            await connection.ExecuteAsync("INSERT INTO clip (id) VALUES (@ClipId)", new { ClipId = clip2 });
+            await connection.ExecuteAsync(
+                "INSERT INTO legend_detection_label (clip_id, player_legend) VALUES (@ClipId, 'Wraith')",
+                new { ClipId = clip2 });
+            Assert.NotNull(await connection.ExecuteScalarAsync<DateTime?>(
+                "SELECT legend_labelled_at FROM legend_detection_label WHERE clip_id = @ClipId",
+                new { ClipId = clip2 }));
         }
         finally
         {

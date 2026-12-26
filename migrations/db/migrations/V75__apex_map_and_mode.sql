@@ -59,9 +59,12 @@ WHERE run.id = normalized.id
 
 -- Per-field confirmation timestamps on legend_detection_label let a clip's map or mode be labelled independently
 -- of its legend (NULL = not yet labelled for that field; 'unknown' = explicitly labelled as unknown).
--- legend_labelled_at defaults to now() so inserts from older containers still mark the legend as labelled.
+-- Add legend_labelled_at without a default first so existing rows are backfilled with their real labelled_at
+-- instead of the migration timestamp, then set DEFAULT now() so inserts from older containers during rollout
+-- still mark the legend as labelled. (During the brief rollout window, an old container updating a clip that a
+-- new container already gave a map/mode-only row would leave legend_labelled_at NULL.)
 ALTER TABLE legend_detection_label
-    ADD COLUMN IF NOT EXISTS legend_labelled_at timestamptz DEFAULT now(),
+    ADD COLUMN IF NOT EXISTS legend_labelled_at timestamptz,
     ADD COLUMN IF NOT EXISTS apex_map text,
     ADD COLUMN IF NOT EXISTS apex_map_labelled_at timestamptz,
     ADD COLUMN IF NOT EXISTS apex_mode text,
@@ -72,3 +75,6 @@ SET legend_labelled_at = labelled_at
 WHERE legend_labelled_at IS NULL
   AND apex_map_labelled_at IS NULL
   AND apex_mode_labelled_at IS NULL;
+
+ALTER TABLE legend_detection_label
+    ALTER COLUMN legend_labelled_at SET DEFAULT now();
