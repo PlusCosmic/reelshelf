@@ -6420,6 +6420,11 @@ legend.rs-appearance-label {
   font-variant-numeric: tabular-nums;
 }
 
+.rs-legend-context-meta {
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+
 .rs-legend-raw summary {
   color: var(--fg-soft);
   font-size: 13px;
@@ -6778,6 +6783,29 @@ legend.rs-appearance-label {
 
 .rs-baseline-hud.is-missing {
   background-image: none;
+}
+
+/* Full 16:9 frame thumbnail for map/mode baseline tiles (instead of the bottom-left HUD crop). */
+.rs-baseline-frame-tile {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border-radius: var(--radius);
+  background: var(--scrim);
+}
+
+.rs-eval-toolbar {
+  margin-bottom: 12px;
+}
+
+.rs-eval-miss-frame {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border-radius: var(--radius);
+  background: var(--scrim);
 }
 
 .rs-baseline-tile-meta {

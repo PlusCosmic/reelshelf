@@ -2,8 +2,16 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   archiveLegendRuns,
   clearLegendLabels,
+  clearLegendMapLabels,
+  clearLegendModeLabels,
+  fetchApexMaps,
+  fetchApexModes,
   fetchLegendBaseline,
+  setLegendMapLabels,
+  setLegendModeLabels,
   setLegendPlayerLabels,
+  type ApexContextLabel,
+  type ApexField,
   type LegendBaselineClip,
   type PlayerLabel,
   backfillLegendDetection,
@@ -119,10 +127,13 @@ export function useLegendCascade(
   });
 }
 
-export function useLegendEvalMisses(evalId: string | undefined) {
+export function useLegendEvalMisses(
+  evalId: string | undefined,
+  field: ApexField = "legend",
+) {
   return useQuery({
-    queryKey: [...evalsQueryKey, "misses", evalId ?? ""],
-    queryFn: () => fetchLegendEvalMisses(evalId!),
+    queryKey: [...evalsQueryKey, "misses", evalId ?? "", field],
+    queryFn: () => fetchLegendEvalMisses(evalId!, field),
     enabled: !!evalId,
     retry: false,
   });
@@ -169,29 +180,84 @@ export function useLegendBaseline(enabled = true) {
  * A change to many clips' labels on the baseline page: labels to set, and clips whose label to remove. Applied to
  * the cached baseline at once, so confirming a group never waits on the network, and rolled back if it fails.
  */
-export type BaselineLabelChange = {
-  set: PlayerLabel[];
-  clear: string[];
-};
+export type BaselineLabelChange =
+  | {
+      field: "legend";
+      set: PlayerLabel[];
+      clear: string[];
+    }
+  | {
+      field: "map";
+      set: ApexContextLabel[];
+      clear: string[];
+    }
+  | {
+      field: "mode";
+      set: ApexContextLabel[];
+      clear: string[];
+    };
 
 export function useChangeBaselineLabels() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async ({ set, clear }: BaselineLabelChange) => {
-      if (set.length > 0) await setLegendPlayerLabels(set);
-      if (clear.length > 0) await clearLegendLabels(clear);
+    mutationFn: async (change: BaselineLabelChange) => {
+      if (change.field === "map") {
+        if (change.set.length > 0) await setLegendMapLabels(change.set);
+        if (change.clear.length > 0) await clearLegendMapLabels(change.clear);
+      } else if (change.field === "mode") {
+        if (change.set.length > 0) await setLegendModeLabels(change.set);
+        if (change.clear.length > 0) await clearLegendModeLabels(change.clear);
+      } else {
+        if (change.set.length > 0) await setLegendPlayerLabels(change.set);
+        if (change.clear.length > 0) await clearLegendLabels(change.clear);
+      }
     },
-    onMutate: async ({ set, clear }: BaselineLabelChange) => {
+    onMutate: async (change: BaselineLabelChange) => {
       await queryClient.cancelQueries({ queryKey: baselineQueryKey });
       const previous =
         queryClient.getQueryData<LegendBaselineClip[]>(baselineQueryKey);
       const labelledAt = new Date();
-      const setById = new Map(set.map((label) => [label.clipId, label]));
-      const cleared = new Set(clear);
+      const cleared = new Set(change.clear);
       queryClient.setQueryData<LegendBaselineClip[]>(
         baselineQueryKey,
-        (clips) =>
-          clips?.map((clip) => {
+        (clips) => {
+          if (!clips) return clips;
+          if (change.field === "map") {
+            const setById = new Map(
+              change.set.map((label) => [label.clipId, label]),
+            );
+            return clips.map((clip) => {
+              const label = setById.get(clip.clipId);
+              if (label)
+                return {
+                  ...clip,
+                  mapLabel: { value: label.value, labelledAt },
+                };
+              return cleared.has(clip.clipId)
+                ? { ...clip, mapLabel: null }
+                : clip;
+            });
+          }
+          if (change.field === "mode") {
+            const setById = new Map(
+              change.set.map((label) => [label.clipId, label]),
+            );
+            return clips.map((clip) => {
+              const label = setById.get(clip.clipId);
+              if (label)
+                return {
+                  ...clip,
+                  modeLabel: { value: label.value, labelledAt },
+                };
+              return cleared.has(clip.clipId)
+                ? { ...clip, modeLabel: null }
+                : clip;
+            });
+          }
+          const setById = new Map(
+            change.set.map((label) => [label.clipId, label]),
+          );
+          return clips.map((clip) => {
             const label = setById.get(clip.clipId);
             if (label)
               return {
@@ -199,7 +265,8 @@ export function useChangeBaselineLabels() {
                 label: { playerLegend: label.playerLegend, labelledAt },
               };
             return cleared.has(clip.clipId) ? { ...clip, label: null } : clip;
-          }),
+          });
+        },
       );
       return { previous };
     },
@@ -236,6 +303,26 @@ export function useLegendNames(enabled = true) {
   });
 }
 
+export function useApexMaps(enabled = true) {
+  return useQuery({
+    queryKey: [...legendDetectionQueryKey, "maps"],
+    queryFn: fetchApexMaps,
+    enabled,
+    retry: false,
+    staleTime: Infinity,
+  });
+}
+
+export function useApexModes(enabled = true) {
+  return useQuery({
+    queryKey: [...legendDetectionQueryKey, "modes"],
+    queryFn: fetchApexModes,
+    enabled,
+    retry: false,
+    staleTime: Infinity,
+  });
+}
+
 export function useLegendReasoningEfforts(enabled = true) {
   return useQuery({
     queryKey: [...legendDetectionQueryKey, "reasoning-efforts"],
@@ -253,11 +340,16 @@ export function useSetLegendLabel() {
       clipId,
       playerLegend,
       teammateLegends,
+      apexMap,
+      apexMode,
     }: {
       clipId: string;
       playerLegend: string | null;
       teammateLegends: string[];
-    }) => setLegendLabel(clipId, playerLegend, teammateLegends),
+      apexMap?: string | null;
+      apexMode?: string | null;
+    }) =>
+      setLegendLabel(clipId, playerLegend, teammateLegends, apexMap, apexMode),
     onSuccess: invalidate,
   });
 }

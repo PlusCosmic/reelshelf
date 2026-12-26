@@ -45,6 +45,10 @@ import kotlinx.serialization.encoding.Encoder
  * @param playerName 
  * @param playerNameConfidence 
  * @param teammates 
+ * @param apexMap 
+ * @param apexMapConfidence 
+ * @param apexMode 
+ * @param apexModeConfidence 
  * @param rawResponse 
  * @param inputTokens 
  * @param cachedInputTokens 
@@ -105,6 +109,18 @@ data class LegendDetectionRun (
 
     @SerialName(value = "teammates")
     val teammates: kotlin.collections.List<DetectedTeammate>?,
+
+    @SerialName(value = "apex_map")
+    val apexMap: kotlin.String?,
+
+    @SerialName(value = "apex_map_confidence")
+    val apexMapConfidence: kotlin.Float?,
+
+    @SerialName(value = "apex_mode")
+    val apexMode: kotlin.String?,
+
+    @SerialName(value = "apex_mode_confidence")
+    val apexModeConfidence: kotlin.Float?,
 
     @SerialName(value = "raw_response")
     val rawResponse: kotlin.String?,

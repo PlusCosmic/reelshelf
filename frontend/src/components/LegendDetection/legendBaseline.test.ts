@@ -4,9 +4,12 @@ import {
   answerOf,
   buildGroups,
   cantTellKey,
+  confirmContextLabels,
   confirmLabels,
   matchLegends,
+  matchOptions,
   noResultKey,
+  unknownKey,
 } from "./legendBaseline";
 
 let next = 0;
@@ -15,6 +18,12 @@ function clip(
     label?: string | null;
     result?: string | null;
     confidence?: number;
+    mapLabel?: string;
+    mapResult?: string | null;
+    mapConfidence?: number;
+    modeLabel?: string;
+    modeResult?: string | null;
+    modeConfidence?: number;
   },
   id = `clip-${++next}`,
 ): LegendBaselineClip {
@@ -28,15 +37,29 @@ function clip(
       answer.label === undefined
         ? null
         : { playerLegend: answer.label, labelledAt: new Date(2026, 9, 1) },
+    mapLabel:
+      answer.mapLabel === undefined
+        ? null
+        : { value: answer.mapLabel, labelledAt: new Date(2026, 9, 2) },
+    modeLabel:
+      answer.modeLabel === undefined
+        ? null
+        : { value: answer.modeLabel, labelledAt: new Date(2026, 9, 2) },
     result:
-      answer.result === undefined
+      answer.result === undefined &&
+      answer.mapResult === undefined &&
+      answer.modeResult === undefined
         ? null
         : {
-            playerLegend: answer.result,
+            playerLegend: answer.result ?? null,
             confidence: answer.confidence ?? 0.95,
             provider: "openai",
             model: "gpt-6-luna",
             hudDetected: answer.result !== null,
+            apexMap: answer.mapResult ?? null,
+            apexMapConfidence: answer.mapConfidence ?? null,
+            apexMode: answer.modeResult ?? null,
+            apexModeConfidence: answer.modeConfidence ?? null,
           },
   };
 }
@@ -134,5 +157,68 @@ describe("matchLegends", () => {
     expect(matchLegends(legends, "ra")).toEqual(["Mirage", "Wraith"]);
     expect(matchLegends(legends, "re")).toEqual(["Revenant"]);
     expect(matchLegends(legends, "  ")).toEqual(legends);
+  });
+});
+
+describe("map and mode baseline fields", () => {
+  it("resolves map and mode independently from legend labels", () => {
+    const labelledLegendOnly = clip({
+      label: "Wraith",
+      mapResult: "worlds_edge",
+      mapConfidence: 0.88,
+      modeResult: "battle_royale_ranked",
+      modeConfidence: 0.93,
+    });
+    expect(answerOf(labelledLegendOnly, "map")).toEqual({
+      answer: "worlds_edge",
+      source: "result",
+      confidence: 0.88,
+    });
+    expect(answerOf(labelledLegendOnly, "mode")).toEqual({
+      answer: "battle_royale_ranked",
+      source: "result",
+      confidence: 0.93,
+    });
+    const groups = buildGroups([labelledLegendOnly], new Map(), false, "map");
+    expect(groups.map((g) => g.key)).toEqual(["worlds_edge"]);
+    expect(confirmContextLabels(groups[0])).toEqual([
+      { clipId: labelledLegendOnly.clipId, value: "worlds_edge" },
+    ]);
+  });
+
+  it("orders no-result and unknown first for map/mode and confirms unanswered clips as unknown", () => {
+    const noMap = clip({});
+    const unknownMap = clip({ mapResult: unknownKey, mapConfidence: 0.7 });
+    const olympus = clip({ mapResult: "olympus", mapConfidence: 0.91 });
+    const groups = buildGroups(
+      [olympus, unknownMap, noMap],
+      new Map(),
+      false,
+      "map",
+    );
+    expect(groups.map((g) => g.key)).toEqual([
+      noResultKey,
+      unknownKey,
+      "olympus",
+    ]);
+    expect(confirmContextLabels(groups[0])).toEqual([
+      { clipId: noMap.clipId, value: unknownKey },
+    ]);
+  });
+
+  it("matches formatted labels and raw keys in matchOptions", () => {
+    const maps = ["kings_canyon", "worlds_edge", "storm_point"];
+    const labels: Record<string, string> = {
+      kings_canyon: "Kings Canyon",
+      worlds_edge: "World's Edge",
+      storm_point: "Storm Point",
+    };
+    expect(matchOptions(maps, "edge", (k) => labels[k] ?? k)).toEqual([
+      "worlds_edge",
+    ]);
+    expect(matchOptions(maps, "kc", (k) => labels[k] ?? k)).toEqual([]);
+    expect(matchOptions(maps, "king", (k) => labels[k] ?? k)).toEqual([
+      "kings_canyon",
+    ]);
   });
 });

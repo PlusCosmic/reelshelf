@@ -178,3 +178,68 @@ public static class ApexLegendNames
         return new string(name.Where(char.IsLetter).ToArray()).ToLowerInvariant();
     }
 }
+
+/// <summary>
+/// Canonical Apex Legends map keys matching the <c>apex_map</c> criteria sent to Gemini Decisions.
+/// <c>unknown</c> is an explicit value (the map cannot be determined), distinct from <c>null</c> (not detected or
+/// not yet labelled).
+/// </summary>
+public static class ApexMapNames
+{
+    public const string Unknown = "unknown";
+
+    public static readonly IReadOnlyList<string> All =
+    [
+        "kings_canyon",
+        "worlds_edge",
+        "olympus",
+        "storm_point",
+        "broken_moon",
+        "e_district",
+        "firing_range",
+        "mixtape_or_other",
+        Unknown
+    ];
+
+    public static string? Canonicalize(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return null;
+        }
+
+        string normalized = name.Trim().ToLowerInvariant();
+        return All.FirstOrDefault(map => map == normalized);
+    }
+}
+
+/// <summary>
+/// Canonical Apex Legends mode keys matching the <c>apex_mode</c> criteria sent to Gemini Decisions.
+/// <c>unknown</c> is an explicit value (the mode cannot be determined), distinct from <c>null</c> (not detected or
+/// not yet labelled).
+/// </summary>
+public static class ApexModeNames
+{
+    public const string Unknown = "unknown";
+
+    public static readonly IReadOnlyList<string> All =
+    [
+        "battle_royale_ranked",
+        "battle_royale_pubs",
+        "mixtape_or_ltm",
+        "firing_range",
+        "lobby_or_menu",
+        Unknown
+    ];
+
+    public static string? Canonicalize(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return null;
+        }
+
+        string normalized = name.Trim().ToLowerInvariant();
+        return All.FirstOrDefault(mode => mode == normalized);
+    }
+}

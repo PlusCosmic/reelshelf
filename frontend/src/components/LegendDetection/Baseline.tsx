@@ -4,11 +4,20 @@ import { IconExternalLink } from "@tabler/icons-react";
 import { Button, Input } from "@pluscosmic/ui";
 import { formatDate } from "@/components/Reelshelf/reelshelf-model";
 import { legendDetectionCopy } from "@/copy/legendDetection";
-import { legendReferenceSheetUrl } from "@/shared/services/legendDetection";
-import { formatConfidence } from "./legendReview";
+import {
+  legendReferenceSheetUrl,
+  type ApexField,
+} from "@/shared/services/legendDetection";
+import {
+  formatApexMap,
+  formatApexMode,
+  formatConfidence,
+} from "./legendReview";
 import {
   lowConfidenceBelow,
   matchLegends,
+  matchOptions,
+  unknownKey,
   type BaselineTile,
 } from "./legendBaseline";
 
@@ -73,17 +82,30 @@ export function HudCrop({
   );
 }
 
-export function answerLabel(answer: string | null) {
+export function answerLabel(
+  answer: string | null,
+  field: ApexField = "legend",
+) {
+  if (field === "map")
+    return answer
+      ? (formatApexMap(answer) ?? answer)
+      : legendDetectionCopy.unknown;
+  if (field === "mode")
+    return answer
+      ? (formatApexMode(answer) ?? answer)
+      : legendDetectionCopy.unknown;
   return answer ?? legendDetectionCopy.cantTell;
 }
 
-/** One clip in a group. Hovering steps through its frames, in case the first shows a spectated teammate. */
+/** One clip in a group. Hovering steps through its frames, in case the first shows a spectated teammate or menu. */
 export function BaselineTileButton({
   tile,
+  field = "legend",
   selected,
   onSelect,
 }: {
   tile: BaselineTile;
+  field?: ApexField;
   selected: boolean;
   onSelect: () => void;
 }) {
@@ -108,13 +130,15 @@ export function BaselineTileButton({
   ]
     .filter(Boolean)
     .join(" ");
+  const src = frames[hovering ? frame : 0];
+  const labelText = answerLabel(tile.answer, field);
   return (
     <button
       type="button"
       className={classes}
       data-baseline-clip={tile.clip.clipId}
       aria-current={selected ? "true" : undefined}
-      aria-label={copy.tile.label(tile.clip.title, answerLabel(tile.answer))}
+      aria-label={copy.tile.label(tile.clip.title, labelText)}
       onClick={onSelect}
       onMouseEnter={() => setHovering(true)}
       onMouseLeave={() => {
@@ -123,14 +147,29 @@ export function BaselineTileButton({
       }}
     >
       {frames.length > 0 ? (
-        <HudCrop src={frames[hovering ? frame : 0]} />
+        field === "legend" ? (
+          <HudCrop src={src} />
+        ) : (
+          <img
+            className="rs-baseline-frame-tile"
+            src={src}
+            alt=""
+            loading="lazy"
+          />
+        )
       ) : (
-        <span className="rs-baseline-hud is-missing" />
+        <span
+          className={
+            field === "legend"
+              ? "rs-baseline-hud is-missing"
+              : "rs-baseline-frame-tile is-missing"
+          }
+        />
       )}
       <span className="rs-baseline-tile-meta">
         <span className="rs-baseline-tile-answer">
           {tile.moved ? "→ " : ""}
-          {answerLabel(tile.answer)}
+          {labelText}
         </span>
         <span className={`rs-baseline-tile-confidence${low ? " low" : ""}`}>
           {tile.confirmed
@@ -204,10 +243,70 @@ export function LegendPicker({
   );
 }
 
-/** The selected clip: its close-up and full frame, every frame to step through, and its answer to change. */
+/** Picks a map or mode by typing a few letters: Enter takes the first match, Escape gives up. */
+export function ContextPicker({
+  field,
+  options,
+  onPick,
+  onCancel,
+}: {
+  field: "map" | "mode";
+  options: string[];
+  onPick: (value: string) => void;
+  onCancel: () => void;
+}) {
+  const [query, setQuery] = useState("");
+  const format = (key: string) => answerLabel(key, field);
+  const matches = matchOptions(options, query, format);
+  return (
+    <div className="rs-baseline-picker">
+      <label className="rs-baseline-picker-label">
+        <span className="rs-meta">{copy.picker.hint}</span>
+        <Input
+          autoFocus
+          value={query}
+          placeholder={
+            field === "map"
+              ? copy.picker.mapPlaceholder
+              : copy.picker.modePlaceholder
+          }
+          aria-label={
+            field === "map" ? copy.picker.mapLabel : copy.picker.modeLabel
+          }
+          onChange={(event) => setQuery(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") {
+              event.preventDefault();
+              onCancel();
+            } else if (event.key === "Enter") {
+              event.preventDefault();
+              if (matches.length > 0) onPick(matches[0]);
+            }
+          }}
+        />
+      </label>
+      <div className="rs-baseline-picker-options">
+        {matches.map((option, index) => (
+          <button
+            key={option}
+            type="button"
+            className={`rs-baseline-picker-option${index === 0 && query ? " first" : ""}`}
+            onClick={() => onPick(option)}
+          >
+            {format(option)}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** The selected clip: its close-up (for legends) and full frame, every frame to step through, and its answer to change. */
 export function BaselinePanel({
   tile,
+  field = "legend",
   legends,
+  options = [],
   frame,
   onFrame,
   picking,
@@ -216,26 +315,36 @@ export function BaselinePanel({
   onCancelPicking,
 }: {
   tile: BaselineTile;
+  field?: ApexField;
   legends: string[];
+  options?: string[];
   frame: number;
   onFrame: (frame: number) => void;
   picking: boolean;
   onStartPicking: () => void;
-  onPick: (legend: string | null) => void;
+  onPick: (value: string | null) => void;
   onCancelPicking: () => void;
 }) {
   const { clip } = tile;
   const src = clip.frameUrls[frame] ?? clip.frameUrls[0];
+  const savedDate =
+    field === "map"
+      ? clip.mapLabel?.labelledAt
+      : field === "mode"
+        ? clip.modeLabel?.labelledAt
+        : clip.label?.labelledAt;
   const source =
-    tile.source === "label"
-      ? copy.panel.labelled(formatDate(clip.label!.labelledAt))
-      : tile.source === "result"
+    tile.source === "label" && savedDate
+      ? copy.panel.labelled(formatDate(savedDate))
+      : tile.source === "result" && clip.result
         ? copy.panel.currentResult(
-            clip.result!.model,
+            clip.result.model,
             tile.confidence !== null ? formatConfidence(tile.confidence) : null,
-            clip.result!.hudDetected === false,
+            field === "legend" && clip.result.hudDetected === false,
           )
-        : copy.panel.noResult;
+        : field === "legend"
+          ? copy.panel.noResult
+          : copy.panel.noContextResult(field);
   return (
     <aside className="rs-baseline-panel" aria-label={copy.panel.label}>
       <div className="rs-baseline-panel-heading">
@@ -257,7 +366,7 @@ export function BaselinePanel({
       </div>
       {src ? (
         <>
-          <HudCrop src={src} className="large" />
+          {field === "legend" ? <HudCrop src={src} className="large" /> : null}
           <img className="rs-baseline-panel-frame" src={src} alt="" />
         </>
       ) : null}
@@ -277,25 +386,46 @@ export function BaselinePanel({
         ))}
       </div>
       <div className="rs-baseline-answer">
-        <LegendPortrait legend={tile.answer} legends={legends} size={48} />
+        {field === "legend" ? (
+          <LegendPortrait legend={tile.answer} legends={legends} size={48} />
+        ) : null}
         <div>
           <div className="rs-eyebrow">{copy.panel.answer}</div>
           <div className="rs-baseline-answer-name">
-            {answerLabel(tile.answer)}
+            {answerLabel(tile.answer, field)}
           </div>
           <div className="rs-meta">{source}</div>
         </div>
       </div>
       {picking ? (
-        <LegendPicker
-          legends={legends}
-          onPick={onPick}
-          onCancel={onCancelPicking}
-        />
+        field === "legend" ? (
+          <LegendPicker
+            legends={legends}
+            onPick={onPick}
+            onCancel={onCancelPicking}
+          />
+        ) : (
+          <ContextPicker
+            field={field}
+            options={options}
+            onPick={onPick}
+            onCancel={onCancelPicking}
+          />
+        )
       ) : (
         <div className="rs-baseline-actions">
-          <Button onClick={onStartPicking}>{copy.panel.changeLegend}</Button>
-          <Button onClick={() => onPick(null)}>{copy.panel.cantTell}</Button>
+          <Button onClick={onStartPicking}>
+            {field === "map"
+              ? copy.panel.changeMap
+              : field === "mode"
+                ? copy.panel.changeMode
+                : copy.panel.changeLegend}
+          </Button>
+          <Button
+            onClick={() => onPick(field === "legend" ? null : unknownKey)}
+          >
+            {field === "legend" ? copy.panel.cantTell : copy.panel.unknown}
+          </Button>
         </div>
       )}
       <p className="rs-meta rs-baseline-panel-note">{copy.panel.note}</p>

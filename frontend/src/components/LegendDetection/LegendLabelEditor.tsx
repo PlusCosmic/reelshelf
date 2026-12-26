@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { Badge, Button, Select, type SelectOption } from "@pluscosmic/ui";
 import {
+  useApexMaps,
+  useApexModes,
   useDeleteLegendLabel,
   useLegendNames,
   useSetLegendLabel,
@@ -10,15 +12,21 @@ import type {
   LegendDetectionRun,
 } from "@/shared/services/legendDetection";
 import { legendDetectionCopy } from "@/copy/legendDetection";
-import { labelFromRun, labelVerdict } from "./legendReview";
+import {
+  formatApexMap,
+  formatApexMode,
+  labelFromRun,
+  labelVerdict,
+} from "./legendReview";
 
 const copy = legendDetectionCopy.label;
 
 const none = "__none";
+const unlabelled = "__unlabelled";
 
 /**
- * The legends actually in the clip, which every run is scored against. Starts from the saved label, or the
- * shown run's answer when there isn't one, so confirming a correct result is one click.
+ * The legends, map and mode actually in the clip, which every run is scored against. Starts from the saved label,
+ * or the shown run's answer when there isn't one, so confirming a correct result is one click.
  */
 export function LegendLabelEditor({
   clip,
@@ -28,21 +36,35 @@ export function LegendLabelEditor({
   run: LegendDetectionRun | undefined;
 }) {
   const legends = useLegendNames();
+  const maps = useApexMaps();
+  const modes = useApexModes();
   const setLabel = useSetLegendLabel();
   const clearLabel = useDeleteLegendLabel();
   const succeededRun = run?.status === "succeeded" ? run : undefined;
-  const initial = clip.label ??
-    (succeededRun ? labelFromRun(succeededRun) : null) ?? {
-      playerLegend: null,
-      teammateLegends: [],
-    };
-  const [player, setPlayer] = useState(initial.playerLegend ?? none);
+  const runLabel = succeededRun ? labelFromRun(succeededRun) : null;
+  const legendInitial =
+    clip.label && clip.label.legendLabelled !== false
+      ? clip.label
+      : (runLabel ?? {
+          playerLegend: null,
+          teammateLegends: [],
+        });
+  const initialMap = clip.label?.apexMapLabelledAt
+    ? (clip.label.apexMap ?? unlabelled)
+    : (runLabel?.apexMap ?? unlabelled);
+  const initialMode = clip.label?.apexModeLabelledAt
+    ? (clip.label.apexMode ?? unlabelled)
+    : (runLabel?.apexMode ?? unlabelled);
+
+  const [player, setPlayer] = useState(legendInitial.playerLegend ?? none);
   const [teammateOne, setTeammateOne] = useState(
-    initial.teammateLegends[0] ?? none,
+    legendInitial.teammateLegends[0] ?? none,
   );
   const [teammateTwo, setTeammateTwo] = useState(
-    initial.teammateLegends[1] ?? none,
+    legendInitial.teammateLegends[1] ?? none,
   );
+  const [apexMap, setApexMap] = useState(initialMap);
+  const [apexMode, setApexMode] = useState(initialMode);
 
   const legendOptions: SelectOption[] = (legends.data ?? []).map((legend) => ({
     value: legend,
@@ -53,11 +75,36 @@ export function LegendLabelEditor({
     ...legendOptions,
   ];
   const teammateOptions = [{ value: none, label: copy.none }, ...legendOptions];
+  const mapOptions: SelectOption[] = [
+    { value: unlabelled, label: copy.notLabelledOption },
+    ...(maps.data ?? []).map((key) => ({
+      value: key,
+      label: formatApexMap(key) ?? key,
+    })),
+  ];
+  const modeOptions: SelectOption[] = [
+    { value: unlabelled, label: copy.notLabelledOption },
+    ...(modes.data ?? []).map((key) => ({
+      value: key,
+      label: formatApexMode(key) ?? key,
+    })),
+  ];
   const verdict = labelVerdict(succeededRun ?? null, clip.label);
   const pending = setLabel.isPending || clearLabel.isPending;
 
-  function save(playerLegend: string | null, teammateLegends: string[]) {
-    setLabel.mutate({ clipId: clip.clipId, playerLegend, teammateLegends });
+  function save(
+    playerLegend: string | null,
+    teammateLegends: string[],
+    nextMap: string | null,
+    nextMode: string | null,
+  ) {
+    setLabel.mutate({
+      clipId: clip.clipId,
+      playerLegend,
+      teammateLegends,
+      apexMap: nextMap,
+      apexMode: nextMode,
+    });
   }
 
   return (
@@ -100,6 +147,24 @@ export function LegendLabelEditor({
             onValueChange={setTeammateTwo}
           />
         </label>
+        <label>
+          <span className="rs-meta">{copy.map}</span>
+          <Select
+            aria-label={copy.clipMap}
+            options={mapOptions}
+            value={apexMap}
+            onValueChange={setApexMap}
+          />
+        </label>
+        <label>
+          <span className="rs-meta">{copy.mode}</span>
+          <Select
+            aria-label={copy.clipMode}
+            options={modeOptions}
+            value={apexMode}
+            onValueChange={setApexMode}
+          />
+        </label>
       </div>
       <div className="rs-legend-label-actions">
         {succeededRun ? (
@@ -109,7 +174,18 @@ export function LegendLabelEditor({
             disabled={pending}
             onClick={() => {
               const detected = labelFromRun(succeededRun);
-              save(detected.playerLegend, detected.teammateLegends);
+              save(
+                detected.playerLegend,
+                detected.teammateLegends,
+                detected.apexMap ??
+                  (clip.label?.apexMapLabelledAt
+                    ? (clip.label.apexMap ?? null)
+                    : null),
+                detected.apexMode ??
+                  (clip.label?.apexModeLabelledAt
+                    ? (clip.label.apexMode ?? null)
+                    : null),
+              );
             }}
             title={copy.markCorrectTitle}
           >
@@ -118,11 +194,15 @@ export function LegendLabelEditor({
         ) : null}
         <Button
           size="sm"
-          disabled={pending || legends.isLoading}
+          disabled={
+            pending || legends.isLoading || maps.isLoading || modes.isLoading
+          }
           onClick={() =>
             save(
               player === none ? null : player,
               [teammateOne, teammateTwo].filter((legend) => legend !== none),
+              apexMap === unlabelled ? null : apexMap,
+              apexMode === unlabelled ? null : apexMode,
             )
           }
         >

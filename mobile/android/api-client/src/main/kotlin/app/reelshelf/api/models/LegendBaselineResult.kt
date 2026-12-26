@@ -33,6 +33,10 @@ import kotlinx.serialization.encoding.Encoder
  * @param provider 
  * @param model 
  * @param hudDetected 
+ * @param apexMap 
+ * @param apexMapConfidence 
+ * @param apexMode 
+ * @param apexModeConfidence 
  */
 @Serializable
 
@@ -51,7 +55,19 @@ data class LegendBaselineResult (
     val model: kotlin.String,
 
     @SerialName(value = "hud_detected")
-    val hudDetected: kotlin.Boolean?
+    val hudDetected: kotlin.Boolean?,
+
+    @SerialName(value = "apex_map")
+    val apexMap: kotlin.String? = null,
+
+    @SerialName(value = "apex_map_confidence")
+    val apexMapConfidence: kotlin.Float? = null,
+
+    @SerialName(value = "apex_mode")
+    val apexMode: kotlin.String? = null,
+
+    @SerialName(value = "apex_mode_confidence")
+    val apexModeConfidence: kotlin.Float? = null
 
 ) {
 

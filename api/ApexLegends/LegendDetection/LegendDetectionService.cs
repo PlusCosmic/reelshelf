@@ -186,6 +186,8 @@ public class LegendDetectionService(
                     mediaUrls.DetectionFrames(video),
                     row.PlayerLegend,
                     row.TeammateLegends.ToList(),
+                    row.ApexMap,
+                    row.ApexMode,
                     row.LabelledAt);
             })
             .ToList();
@@ -226,14 +228,15 @@ public class LegendDetectionService(
         return new LegendCascade(options.CurrentValue.EscalateBelow, clips);
     }
 
-    public async Task<List<LegendEvalMiss>> GetEvalMissesAsync(Guid evalId)
+    public async Task<List<LegendEvalMiss>> GetEvalMissesAsync(Guid evalId, string? field = null)
     {
         if (!await statements.EvalExistsAsync(evalId))
         {
             throw new NotFoundException("Eval", evalId);
         }
 
-        return (await statements.GetEvalMissesAsync(evalId))
+        string normalizedField = NormalizeEvalMissField(field);
+        return (await statements.GetEvalMissesAsync(evalId, normalizedField))
             .Select(row => new LegendEvalMiss(
                 row.RunId,
                 row.ClipId,
@@ -244,8 +247,30 @@ public class LegendDetectionService(
                 row.PlayerLegendConfidence,
                 row.HudDetected,
                 row.Error,
-                row.LabelLegend))
+                row.LabelLegend,
+                row.ApexMap,
+                row.ApexMapConfidence,
+                row.LabelApexMap,
+                row.ApexMode,
+                row.ApexModeConfidence,
+                row.LabelApexMode))
             .ToList();
+    }
+
+    private static string NormalizeEvalMissField(string? field)
+    {
+        if (string.IsNullOrWhiteSpace(field))
+        {
+            return "legend";
+        }
+
+        return field.Trim().ToLowerInvariant() switch
+        {
+            "legend" => "legend",
+            "map" => "map",
+            "mode" => "mode",
+            _ => throw new BadRequestException($"Unknown eval miss field '{field}'; expected legend, map, or mode")
+        };
     }
 
     public async Task DeleteEvalAsync(Guid evalId)
@@ -336,15 +361,30 @@ public class LegendDetectionService(
                 (int)(latest?.RunCount ?? 0),
                 label is null
                     ? null
-                    : new LegendDetectionLabel(label.PlayerLegend, label.TeammateLegends.ToList(), label.LabelledAt));
+                    : new LegendDetectionLabel(
+                        label.PlayerLegend,
+                        label.TeammateLegends.ToList(),
+                        label.LabelledAt,
+                        label.LegendLabelledAt is not null,
+                        label.ApexMap,
+                        label.ApexMapLabelledAt,
+                        label.ApexMode,
+                        label.ApexModeLabelledAt));
         }).ToList();
     }
 
     /// <summary>
-    /// Records the legends actually in a clip. Names are matched to the reference sheet's spelling; a null player
-    /// legend means the owner's legend can't be identified from the clip.
+    /// Records the legends (and optionally map and mode) actually in a clip. Names are matched to the canonical
+    /// lists; a null player legend means the owner's legend can't be identified, while null map/mode means not yet
+    /// labelled for that field.
     /// </summary>
-    public async Task SetLabelAsync(Guid clipId, string? playerLegend, List<string> teammateLegends, Guid labelledBy)
+    public async Task SetLabelAsync(
+        Guid clipId,
+        string? playerLegend,
+        List<string> teammateLegends,
+        Guid labelledBy,
+        string? apexMap = null,
+        string? apexMode = null)
     {
         if (teammateLegends.Count > 2)
         {
@@ -353,14 +393,16 @@ public class LegendDetectionService(
 
         string? player = playerLegend is null ? null : CanonicalLegend(playerLegend);
         string[] teammates = teammateLegends.Select(CanonicalLegend).ToArray();
+        string? map = string.IsNullOrWhiteSpace(apexMap) ? null : CanonicalMap(apexMap);
+        string? mode = string.IsNullOrWhiteSpace(apexMode) ? null : CanonicalMode(apexMode);
         _ = await clipsStatements.GetClipById(clipId) ?? throw new NotFoundException("Clip", clipId);
-        await statements.SetLabelAsync(clipId, player, teammates, labelledBy);
+        await statements.SetLabelAsync(clipId, player, teammates, labelledBy, map, mode);
     }
 
     /// <summary>
-    /// Every Apex Legends clip with what the baseline page needs to confirm its owner's legend: its saved label,
-    /// and the result Reelshelf currently uses for it (the latest succeeded run), which stands in until the clip
-    /// is labelled.
+    /// Every Apex Legends clip with what the baseline page needs to confirm its owner's legend, map, and mode:
+    /// its saved per-field labels, and the result Reelshelf currently uses for it (the latest succeeded run),
+    /// which stands in until the clip is labelled.
     /// </summary>
     public async Task<List<LegendBaselineClip>> GetBaselineAsync()
     {
@@ -387,11 +429,27 @@ public class LegendDetectionService(
                 clip.OwnerName,
                 clip.CreatedAt,
                 mediaUrls.DetectionFrames(clip.ToVideoRef()),
-                label is null ? null : new LegendBaselineLabel(label.PlayerLegend, label.LabelledAt),
+                label?.LegendLabelledAt is { } legendLabelledAt
+                    ? new LegendBaselineLabel(label.PlayerLegend, legendLabelledAt)
+                    : null,
                 result is null
                     ? null
-                    : new LegendBaselineResult(result.PlayerLegend, result.PlayerLegendConfidence, result.Provider,
-                        result.Model, result.HudDetected));
+                    : new LegendBaselineResult(
+                        result.PlayerLegend,
+                        result.PlayerLegendConfidence,
+                        result.Provider,
+                        result.Model,
+                        result.HudDetected,
+                        result.ApexMap,
+                        result.ApexMapConfidence,
+                        result.ApexMode,
+                        result.ApexModeConfidence),
+                label?.ApexMapLabelledAt is { } mapLabelledAt && label.ApexMap is not null
+                    ? new ApexContextBaselineLabel(label.ApexMap, mapLabelledAt)
+                    : null,
+                label?.ApexModeLabelledAt is { } modeLabelledAt && label.ApexMode is not null
+                    ? new ApexContextBaselineLabel(label.ApexMode, modeLabelledAt)
+                    : null);
         }).ToList();
     }
 
@@ -426,7 +484,7 @@ public class LegendDetectionService(
             distinct.Select(label => label.ClipId).ToArray(), legends, labelledBy);
     }
 
-    /// <summary>Removes the labels of many clips at once. Returns how many there were.</summary>
+    /// <summary>Removes the legend labels of many clips at once. Returns how many there were.</summary>
     public async Task<int> ClearLabelsAsync(List<Guid> clipIds)
     {
         if (clipIds.Count > MaxLabelsPerRequest)
@@ -435,6 +493,70 @@ public class LegendDetectionService(
         }
 
         return clipIds.Count == 0 ? 0 : await statements.DeleteLabelsAsync(clipIds.Distinct().ToArray());
+    }
+
+    /// <summary>Records the Apex map label on many clips at once. Returns how many labels were written.</summary>
+    public async Task<int> SetMapLabelsAsync(List<ApexContextLabel> labels, Guid labelledBy)
+    {
+        if (labels.Count > MaxLabelsPerRequest)
+        {
+            throw new BadRequestException($"At most {MaxLabelsPerRequest} labels can be set at once");
+        }
+
+        List<ApexContextLabel> distinct = labels
+            .GroupBy(label => label.ClipId)
+            .Select(group => group.Last())
+            .ToList();
+        if (distinct.Count == 0)
+        {
+            return 0;
+        }
+
+        string[] maps = distinct.Select(label => CanonicalMap(label.Value)).ToArray();
+        return await statements.SetMapLabelsAsync(
+            distinct.Select(label => label.ClipId).ToArray(), maps, labelledBy);
+    }
+
+    public async Task<int> ClearMapLabelsAsync(List<Guid> clipIds)
+    {
+        if (clipIds.Count > MaxLabelsPerRequest)
+        {
+            throw new BadRequestException($"At most {MaxLabelsPerRequest} labels can be cleared at once");
+        }
+
+        return clipIds.Count == 0 ? 0 : await statements.ClearMapLabelsAsync(clipIds.Distinct().ToArray());
+    }
+
+    /// <summary>Records the Apex mode label on many clips at once. Returns how many labels were written.</summary>
+    public async Task<int> SetModeLabelsAsync(List<ApexContextLabel> labels, Guid labelledBy)
+    {
+        if (labels.Count > MaxLabelsPerRequest)
+        {
+            throw new BadRequestException($"At most {MaxLabelsPerRequest} labels can be set at once");
+        }
+
+        List<ApexContextLabel> distinct = labels
+            .GroupBy(label => label.ClipId)
+            .Select(group => group.Last())
+            .ToList();
+        if (distinct.Count == 0)
+        {
+            return 0;
+        }
+
+        string[] modes = distinct.Select(label => CanonicalMode(label.Value)).ToArray();
+        return await statements.SetModeLabelsAsync(
+            distinct.Select(label => label.ClipId).ToArray(), modes, labelledBy);
+    }
+
+    public async Task<int> ClearModeLabelsAsync(List<Guid> clipIds)
+    {
+        if (clipIds.Count > MaxLabelsPerRequest)
+        {
+            throw new BadRequestException($"At most {MaxLabelsPerRequest} labels can be cleared at once");
+        }
+
+        return clipIds.Count == 0 ? 0 : await statements.ClearModeLabelsAsync(clipIds.Distinct().ToArray());
     }
 
     public async Task DeleteLabelAsync(Guid clipId)
@@ -446,6 +568,18 @@ public class LegendDetectionService(
     {
         return ApexLegendNames.Canonicalize(legend)
                ?? throw new BadRequestException($"'{legend}' is not a legend on the reference sheet");
+    }
+
+    private static string CanonicalMap(string map)
+    {
+        return ApexMapNames.Canonicalize(map)
+               ?? throw new BadRequestException($"'{map}' is not a recognized Apex Legends map");
+    }
+
+    private static string CanonicalMode(string mode)
+    {
+        return ApexModeNames.Canonicalize(mode)
+               ?? throw new BadRequestException($"'{mode}' is not a recognized Apex Legends mode");
     }
 
     public async Task<List<LegendDetectionUsage>> GetUsageAsync()
@@ -468,6 +602,10 @@ public class LegendDetectionService(
                 (int)row.SquadLabelled,
                 (int)row.TeammatesCorrect,
                 (int)row.ConfidentMistakes,
+                (int)row.MapLabelled,
+                (int)row.MapCorrect,
+                (int)row.ModeLabelled,
+                (int)row.ModeCorrect,
                 row.ArchivedAt))
             .ToList();
     }

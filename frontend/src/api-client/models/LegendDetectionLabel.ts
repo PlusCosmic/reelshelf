@@ -37,6 +37,36 @@ export interface LegendDetectionLabel {
    * @memberof LegendDetectionLabel
    */
   labelledAt: Date;
+  /**
+   *
+   * @type {boolean}
+   * @memberof LegendDetectionLabel
+   */
+  legendLabelled?: boolean;
+  /**
+   *
+   * @type {string}
+   * @memberof LegendDetectionLabel
+   */
+  apexMap?: string | null;
+  /**
+   *
+   * @type {Date}
+   * @memberof LegendDetectionLabel
+   */
+  apexMapLabelledAt?: Date | null;
+  /**
+   *
+   * @type {string}
+   * @memberof LegendDetectionLabel
+   */
+  apexMode?: string | null;
+  /**
+   *
+   * @type {Date}
+   * @memberof LegendDetectionLabel
+   */
+  apexModeLabelledAt?: Date | null;
 }
 
 /**
@@ -69,6 +99,18 @@ export function LegendDetectionLabelFromJSONTyped(
     playerLegend: json["player_legend"],
     teammateLegends: json["teammate_legends"],
     labelledAt: new Date(json["labelled_at"]),
+    legendLabelled:
+      json["legend_labelled"] == null ? undefined : json["legend_labelled"],
+    apexMap: json["apex_map"] == null ? undefined : json["apex_map"],
+    apexMapLabelledAt:
+      json["apex_map_labelled_at"] == null
+        ? undefined
+        : new Date(json["apex_map_labelled_at"]),
+    apexMode: json["apex_mode"] == null ? undefined : json["apex_mode"],
+    apexModeLabelledAt:
+      json["apex_mode_labelled_at"] == null
+        ? undefined
+        : new Date(json["apex_mode_labelled_at"]),
   };
 }
 
@@ -88,5 +130,16 @@ export function LegendDetectionLabelToJSONTyped(
     player_legend: value["playerLegend"],
     teammate_legends: value["teammateLegends"],
     labelled_at: value["labelledAt"].toISOString(),
+    legend_labelled: value["legendLabelled"],
+    apex_map: value["apexMap"],
+    apex_map_labelled_at:
+      value["apexMapLabelledAt"] == null
+        ? value["apexMapLabelledAt"]
+        : value["apexMapLabelledAt"].toISOString(),
+    apex_mode: value["apexMode"],
+    apex_mode_labelled_at:
+      value["apexModeLabelledAt"] == null
+        ? value["apexModeLabelledAt"]
+        : value["apexModeLabelledAt"].toISOString(),
   };
 }

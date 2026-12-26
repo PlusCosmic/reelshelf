@@ -49,6 +49,12 @@ export function LegendUsageTable({ usage }: { usage: LegendDetectionUsage[] }) {
             <th scope="col" title={copy.squadTitle}>
               {copy.squad}
             </th>
+            <th scope="col" title={copy.mapTitle}>
+              {copy.map}
+            </th>
+            <th scope="col" title={copy.modeTitle}>
+              {copy.mode}
+            </th>
             <th scope="col" title={copy.confidentMistakesTitle}>
               {copy.confidentMistakes}
             </th>
@@ -84,6 +90,18 @@ export function LegendUsageTable({ usage }: { usage: LegendDetectionUsage[] }) {
               <td>{row.labelled}</td>
               <td>{formatAccuracy(row.playerCorrect, row.labelled)}</td>
               <td>{formatAccuracy(row.teammatesCorrect, row.squadLabelled)}</td>
+              <td>
+                {formatAccuracy(row.mapCorrect, row.mapLabelled)}
+                {row.mapLabelled > 0 ? (
+                  <span className="rs-meta"> ({row.mapLabelled})</span>
+                ) : null}
+              </td>
+              <td>
+                {formatAccuracy(row.modeCorrect, row.modeLabelled)}
+                {row.modeLabelled > 0 ? (
+                  <span className="rs-meta"> ({row.modeLabelled})</span>
+                ) : null}
+              </td>
               <td>{row.labelled > 0 ? row.confidentMistakes : "–"}</td>
             </tr>
           ))}

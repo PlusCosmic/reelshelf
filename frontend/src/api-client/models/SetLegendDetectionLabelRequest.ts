@@ -31,6 +31,18 @@ export interface SetLegendDetectionLabelRequest {
    * @memberof SetLegendDetectionLabelRequest
    */
   teammateLegends: Array<string>;
+  /**
+   *
+   * @type {string}
+   * @memberof SetLegendDetectionLabelRequest
+   */
+  apexMap?: string | null;
+  /**
+   *
+   * @type {string}
+   * @memberof SetLegendDetectionLabelRequest
+   */
+  apexMode?: string | null;
 }
 
 /**
@@ -62,6 +74,8 @@ export function SetLegendDetectionLabelRequestFromJSONTyped(
   return {
     playerLegend: json["player_legend"],
     teammateLegends: json["teammate_legends"],
+    apexMap: json["apex_map"] == null ? undefined : json["apex_map"],
+    apexMode: json["apex_mode"] == null ? undefined : json["apex_mode"],
   };
 }
 
@@ -82,5 +96,7 @@ export function SetLegendDetectionLabelRequestToJSONTyped(
   return {
     player_legend: value["playerLegend"],
     teammate_legends: value["teammateLegends"],
+    apex_map: value["apexMap"],
+    apex_mode: value["apexMode"],
   };
 }

@@ -20,6 +20,13 @@ import {
   LegendBaselineResultToJSON,
   LegendBaselineResultToJSONTyped,
 } from "./LegendBaselineResult";
+import type { ApexContextBaselineLabel } from "./ApexContextBaselineLabel";
+import {
+  ApexContextBaselineLabelFromJSON,
+  ApexContextBaselineLabelFromJSONTyped,
+  ApexContextBaselineLabelToJSON,
+  ApexContextBaselineLabelToJSONTyped,
+} from "./ApexContextBaselineLabel";
 import type { LegendBaselineLabel } from "./LegendBaselineLabel";
 import {
   LegendBaselineLabelFromJSON,
@@ -76,6 +83,18 @@ export interface LegendBaselineClip {
    * @memberof LegendBaselineClip
    */
   result: LegendBaselineResult | null;
+  /**
+   *
+   * @type {ApexContextBaselineLabel}
+   * @memberof LegendBaselineClip
+   */
+  mapLabel?: ApexContextBaselineLabel | null;
+  /**
+   *
+   * @type {ApexContextBaselineLabel}
+   * @memberof LegendBaselineClip
+   */
+  modeLabel?: ApexContextBaselineLabel | null;
 }
 
 /**
@@ -113,6 +132,14 @@ export function LegendBaselineClipFromJSONTyped(
     frameUrls: json["frame_urls"],
     label: LegendBaselineLabelFromJSON(json["label"]),
     result: LegendBaselineResultFromJSON(json["result"]),
+    mapLabel:
+      json["map_label"] == null
+        ? undefined
+        : ApexContextBaselineLabelFromJSON(json["map_label"]),
+    modeLabel:
+      json["mode_label"] == null
+        ? undefined
+        : ApexContextBaselineLabelFromJSON(json["mode_label"]),
   };
 }
 
@@ -136,5 +163,7 @@ export function LegendBaselineClipToJSONTyped(
     frame_urls: value["frameUrls"],
     label: LegendBaselineLabelToJSON(value["label"]),
     result: LegendBaselineResultToJSON(value["result"]),
+    map_label: ApexContextBaselineLabelToJSON(value["mapLabel"]),
+    mode_label: ApexContextBaselineLabelToJSON(value["modeLabel"]),
   };
 }

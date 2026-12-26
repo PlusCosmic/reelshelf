@@ -62,6 +62,8 @@ src/main/kotlin/app/reelshelf/api/models/AdminAccountDetail.kt
 src/main/kotlin/app/reelshelf/api/models/AdminAccountIdentity.kt
 src/main/kotlin/app/reelshelf/api/models/AdminContentReport.kt
 src/main/kotlin/app/reelshelf/api/models/AdminContentReportEvidence.kt
+src/main/kotlin/app/reelshelf/api/models/ApexContextBaselineLabel.kt
+src/main/kotlin/app/reelshelf/api/models/ApexContextLabel.kt
 src/main/kotlin/app/reelshelf/api/models/AppAuthError.kt
 src/main/kotlin/app/reelshelf/api/models/AppLinkRequest.kt
 src/main/kotlin/app/reelshelf/api/models/AppLinkResponse.kt
@@ -204,6 +206,7 @@ src/main/kotlin/app/reelshelf/api/models/RestoreClipsRequest.kt
 src/main/kotlin/app/reelshelf/api/models/RoomTokenResponse.kt
 src/main/kotlin/app/reelshelf/api/models/SetAccountRoleRequest.kt
 src/main/kotlin/app/reelshelf/api/models/SetAccountSuspensionRequest.kt
+src/main/kotlin/app/reelshelf/api/models/SetApexContextLabelsRequest.kt
 src/main/kotlin/app/reelshelf/api/models/SetClipKeptRequest.kt
 src/main/kotlin/app/reelshelf/api/models/SetColorSchemeRequest.kt
 src/main/kotlin/app/reelshelf/api/models/SetEmailRequest.kt

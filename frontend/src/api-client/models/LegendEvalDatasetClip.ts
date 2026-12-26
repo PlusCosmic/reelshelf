@@ -77,6 +77,18 @@ export interface LegendEvalDatasetClip {
   teammateLegends: Array<string>;
   /**
    *
+   * @type {string}
+   * @memberof LegendEvalDatasetClip
+   */
+  apexMap: string | null;
+  /**
+   *
+   * @type {string}
+   * @memberof LegendEvalDatasetClip
+   */
+  apexMode: string | null;
+  /**
+   *
    * @type {Date}
    * @memberof LegendEvalDatasetClip
    */
@@ -101,6 +113,8 @@ export function instanceOfLegendEvalDatasetClip(
     return false;
   if (!("teammateLegends" in value) || value["teammateLegends"] === undefined)
     return false;
+  if (!("apexMap" in value) || value["apexMap"] === undefined) return false;
+  if (!("apexMode" in value) || value["apexMode"] === undefined) return false;
   if (!("labelledAt" in value) || value["labelledAt"] === undefined)
     return false;
   return true;
@@ -128,6 +142,8 @@ export function LegendEvalDatasetClipFromJSONTyped(
     frameUrls: json["frame_urls"],
     playerLegend: json["player_legend"],
     teammateLegends: json["teammate_legends"],
+    apexMap: json["apex_map"],
+    apexMode: json["apex_mode"],
     labelledAt: new Date(json["labelled_at"]),
   };
 }
@@ -153,6 +169,8 @@ export function LegendEvalDatasetClipToJSONTyped(
     frame_urls: value["frameUrls"],
     player_legend: value["playerLegend"],
     teammate_legends: value["teammateLegends"],
+    apex_map: value["apexMap"],
+    apex_mode: value["apexMode"],
     labelled_at: value["labelledAt"].toISOString(),
   };
 }

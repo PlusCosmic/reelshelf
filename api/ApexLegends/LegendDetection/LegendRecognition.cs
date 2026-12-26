@@ -141,7 +141,11 @@ public sealed record LegendScreenshot(LegendFrame Overview, LegendFrame Panel);
 public sealed record LegendDetectionResult(
     bool HudDetected,
     DetectedPlayer Player,
-    List<DetectedTeammate>? Teammates = null)
+    List<DetectedTeammate>? Teammates = null,
+    string? ApexMap = null,
+    double? ApexMapConfidence = null,
+    string? ApexMode = null,
+    double? ApexModeConfidence = null)
 {
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -150,12 +154,27 @@ public sealed record LegendDetectionResult(
 
     /// <summary>
     /// A result built from a provider's answer rather than parsed from JSON, with the same check that the legend is
-    /// on the reference sheet.
+    /// on the reference sheet (and any map/mode is in the canonical key list).
     /// </summary>
-    public static LegendDetectionResult Create(bool hudDetected, string? legend, double confidence)
+    public static LegendDetectionResult Create(
+        bool hudDetected,
+        string? legend,
+        double confidence,
+        string? apexMap = null,
+        double? apexMapConfidence = null,
+        string? apexMode = null,
+        double? apexModeConfidence = null)
     {
         (string? canonical, double canonicalConfidence) = OnSheet(legend, confidence);
-        return new LegendDetectionResult(hudDetected, new DetectedPlayer(canonical, canonicalConfidence));
+        string? canonicalMap = ApexMapNames.Canonicalize(apexMap);
+        string? canonicalMode = ApexModeNames.Canonicalize(apexMode);
+        return new LegendDetectionResult(
+            hudDetected,
+            new DetectedPlayer(canonical, canonicalConfidence),
+            ApexMap: canonicalMap,
+            ApexMapConfidence: canonicalMap is null ? null : apexMapConfidence,
+            ApexMode: canonicalMode,
+            ApexModeConfidence: canonicalMode is null ? null : apexModeConfidence);
     }
 
     /// <summary>

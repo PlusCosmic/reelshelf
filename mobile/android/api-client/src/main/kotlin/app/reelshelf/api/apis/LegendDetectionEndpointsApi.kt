@@ -36,6 +36,7 @@ import app.reelshelf.api.models.LegendEvalDatasetClip
 import app.reelshelf.api.models.LegendEvalMiss
 import app.reelshelf.api.models.LegendModelPrice
 import app.reelshelf.api.models.QueueLegendDetectionRunRequest
+import app.reelshelf.api.models.SetApexContextLabelsRequest
 import app.reelshelf.api.models.SetLegendDetectionLabelRequest
 import app.reelshelf.api.models.SetLegendDetectionPlayerLabelsRequest
 
@@ -275,6 +276,154 @@ class LegendDetectionEndpointsApi(basePath: kotlin.String = defaultBasePath, cli
         return RequestConfig(
             method = RequestMethod.POST,
             path = "/api/legend-detection/labels/clear",
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * POST /api/legend-detection/labels/maps/clear
+     * 
+     * 
+     * @param clearLegendDetectionLabelsRequest 
+     * @return LegendDetectionLabelsClearedResponse
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    fun clearLegendDetectionMapLabels(clearLegendDetectionLabelsRequest: ClearLegendDetectionLabelsRequest) : LegendDetectionLabelsClearedResponse {
+        val localVarResponse = clearLegendDetectionMapLabelsWithHttpInfo(clearLegendDetectionLabelsRequest = clearLegendDetectionLabelsRequest)
+
+        return when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as LegendDetectionLabelsClearedResponse
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * POST /api/legend-detection/labels/maps/clear
+     * 
+     * 
+     * @param clearLegendDetectionLabelsRequest 
+     * @return ApiResponse<LegendDetectionLabelsClearedResponse?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    fun clearLegendDetectionMapLabelsWithHttpInfo(clearLegendDetectionLabelsRequest: ClearLegendDetectionLabelsRequest) : ApiResponse<LegendDetectionLabelsClearedResponse?> {
+        val localVariableConfig = clearLegendDetectionMapLabelsRequestConfig(clearLegendDetectionLabelsRequest = clearLegendDetectionLabelsRequest)
+
+        return request<ClearLegendDetectionLabelsRequest, LegendDetectionLabelsClearedResponse>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation clearLegendDetectionMapLabels
+     *
+     * @param clearLegendDetectionLabelsRequest 
+     * @return RequestConfig
+     */
+    fun clearLegendDetectionMapLabelsRequestConfig(clearLegendDetectionLabelsRequest: ClearLegendDetectionLabelsRequest) : RequestConfig<ClearLegendDetectionLabelsRequest> {
+        val localVariableBody = clearLegendDetectionLabelsRequest
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Content-Type"] = "application/json"
+        localVariableHeaders["Accept"] = "application/json"
+
+        return RequestConfig(
+            method = RequestMethod.POST,
+            path = "/api/legend-detection/labels/maps/clear",
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * POST /api/legend-detection/labels/modes/clear
+     * 
+     * 
+     * @param clearLegendDetectionLabelsRequest 
+     * @return LegendDetectionLabelsClearedResponse
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    fun clearLegendDetectionModeLabels(clearLegendDetectionLabelsRequest: ClearLegendDetectionLabelsRequest) : LegendDetectionLabelsClearedResponse {
+        val localVarResponse = clearLegendDetectionModeLabelsWithHttpInfo(clearLegendDetectionLabelsRequest = clearLegendDetectionLabelsRequest)
+
+        return when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as LegendDetectionLabelsClearedResponse
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * POST /api/legend-detection/labels/modes/clear
+     * 
+     * 
+     * @param clearLegendDetectionLabelsRequest 
+     * @return ApiResponse<LegendDetectionLabelsClearedResponse?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    fun clearLegendDetectionModeLabelsWithHttpInfo(clearLegendDetectionLabelsRequest: ClearLegendDetectionLabelsRequest) : ApiResponse<LegendDetectionLabelsClearedResponse?> {
+        val localVariableConfig = clearLegendDetectionModeLabelsRequestConfig(clearLegendDetectionLabelsRequest = clearLegendDetectionLabelsRequest)
+
+        return request<ClearLegendDetectionLabelsRequest, LegendDetectionLabelsClearedResponse>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation clearLegendDetectionModeLabels
+     *
+     * @param clearLegendDetectionLabelsRequest 
+     * @return RequestConfig
+     */
+    fun clearLegendDetectionModeLabelsRequestConfig(clearLegendDetectionLabelsRequest: ClearLegendDetectionLabelsRequest) : RequestConfig<ClearLegendDetectionLabelsRequest> {
+        val localVariableBody = clearLegendDetectionLabelsRequest
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Content-Type"] = "application/json"
+        localVariableHeaders["Accept"] = "application/json"
+
+        return RequestConfig(
+            method = RequestMethod.POST,
+            path = "/api/legend-detection/labels/modes/clear",
             query = localVariableQuery,
             headers = localVariableHeaders,
             requiresAuthentication = false,
@@ -629,6 +778,146 @@ class LegendDetectionEndpointsApi(basePath: kotlin.String = defaultBasePath, cli
         return RequestConfig(
             method = RequestMethod.GET,
             path = "/api/legend-detection/legends",
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * GET /api/legend-detection/maps
+     * 
+     * 
+     * @return kotlin.collections.List<kotlin.String>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    fun getLegendDetectionMaps() : kotlin.collections.List<kotlin.String> {
+        val localVarResponse = getLegendDetectionMapsWithHttpInfo()
+
+        return when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as kotlin.collections.List<kotlin.String>
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * GET /api/legend-detection/maps
+     * 
+     * 
+     * @return ApiResponse<kotlin.collections.List<kotlin.String>?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    fun getLegendDetectionMapsWithHttpInfo() : ApiResponse<kotlin.collections.List<kotlin.String>?> {
+        val localVariableConfig = getLegendDetectionMapsRequestConfig()
+
+        return request<Unit, kotlin.collections.List<kotlin.String>>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation getLegendDetectionMaps
+     *
+     * @return RequestConfig
+     */
+    fun getLegendDetectionMapsRequestConfig() : RequestConfig<Unit> {
+        val localVariableBody = null
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Accept"] = "application/json"
+
+        return RequestConfig(
+            method = RequestMethod.GET,
+            path = "/api/legend-detection/maps",
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * GET /api/legend-detection/modes
+     * 
+     * 
+     * @return kotlin.collections.List<kotlin.String>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    fun getLegendDetectionModes() : kotlin.collections.List<kotlin.String> {
+        val localVarResponse = getLegendDetectionModesWithHttpInfo()
+
+        return when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as kotlin.collections.List<kotlin.String>
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * GET /api/legend-detection/modes
+     * 
+     * 
+     * @return ApiResponse<kotlin.collections.List<kotlin.String>?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    fun getLegendDetectionModesWithHttpInfo() : ApiResponse<kotlin.collections.List<kotlin.String>?> {
+        val localVariableConfig = getLegendDetectionModesRequestConfig()
+
+        return request<Unit, kotlin.collections.List<kotlin.String>>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation getLegendDetectionModes
+     *
+     * @return RequestConfig
+     */
+    fun getLegendDetectionModesRequestConfig() : RequestConfig<Unit> {
+        val localVariableBody = null
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Accept"] = "application/json"
+
+        return RequestConfig(
+            method = RequestMethod.GET,
+            path = "/api/legend-detection/modes",
             query = localVariableQuery,
             headers = localVariableHeaders,
             requiresAuthentication = false,
@@ -1211,6 +1500,7 @@ class LegendDetectionEndpointsApi(basePath: kotlin.String = defaultBasePath, cli
      * 
      * 
      * @param evalId 
+     * @param `field`  (optional)
      * @return kotlin.collections.List<LegendEvalMiss>
      * @throws IllegalStateException If the request is not correctly configured
      * @throws IOException Rethrows the OkHttp execute method exception
@@ -1220,8 +1510,8 @@ class LegendDetectionEndpointsApi(basePath: kotlin.String = defaultBasePath, cli
      */
     @Suppress("UNCHECKED_CAST")
     @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
-    fun getLegendEvalMisses(evalId: java.util.UUID) : kotlin.collections.List<LegendEvalMiss> {
-        val localVarResponse = getLegendEvalMissesWithHttpInfo(evalId = evalId)
+    fun getLegendEvalMisses(evalId: java.util.UUID, `field`: kotlin.String? = null) : kotlin.collections.List<LegendEvalMiss> {
+        val localVarResponse = getLegendEvalMissesWithHttpInfo(evalId = evalId, `field` = `field`)
 
         return when (localVarResponse.responseType) {
             ResponseType.Success -> (localVarResponse as Success<*>).data as kotlin.collections.List<LegendEvalMiss>
@@ -1243,14 +1533,15 @@ class LegendDetectionEndpointsApi(basePath: kotlin.String = defaultBasePath, cli
      * 
      * 
      * @param evalId 
+     * @param `field`  (optional)
      * @return ApiResponse<kotlin.collections.List<LegendEvalMiss>?>
      * @throws IllegalStateException If the request is not correctly configured
      * @throws IOException Rethrows the OkHttp execute method exception
      */
     @Suppress("UNCHECKED_CAST")
     @Throws(IllegalStateException::class, IOException::class)
-    fun getLegendEvalMissesWithHttpInfo(evalId: java.util.UUID) : ApiResponse<kotlin.collections.List<LegendEvalMiss>?> {
-        val localVariableConfig = getLegendEvalMissesRequestConfig(evalId = evalId)
+    fun getLegendEvalMissesWithHttpInfo(evalId: java.util.UUID, `field`: kotlin.String?) : ApiResponse<kotlin.collections.List<LegendEvalMiss>?> {
+        val localVariableConfig = getLegendEvalMissesRequestConfig(evalId = evalId, `field` = `field`)
 
         return request<Unit, kotlin.collections.List<LegendEvalMiss>>(
             localVariableConfig
@@ -1261,11 +1552,17 @@ class LegendDetectionEndpointsApi(basePath: kotlin.String = defaultBasePath, cli
      * To obtain the request config of the operation getLegendEvalMisses
      *
      * @param evalId 
+     * @param `field`  (optional)
      * @return RequestConfig
      */
-    fun getLegendEvalMissesRequestConfig(evalId: java.util.UUID) : RequestConfig<Unit> {
+    fun getLegendEvalMissesRequestConfig(evalId: java.util.UUID, `field`: kotlin.String?) : RequestConfig<Unit> {
         val localVariableBody = null
-        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableQuery: MultiValueMap = mutableMapOf<kotlin.String, kotlin.collections.List<kotlin.String>>()
+            .apply {
+                if (`field` != null) {
+                    put("field", listOf(`field`.toString()))
+                }
+            }
         val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
         localVariableHeaders["Accept"] = "application/json"
 
@@ -1563,6 +1860,154 @@ class LegendDetectionEndpointsApi(basePath: kotlin.String = defaultBasePath, cli
         return RequestConfig(
             method = RequestMethod.PUT,
             path = "/api/legend-detection/clips/{clipId}/label".replace("{"+"clipId"+"}", encodeURIComponent(clipId.toString())),
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * PUT /api/legend-detection/labels/maps
+     * 
+     * 
+     * @param setApexContextLabelsRequest 
+     * @return LegendDetectionLabelsSavedResponse
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    fun setLegendDetectionMapLabels(setApexContextLabelsRequest: SetApexContextLabelsRequest) : LegendDetectionLabelsSavedResponse {
+        val localVarResponse = setLegendDetectionMapLabelsWithHttpInfo(setApexContextLabelsRequest = setApexContextLabelsRequest)
+
+        return when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as LegendDetectionLabelsSavedResponse
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * PUT /api/legend-detection/labels/maps
+     * 
+     * 
+     * @param setApexContextLabelsRequest 
+     * @return ApiResponse<LegendDetectionLabelsSavedResponse?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    fun setLegendDetectionMapLabelsWithHttpInfo(setApexContextLabelsRequest: SetApexContextLabelsRequest) : ApiResponse<LegendDetectionLabelsSavedResponse?> {
+        val localVariableConfig = setLegendDetectionMapLabelsRequestConfig(setApexContextLabelsRequest = setApexContextLabelsRequest)
+
+        return request<SetApexContextLabelsRequest, LegendDetectionLabelsSavedResponse>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation setLegendDetectionMapLabels
+     *
+     * @param setApexContextLabelsRequest 
+     * @return RequestConfig
+     */
+    fun setLegendDetectionMapLabelsRequestConfig(setApexContextLabelsRequest: SetApexContextLabelsRequest) : RequestConfig<SetApexContextLabelsRequest> {
+        val localVariableBody = setApexContextLabelsRequest
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Content-Type"] = "application/json"
+        localVariableHeaders["Accept"] = "application/json"
+
+        return RequestConfig(
+            method = RequestMethod.PUT,
+            path = "/api/legend-detection/labels/maps",
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * PUT /api/legend-detection/labels/modes
+     * 
+     * 
+     * @param setApexContextLabelsRequest 
+     * @return LegendDetectionLabelsSavedResponse
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    fun setLegendDetectionModeLabels(setApexContextLabelsRequest: SetApexContextLabelsRequest) : LegendDetectionLabelsSavedResponse {
+        val localVarResponse = setLegendDetectionModeLabelsWithHttpInfo(setApexContextLabelsRequest = setApexContextLabelsRequest)
+
+        return when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as LegendDetectionLabelsSavedResponse
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * PUT /api/legend-detection/labels/modes
+     * 
+     * 
+     * @param setApexContextLabelsRequest 
+     * @return ApiResponse<LegendDetectionLabelsSavedResponse?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    fun setLegendDetectionModeLabelsWithHttpInfo(setApexContextLabelsRequest: SetApexContextLabelsRequest) : ApiResponse<LegendDetectionLabelsSavedResponse?> {
+        val localVariableConfig = setLegendDetectionModeLabelsRequestConfig(setApexContextLabelsRequest = setApexContextLabelsRequest)
+
+        return request<SetApexContextLabelsRequest, LegendDetectionLabelsSavedResponse>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation setLegendDetectionModeLabels
+     *
+     * @param setApexContextLabelsRequest 
+     * @return RequestConfig
+     */
+    fun setLegendDetectionModeLabelsRequestConfig(setApexContextLabelsRequest: SetApexContextLabelsRequest) : RequestConfig<SetApexContextLabelsRequest> {
+        val localVariableBody = setApexContextLabelsRequest
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Content-Type"] = "application/json"
+        localVariableHeaders["Accept"] = "application/json"
+
+        return RequestConfig(
+            method = RequestMethod.PUT,
+            path = "/api/legend-detection/labels/modes",
             query = localVariableQuery,
             headers = localVariableHeaders,
             requiresAuthentication = false,

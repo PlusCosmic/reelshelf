@@ -46,17 +46,19 @@ public class EvalStorageTests
 
         Assert.Equal((null, 0), await statements.CreateEvalAsync("anthropic", "claude-haiku-5-5", "low", Guid.NewGuid()));
 
-        Guid right = await AddLabelledClipAsync(connection, "Wraith");
-        Guid wrong = await AddLabelledClipAsync(connection, null);
-        Guid failed = await AddLabelledClipAsync(connection, "Ash");
+        Guid right = await AddLabelledClipAsync(connection, "Wraith", "worlds_edge", "battle_royale_ranked");
+        Guid wrong = await AddLabelledClipAsync(connection, null, "kings_canyon", "battle_royale_pubs");
+        Guid failed = await AddLabelledClipAsync(connection, "Ash", "olympus", "mixtape_or_ltm");
         (Guid? evalId, int queued) = await statements.CreateEvalAsync("anthropic", "claude-haiku-5-5", "low", Guid.NewGuid());
         Assert.NotNull(evalId);
         Assert.Equal(3, queued);
         Assert.Equal(3, await connection.ExecuteScalarAsync<int>(
             "SELECT COUNT(*) FROM legend_detection_run WHERE trigger = 'eval' AND eval_id = @EvalId", new { EvalId = evalId }));
 
-        await FinishAsync(connection, right, "succeeded", "Wraith", 0.9f, durationMs: 1000);
-        await FinishAsync(connection, wrong, "succeeded", "Ash", 0.95f, durationMs: 3000);
+        await FinishAsync(connection, right, "succeeded", "Wraith", 0.9f, durationMs: 1000,
+            apexMap: "worlds_edge", apexMapConfidence: 0.92f, apexMode: "battle_royale_ranked", apexModeConfidence: 0.95f);
+        await FinishAsync(connection, wrong, "succeeded", "Ash", 0.95f, durationMs: 3000,
+            apexMap: "worlds_edge", apexMapConfidence: 0.85f, apexMode: "battle_royale_pubs", apexModeConfidence: 0.9f);
         await FinishAsync(connection, failed, "failed", null, null, durationMs: null);
 
         LegendDetectionStatements.EvalRow unpriced = Assert.Single(await statements.GetEvalsAsync(0.8));
@@ -64,6 +66,12 @@ public class EvalStorageTests
         Assert.Equal(1, unpriced.Correct);
         Assert.Equal(1, unpriced.Failed);
         Assert.Equal(1, unpriced.ConfidentMistakes);
+        Assert.Equal(2, unpriced.MapScored);
+        Assert.Equal(1, unpriced.MapCorrect);
+        Assert.Equal(1, unpriced.MapConfidentMistakes);
+        Assert.Equal(2, unpriced.ModeScored);
+        Assert.Equal(2, unpriced.ModeCorrect);
+        Assert.Equal(0, unpriced.ModeConfidentMistakes);
         Assert.Equal(2000, unpriced.P50DurationMs);
         Assert.Equal(2, unpriced.Unpriced);
         Assert.Null(LegendEval.From(unpriced).CostUsd);
@@ -87,6 +95,13 @@ public class EvalStorageTests
         Assert.Null(misses[0].LabelLegend);
         Assert.All(misses, miss => Assert.Equal("r2", miss.VideoHost));
         Assert.All(misses, miss => Assert.Equal((ClipVideoStatus.Ready, true), (miss.VideoStatus, miss.ThumbnailsReady)));
+
+        List<LegendDetectionStatements.EvalMissRow> mapMisses = await statements.GetEvalMissesAsync(evalId.Value, "map");
+        LegendDetectionStatements.EvalMissRow mapMiss = Assert.Single(mapMisses);
+        Assert.Equal(wrong, mapMiss.ClipId);
+        Assert.Equal("worlds_edge", mapMiss.ApexMap);
+        Assert.Equal("kings_canyon", mapMiss.LabelApexMap);
+        Assert.Empty(await statements.GetEvalMissesAsync(evalId.Value, "mode"));
 
         // A second eval answers two of the three clips; the third is still queued, so the cascade leaves it out.
         (Guid? escalationId, _) = await statements.CreateEvalAsync("anthropic", "claude-sonnet-5-5", "low", Guid.NewGuid());
@@ -121,14 +136,24 @@ public class EvalStorageTests
         Assert.False(await statements.EvalExistsAsync(evalId.Value));
     }
 
-    private static async Task<Guid> AddLabelledClipAsync(NpgsqlConnection connection, string? legend)
+    private static async Task<Guid> AddLabelledClipAsync(
+        NpgsqlConnection connection,
+        string? legend,
+        string? apexMap = null,
+        string? apexMode = null)
     {
         Guid clipId = Guid.NewGuid();
         await connection.ExecuteAsync("INSERT INTO clip (id, video_id, title) VALUES (@ClipId, @VideoId, 'Clip')",
             new { ClipId = clipId, VideoId = Guid.NewGuid() });
-        await connection.ExecuteAsync(
-            "INSERT INTO legend_detection_label (clip_id, player_legend) VALUES (@ClipId, @Legend)",
-            new { ClipId = clipId, Legend = legend });
+        await connection.ExecuteAsync("""
+            INSERT INTO legend_detection_label (
+                clip_id, player_legend, legend_labelled_at,
+                apex_map, apex_map_labelled_at, apex_mode, apex_mode_labelled_at)
+            VALUES (
+                @ClipId, @Legend, now(),
+                @ApexMap, CASE WHEN @ApexMap IS NOT NULL THEN now() END,
+                @ApexMode, CASE WHEN @ApexMode IS NOT NULL THEN now() END)
+            """, new { ClipId = clipId, Legend = legend, ApexMap = apexMap, ApexMode = apexMode });
         return clipId;
     }
 
@@ -138,18 +163,35 @@ public class EvalStorageTests
         string status,
         string? legend,
         float? confidence,
-        int? durationMs)
+        int? durationMs,
+        string? apexMap = null,
+        float? apexMapConfidence = null,
+        string? apexMode = null,
+        float? apexModeConfidence = null)
     {
         await connection.ExecuteAsync("""
             UPDATE legend_detection_run
             SET status = @Status, player_legend = @Legend, player_legend_confidence = @Confidence,
+                apex_map = @ApexMap, apex_map_confidence = @ApexMapConfidence,
+                apex_mode = @ApexMode, apex_mode_confidence = @ApexModeConfidence,
                 prompt_version = 'v1', duration_ms = @DurationMs, started_at = now(), completed_at = now(),
                 input_tokens = CASE WHEN @Status = 'succeeded' THEN 1000 END,
                 cached_input_tokens = CASE WHEN @Status = 'succeeded' THEN 500 END,
                 cache_write_input_tokens = CASE WHEN @Status = 'succeeded' THEN 100 END,
                 output_tokens = CASE WHEN @Status = 'succeeded' THEN 100 END
             WHERE clip_id = @ClipId
-            """, new { ClipId = clipId, Status = status, Legend = legend, Confidence = confidence, DurationMs = durationMs });
+            """, new
+        {
+            ClipId = clipId,
+            Status = status,
+            Legend = legend,
+            Confidence = confidence,
+            DurationMs = durationMs,
+            ApexMap = apexMap,
+            ApexMapConfidence = apexMapConfidence,
+            ApexMode = apexMode,
+            ApexModeConfidence = apexModeConfidence
+        });
     }
 
     private static async Task CreateTablesAsync(NpgsqlConnection connection)
@@ -165,7 +207,12 @@ public class EvalStorageTests
                 player_legend text,
                 teammate_legends text[] NOT NULL DEFAULT '{}',
                 labelled_by uuid,
-                labelled_at timestamptz NOT NULL DEFAULT now()
+                labelled_at timestamptz NOT NULL DEFAULT now(),
+                legend_labelled_at timestamptz DEFAULT now(),
+                apex_map text,
+                apex_map_labelled_at timestamptz,
+                apex_mode text,
+                apex_mode_labelled_at timestamptz
             );
             CREATE TABLE legend_eval (
                 id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -197,6 +244,10 @@ public class EvalStorageTests
                 hud_detected boolean,
                 player_legend text,
                 player_legend_confidence real,
+                apex_map text,
+                apex_map_confidence real,
+                apex_mode text,
+                apex_mode_confidence real,
                 input_tokens int,
                 cached_input_tokens int,
                 cache_write_input_tokens int,

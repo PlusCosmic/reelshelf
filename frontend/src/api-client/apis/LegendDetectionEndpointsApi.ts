@@ -31,6 +31,7 @@ import type {
   LegendEvalMiss,
   LegendModelPrice,
   QueueLegendDetectionRunRequest,
+  SetApexContextLabelsRequest,
   SetLegendDetectionLabelRequest,
   SetLegendDetectionPlayerLabelsRequest,
 } from "../models/index";
@@ -69,6 +70,8 @@ import {
   LegendModelPriceToJSON,
   QueueLegendDetectionRunRequestFromJSON,
   QueueLegendDetectionRunRequestToJSON,
+  SetApexContextLabelsRequestFromJSON,
+  SetApexContextLabelsRequestToJSON,
   SetLegendDetectionLabelRequestFromJSON,
   SetLegendDetectionLabelRequestToJSON,
   SetLegendDetectionPlayerLabelsRequestFromJSON,
@@ -80,6 +83,14 @@ export interface BackfillLegendDetectionOperationRequest {
 }
 
 export interface ClearLegendDetectionLabelsOperationRequest {
+  clearLegendDetectionLabelsRequest: ClearLegendDetectionLabelsRequest;
+}
+
+export interface ClearLegendDetectionMapLabelsRequest {
+  clearLegendDetectionLabelsRequest: ClearLegendDetectionLabelsRequest;
+}
+
+export interface ClearLegendDetectionModeLabelsRequest {
   clearLegendDetectionLabelsRequest: ClearLegendDetectionLabelsRequest;
 }
 
@@ -106,6 +117,7 @@ export interface GetLegendEvalCascadeRequest {
 
 export interface GetLegendEvalMissesRequest {
   evalId: string;
+  field?: string;
 }
 
 export interface QueueLegendDetectionRunOperationRequest {
@@ -116,6 +128,14 @@ export interface QueueLegendDetectionRunOperationRequest {
 export interface SetLegendDetectionLabelOperationRequest {
   clipId: string;
   setLegendDetectionLabelRequest: SetLegendDetectionLabelRequest;
+}
+
+export interface SetLegendDetectionMapLabelsRequest {
+  setApexContextLabelsRequest: SetApexContextLabelsRequest;
+}
+
+export interface SetLegendDetectionModeLabelsRequest {
+  setApexContextLabelsRequest: SetApexContextLabelsRequest;
 }
 
 export interface SetLegendDetectionPlayerLabelsOperationRequest {
@@ -263,6 +283,110 @@ export class LegendDetectionEndpointsApi extends runtime.BaseAPI {
     initOverrides?: RequestInit | runtime.InitOverrideFunction,
   ): Promise<LegendDetectionLabelsClearedResponse> {
     const response = await this.clearLegendDetectionLabelsRaw(
+      requestParameters,
+      initOverrides,
+    );
+    return await response.value();
+  }
+
+  /**
+   */
+  async clearLegendDetectionMapLabelsRaw(
+    requestParameters: ClearLegendDetectionMapLabelsRequest,
+    initOverrides?: RequestInit | runtime.InitOverrideFunction,
+  ): Promise<runtime.ApiResponse<LegendDetectionLabelsClearedResponse>> {
+    if (requestParameters["clearLegendDetectionLabelsRequest"] == null) {
+      throw new runtime.RequiredError(
+        "clearLegendDetectionLabelsRequest",
+        'Required parameter "clearLegendDetectionLabelsRequest" was null or undefined when calling clearLegendDetectionMapLabels().',
+      );
+    }
+
+    const queryParameters: any = {};
+
+    const headerParameters: runtime.HTTPHeaders = {};
+
+    headerParameters["Content-Type"] = "application/json";
+
+    let urlPath = `/api/legend-detection/labels/maps/clear`;
+
+    const response = await this.request(
+      {
+        path: urlPath,
+        method: "POST",
+        headers: headerParameters,
+        query: queryParameters,
+        body: ClearLegendDetectionLabelsRequestToJSON(
+          requestParameters["clearLegendDetectionLabelsRequest"],
+        ),
+      },
+      initOverrides,
+    );
+
+    return new runtime.JSONApiResponse(response, (jsonValue) =>
+      LegendDetectionLabelsClearedResponseFromJSON(jsonValue),
+    );
+  }
+
+  /**
+   */
+  async clearLegendDetectionMapLabels(
+    requestParameters: ClearLegendDetectionMapLabelsRequest,
+    initOverrides?: RequestInit | runtime.InitOverrideFunction,
+  ): Promise<LegendDetectionLabelsClearedResponse> {
+    const response = await this.clearLegendDetectionMapLabelsRaw(
+      requestParameters,
+      initOverrides,
+    );
+    return await response.value();
+  }
+
+  /**
+   */
+  async clearLegendDetectionModeLabelsRaw(
+    requestParameters: ClearLegendDetectionModeLabelsRequest,
+    initOverrides?: RequestInit | runtime.InitOverrideFunction,
+  ): Promise<runtime.ApiResponse<LegendDetectionLabelsClearedResponse>> {
+    if (requestParameters["clearLegendDetectionLabelsRequest"] == null) {
+      throw new runtime.RequiredError(
+        "clearLegendDetectionLabelsRequest",
+        'Required parameter "clearLegendDetectionLabelsRequest" was null or undefined when calling clearLegendDetectionModeLabels().',
+      );
+    }
+
+    const queryParameters: any = {};
+
+    const headerParameters: runtime.HTTPHeaders = {};
+
+    headerParameters["Content-Type"] = "application/json";
+
+    let urlPath = `/api/legend-detection/labels/modes/clear`;
+
+    const response = await this.request(
+      {
+        path: urlPath,
+        method: "POST",
+        headers: headerParameters,
+        query: queryParameters,
+        body: ClearLegendDetectionLabelsRequestToJSON(
+          requestParameters["clearLegendDetectionLabelsRequest"],
+        ),
+      },
+      initOverrides,
+    );
+
+    return new runtime.JSONApiResponse(response, (jsonValue) =>
+      LegendDetectionLabelsClearedResponseFromJSON(jsonValue),
+    );
+  }
+
+  /**
+   */
+  async clearLegendDetectionModeLabels(
+    requestParameters: ClearLegendDetectionModeLabelsRequest,
+    initOverrides?: RequestInit | runtime.InitOverrideFunction,
+  ): Promise<LegendDetectionLabelsClearedResponse> {
+    const response = await this.clearLegendDetectionModeLabelsRaw(
       requestParameters,
       initOverrides,
     );
@@ -476,6 +600,72 @@ export class LegendDetectionEndpointsApi extends runtime.BaseAPI {
     initOverrides?: RequestInit | runtime.InitOverrideFunction,
   ): Promise<Array<string>> {
     const response = await this.getLegendDetectionLegendsRaw(initOverrides);
+    return await response.value();
+  }
+
+  /**
+   */
+  async getLegendDetectionMapsRaw(
+    initOverrides?: RequestInit | runtime.InitOverrideFunction,
+  ): Promise<runtime.ApiResponse<Array<string>>> {
+    const queryParameters: any = {};
+
+    const headerParameters: runtime.HTTPHeaders = {};
+
+    let urlPath = `/api/legend-detection/maps`;
+
+    const response = await this.request(
+      {
+        path: urlPath,
+        method: "GET",
+        headers: headerParameters,
+        query: queryParameters,
+      },
+      initOverrides,
+    );
+
+    return new runtime.JSONApiResponse<any>(response);
+  }
+
+  /**
+   */
+  async getLegendDetectionMaps(
+    initOverrides?: RequestInit | runtime.InitOverrideFunction,
+  ): Promise<Array<string>> {
+    const response = await this.getLegendDetectionMapsRaw(initOverrides);
+    return await response.value();
+  }
+
+  /**
+   */
+  async getLegendDetectionModesRaw(
+    initOverrides?: RequestInit | runtime.InitOverrideFunction,
+  ): Promise<runtime.ApiResponse<Array<string>>> {
+    const queryParameters: any = {};
+
+    const headerParameters: runtime.HTTPHeaders = {};
+
+    let urlPath = `/api/legend-detection/modes`;
+
+    const response = await this.request(
+      {
+        path: urlPath,
+        method: "GET",
+        headers: headerParameters,
+        query: queryParameters,
+      },
+      initOverrides,
+    );
+
+    return new runtime.JSONApiResponse<any>(response);
+  }
+
+  /**
+   */
+  async getLegendDetectionModes(
+    initOverrides?: RequestInit | runtime.InitOverrideFunction,
+  ): Promise<Array<string>> {
+    const response = await this.getLegendDetectionModesRaw(initOverrides);
     return await response.value();
   }
 
@@ -811,6 +1001,10 @@ export class LegendDetectionEndpointsApi extends runtime.BaseAPI {
 
     const queryParameters: any = {};
 
+    if (requestParameters["field"] != null) {
+      queryParameters["field"] = requestParameters["field"];
+    }
+
     const headerParameters: runtime.HTTPHeaders = {};
 
     let urlPath = `/api/legend-detection/evals/{evalId}/misses`;
@@ -1035,6 +1229,110 @@ export class LegendDetectionEndpointsApi extends runtime.BaseAPI {
     initOverrides?: RequestInit | runtime.InitOverrideFunction,
   ): Promise<void> {
     await this.setLegendDetectionLabelRaw(requestParameters, initOverrides);
+  }
+
+  /**
+   */
+  async setLegendDetectionMapLabelsRaw(
+    requestParameters: SetLegendDetectionMapLabelsRequest,
+    initOverrides?: RequestInit | runtime.InitOverrideFunction,
+  ): Promise<runtime.ApiResponse<LegendDetectionLabelsSavedResponse>> {
+    if (requestParameters["setApexContextLabelsRequest"] == null) {
+      throw new runtime.RequiredError(
+        "setApexContextLabelsRequest",
+        'Required parameter "setApexContextLabelsRequest" was null or undefined when calling setLegendDetectionMapLabels().',
+      );
+    }
+
+    const queryParameters: any = {};
+
+    const headerParameters: runtime.HTTPHeaders = {};
+
+    headerParameters["Content-Type"] = "application/json";
+
+    let urlPath = `/api/legend-detection/labels/maps`;
+
+    const response = await this.request(
+      {
+        path: urlPath,
+        method: "PUT",
+        headers: headerParameters,
+        query: queryParameters,
+        body: SetApexContextLabelsRequestToJSON(
+          requestParameters["setApexContextLabelsRequest"],
+        ),
+      },
+      initOverrides,
+    );
+
+    return new runtime.JSONApiResponse(response, (jsonValue) =>
+      LegendDetectionLabelsSavedResponseFromJSON(jsonValue),
+    );
+  }
+
+  /**
+   */
+  async setLegendDetectionMapLabels(
+    requestParameters: SetLegendDetectionMapLabelsRequest,
+    initOverrides?: RequestInit | runtime.InitOverrideFunction,
+  ): Promise<LegendDetectionLabelsSavedResponse> {
+    const response = await this.setLegendDetectionMapLabelsRaw(
+      requestParameters,
+      initOverrides,
+    );
+    return await response.value();
+  }
+
+  /**
+   */
+  async setLegendDetectionModeLabelsRaw(
+    requestParameters: SetLegendDetectionModeLabelsRequest,
+    initOverrides?: RequestInit | runtime.InitOverrideFunction,
+  ): Promise<runtime.ApiResponse<LegendDetectionLabelsSavedResponse>> {
+    if (requestParameters["setApexContextLabelsRequest"] == null) {
+      throw new runtime.RequiredError(
+        "setApexContextLabelsRequest",
+        'Required parameter "setApexContextLabelsRequest" was null or undefined when calling setLegendDetectionModeLabels().',
+      );
+    }
+
+    const queryParameters: any = {};
+
+    const headerParameters: runtime.HTTPHeaders = {};
+
+    headerParameters["Content-Type"] = "application/json";
+
+    let urlPath = `/api/legend-detection/labels/modes`;
+
+    const response = await this.request(
+      {
+        path: urlPath,
+        method: "PUT",
+        headers: headerParameters,
+        query: queryParameters,
+        body: SetApexContextLabelsRequestToJSON(
+          requestParameters["setApexContextLabelsRequest"],
+        ),
+      },
+      initOverrides,
+    );
+
+    return new runtime.JSONApiResponse(response, (jsonValue) =>
+      LegendDetectionLabelsSavedResponseFromJSON(jsonValue),
+    );
+  }
+
+  /**
+   */
+  async setLegendDetectionModeLabels(
+    requestParameters: SetLegendDetectionModeLabelsRequest,
+    initOverrides?: RequestInit | runtime.InitOverrideFunction,
+  ): Promise<LegendDetectionLabelsSavedResponse> {
+    const response = await this.setLegendDetectionModeLabelsRaw(
+      requestParameters,
+      initOverrides,
+    );
+    return await response.value();
   }
 
   /**

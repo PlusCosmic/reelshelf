@@ -117,6 +117,30 @@ export interface LegendDetectionUsage {
   confidentMistakes: number;
   /**
    *
+   * @type {number}
+   * @memberof LegendDetectionUsage
+   */
+  mapLabelled: number;
+  /**
+   *
+   * @type {number}
+   * @memberof LegendDetectionUsage
+   */
+  mapCorrect: number;
+  /**
+   *
+   * @type {number}
+   * @memberof LegendDetectionUsage
+   */
+  modeLabelled: number;
+  /**
+   *
+   * @type {number}
+   * @memberof LegendDetectionUsage
+   */
+  modeCorrect: number;
+  /**
+   *
    * @type {Date}
    * @memberof LegendDetectionUsage
    */
@@ -164,6 +188,14 @@ export function instanceOfLegendDetectionUsage(
     value["confidentMistakes"] === undefined
   )
     return false;
+  if (!("mapLabelled" in value) || value["mapLabelled"] === undefined)
+    return false;
+  if (!("mapCorrect" in value) || value["mapCorrect"] === undefined)
+    return false;
+  if (!("modeLabelled" in value) || value["modeLabelled"] === undefined)
+    return false;
+  if (!("modeCorrect" in value) || value["modeCorrect"] === undefined)
+    return false;
   if (!("archivedAt" in value) || value["archivedAt"] === undefined)
     return false;
   return true;
@@ -197,6 +229,10 @@ export function LegendDetectionUsageFromJSONTyped(
     squadLabelled: json["squad_labelled"],
     teammatesCorrect: json["teammates_correct"],
     confidentMistakes: json["confident_mistakes"],
+    mapLabelled: json["map_labelled"],
+    mapCorrect: json["map_correct"],
+    modeLabelled: json["mode_labelled"],
+    modeCorrect: json["mode_correct"],
     archivedAt:
       json["archived_at"] == null ? null : new Date(json["archived_at"]),
   };
@@ -231,6 +267,10 @@ export function LegendDetectionUsageToJSONTyped(
     squad_labelled: value["squadLabelled"],
     teammates_correct: value["teammatesCorrect"],
     confident_mistakes: value["confidentMistakes"],
+    map_labelled: value["mapLabelled"],
+    map_correct: value["mapCorrect"],
+    mode_labelled: value["modeLabelled"],
+    mode_correct: value["modeCorrect"],
     archived_at:
       value["archivedAt"] == null
         ? value["archivedAt"]

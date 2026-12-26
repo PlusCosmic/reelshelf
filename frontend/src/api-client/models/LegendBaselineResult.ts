@@ -49,6 +49,30 @@ export interface LegendBaselineResult {
    * @memberof LegendBaselineResult
    */
   hudDetected: boolean | null;
+  /**
+   *
+   * @type {string}
+   * @memberof LegendBaselineResult
+   */
+  apexMap?: string | null;
+  /**
+   *
+   * @type {number}
+   * @memberof LegendBaselineResult
+   */
+  apexMapConfidence?: number | null;
+  /**
+   *
+   * @type {string}
+   * @memberof LegendBaselineResult
+   */
+  apexMode?: string | null;
+  /**
+   *
+   * @type {number}
+   * @memberof LegendBaselineResult
+   */
+  apexModeConfidence?: number | null;
 }
 
 /**
@@ -85,6 +109,16 @@ export function LegendBaselineResultFromJSONTyped(
     provider: json["provider"],
     model: json["model"],
     hudDetected: json["hud_detected"],
+    apexMap: json["apex_map"] == null ? undefined : json["apex_map"],
+    apexMapConfidence:
+      json["apex_map_confidence"] == null
+        ? undefined
+        : json["apex_map_confidence"],
+    apexMode: json["apex_mode"] == null ? undefined : json["apex_mode"],
+    apexModeConfidence:
+      json["apex_mode_confidence"] == null
+        ? undefined
+        : json["apex_mode_confidence"],
   };
 }
 
@@ -106,5 +140,9 @@ export function LegendBaselineResultToJSONTyped(
     provider: value["provider"],
     model: value["model"],
     hud_detected: value["hudDetected"],
+    apex_map: value["apexMap"],
+    apex_map_confidence: value["apexMapConfidence"],
+    apex_mode: value["apexMode"],
+    apex_mode_confidence: value["apexModeConfidence"],
   };
 }

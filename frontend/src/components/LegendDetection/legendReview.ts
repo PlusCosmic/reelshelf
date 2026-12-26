@@ -35,8 +35,8 @@ export const reviewFilters: Array<{ value: ReviewFilter; label: string }> = [
 ];
 
 /**
- * The detected legends as a label: the owner's legend and every teammate legend that was identified. Runs whose
- * prompt did not ask for teammates have none.
+ * The detected legends, map and mode as a label: the owner's legend, every teammate legend that was identified,
+ * and any map/mode the provider returned.
  */
 export function labelFromRun(run: LegendDetectionRun) {
   return {
@@ -44,7 +44,19 @@ export function labelFromRun(run: LegendDetectionRun) {
     teammateLegends: (run.teammates ?? [])
       .map((teammate) => teammate.legend)
       .filter((legend): legend is string => legend !== null),
+    apexMap: run.apexMap ?? null,
+    apexMode: run.apexMode ?? null,
   };
+}
+
+export function formatApexMap(key: string | null | undefined) {
+  if (!key) return null;
+  return legendDetectionCopy.maps[key] ?? key;
+}
+
+export function formatApexMode(key: string | null | undefined) {
+  if (!key) return null;
+  return legendDetectionCopy.modes[key] ?? key;
 }
 
 function sameLegends(a: string[], b: string[]) {
@@ -57,8 +69,8 @@ function sameLegends(a: string[], b: string[]) {
 }
 
 /**
- * Whether a succeeded run matches the clip's label: the owner's legend exactly and teammates as an unordered
- * set, the same rule the usage table scores by. Teammates only count when the run's prompt asked for them.
+ * Whether a succeeded run matches the clip's label: the owner's legend (when legend-labelled), teammates as an
+ * unordered set (when the prompt asked for them), and map/mode when both the run and label have them.
  * Null when there is nothing to compare.
  */
 export function labelVerdict(
@@ -67,11 +79,22 @@ export function labelVerdict(
 ): "correct" | "wrong" | null {
   if (!run || run.status !== "succeeded" || !label) return null;
   const detected = labelFromRun(run);
-  return detected.playerLegend === label.playerLegend &&
-    (run.teammates === null ||
-      sameLegends(detected.teammateLegends, label.teammateLegends))
-    ? "correct"
-    : "wrong";
+  const checks: boolean[] = [];
+  if (label.legendLabelled !== false) {
+    checks.push(
+      detected.playerLegend === label.playerLegend &&
+        (run.teammates === null ||
+          sameLegends(detected.teammateLegends, label.teammateLegends)),
+    );
+  }
+  if (label.apexMapLabelledAt && detected.apexMap !== null) {
+    checks.push(detected.apexMap === label.apexMap);
+  }
+  if (label.apexModeLabelledAt && detected.apexMode !== null) {
+    checks.push(detected.apexMode === label.apexMode);
+  }
+  if (checks.length === 0) return null;
+  return checks.every(Boolean) ? "correct" : "wrong";
 }
 
 /**
@@ -108,7 +131,10 @@ export function matchesFilter(
     case "confident":
       return run?.status === "succeeded" && !needsReview(run);
     case "unlabelled":
-      return run?.status === "succeeded" && clip.label === null;
+      return (
+        run?.status === "succeeded" &&
+        (clip.label === null || clip.label.legendLabelled === false)
+      );
     case "wrong":
       return labelVerdict(run, clip.label) === "wrong";
   }

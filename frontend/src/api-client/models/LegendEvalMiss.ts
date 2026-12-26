@@ -79,6 +79,42 @@ export interface LegendEvalMiss {
    * @memberof LegendEvalMiss
    */
   labelLegend: string | null;
+  /**
+   *
+   * @type {string}
+   * @memberof LegendEvalMiss
+   */
+  apexMap?: string | null;
+  /**
+   *
+   * @type {number}
+   * @memberof LegendEvalMiss
+   */
+  apexMapConfidence?: number | null;
+  /**
+   *
+   * @type {string}
+   * @memberof LegendEvalMiss
+   */
+  labelApexMap?: string | null;
+  /**
+   *
+   * @type {string}
+   * @memberof LegendEvalMiss
+   */
+  apexMode?: string | null;
+  /**
+   *
+   * @type {number}
+   * @memberof LegendEvalMiss
+   */
+  apexModeConfidence?: number | null;
+  /**
+   *
+   * @type {string}
+   * @memberof LegendEvalMiss
+   */
+  labelApexMode?: string | null;
 }
 
 /**
@@ -126,6 +162,20 @@ export function LegendEvalMissFromJSONTyped(
     hudDetected: json["hud_detected"],
     error: json["error"],
     labelLegend: json["label_legend"],
+    apexMap: json["apex_map"] == null ? undefined : json["apex_map"],
+    apexMapConfidence:
+      json["apex_map_confidence"] == null
+        ? undefined
+        : json["apex_map_confidence"],
+    labelApexMap:
+      json["label_apex_map"] == null ? undefined : json["label_apex_map"],
+    apexMode: json["apex_mode"] == null ? undefined : json["apex_mode"],
+    apexModeConfidence:
+      json["apex_mode_confidence"] == null
+        ? undefined
+        : json["apex_mode_confidence"],
+    labelApexMode:
+      json["label_apex_mode"] == null ? undefined : json["label_apex_mode"],
   };
 }
 
@@ -152,5 +202,11 @@ export function LegendEvalMissToJSONTyped(
     hud_detected: value["hudDetected"],
     error: value["error"],
     label_legend: value["labelLegend"],
+    apex_map: value["apexMap"],
+    apex_map_confidence: value["apexMapConfidence"],
+    label_apex_map: value["labelApexMap"],
+    apex_mode: value["apexMode"],
+    apex_mode_confidence: value["apexModeConfidence"],
+    label_apex_mode: value["labelApexMode"],
   };
 }

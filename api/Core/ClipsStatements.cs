@@ -16,7 +16,7 @@ public class ClipsStatements(NpgsqlConnection connection)
     /// summaries use. Null for every other game. An expression, so it can be selected, filtered on or counted.
     /// </summary>
     internal static string PlayerLegendSql(string clipAlias) => $"""
-        (SELECT CASE WHEN label.clip_id IS NOT NULL THEN label.player_legend ELSE run.player_legend END
+        (SELECT CASE WHEN label.legend_labelled_at IS NOT NULL THEN label.player_legend ELSE run.player_legend END
          FROM game_category legend_game
          LEFT JOIN legend_detection_label label ON label.clip_id = {clipAlias}.id
          LEFT JOIN LATERAL (

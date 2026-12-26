@@ -18,6 +18,8 @@ import type {
 } from "@/shared/services/legendDetection";
 import {
   confidenceTone,
+  formatApexMap,
+  formatApexMode,
   formatConfidence,
   formatReasoningEffort,
   formatTokens,
@@ -105,7 +107,7 @@ export function LegendReviewDetail({
 
       {/* Re-keyed when the label or shown run changes, so the fields start from the latest values. */}
       <LegendLabelEditor
-        key={`${clip.label?.labelledAt.toISOString() ?? "unlabelled"}/${run?.id ?? "none"}`}
+        key={`${clip.label?.labelledAt.toISOString() ?? "unlabelled"}/${clip.label?.apexMapLabelledAt?.toISOString() ?? ""}/${clip.label?.apexModeLabelledAt?.toISOString() ?? ""}/${run?.id ?? "none"}`}
         clip={clip}
         run={run}
       />
@@ -201,6 +203,31 @@ function RunResult({ run }: { run: LegendDetectionRun }) {
         </table>
       ) : null}
 
+      {run.status === "succeeded" ? (
+        <dl className="rs-legend-run-meta rs-legend-context-meta">
+          <div>
+            <dt>{copy.map}</dt>
+            <dd>
+              <Detected
+                value={formatApexMap(run.apexMap)}
+                confidence={run.apexMapConfidence ?? null}
+                emptyText={copy.notDetected}
+              />
+            </dd>
+          </div>
+          <div>
+            <dt>{copy.mode}</dt>
+            <dd>
+              <Detected
+                value={formatApexMode(run.apexMode)}
+                confidence={run.apexModeConfidence ?? null}
+                emptyText={copy.notDetected}
+              />
+            </dd>
+          </div>
+        </dl>
+      ) : null}
+
       {run.error ? <p className="rs-legend-error">{run.error}</p> : null}
 
       <dl className="rs-legend-run-meta">
@@ -260,12 +287,13 @@ function RunResult({ run }: { run: LegendDetectionRun }) {
 function Detected({
   value,
   confidence,
+  emptyText = copy.notIdentified,
 }: {
   value: string | null;
   confidence: number | null;
+  emptyText?: string;
 }) {
-  if (value === null)
-    return <span className="rs-meta">{copy.notIdentified}</span>;
+  if (value === null) return <span className="rs-meta">{emptyText}</span>;
   return (
     <span className="rs-legend-detected">
       {value}

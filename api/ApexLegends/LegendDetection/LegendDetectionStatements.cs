@@ -16,6 +16,7 @@ public class LegendDetectionStatements(NpgsqlConnection connection)
     private const string RunColumns = """
         id, clip_id, trigger, provider, model, reasoning_effort, prompt_version, status, attempts, frame_count, hud_detected,
         player_legend, player_legend_confidence, player_name, player_name_confidence, teammates::text AS teammates,
+        apex_map, apex_map_confidence, apex_mode, apex_mode_confidence,
         raw_response, input_tokens, cached_input_tokens, cache_write_input_tokens, output_tokens, cost_usd,
         duration_ms, error, eval_id, created_at, started_at, completed_at
         """;
@@ -256,6 +257,10 @@ public class LegendDetectionStatements(NpgsqlConnection connection)
                 player_name = @PlayerName,
                 player_name_confidence = @PlayerNameConfidence,
                 teammates = @Teammates::jsonb,
+                apex_map = @ApexMap,
+                apex_map_confidence = @ApexMapConfidence,
+                apex_mode = @ApexMode,
+                apex_mode_confidence = @ApexModeConfidence,
                 raw_response = @RawResponse,
                 input_tokens = @InputTokens,
                 cached_input_tokens = @CachedInputTokens,
@@ -281,6 +286,10 @@ public class LegendDetectionStatements(NpgsqlConnection connection)
             PlayerName = result.Player.Name,
             PlayerNameConfidence = (float?)result.Player.NameConfidence,
             Teammates = result.TeammatesJson(),
+            result.ApexMap,
+            ApexMapConfidence = (float?)result.ApexMapConfidence,
+            result.ApexMode,
+            ApexModeConfidence = (float?)result.ApexModeConfidence,
             recognition.RawResponse,
             InputTokens = (int?)recognition.InputTokens,
             CachedInputTokens = (int?)recognition.CachedInputTokens,
@@ -403,7 +412,7 @@ public class LegendDetectionStatements(NpgsqlConnection connection)
                        COALESCE(run.prompt_version, FIRST_VALUE(run.prompt_version) OVER (
                            PARTITION BY run.provider, run.model, run.reasoning_effort, run.archived_at
                            ORDER BY run.prompt_version IS NULL, run.created_at DESC)) AS batch_prompt_version,
-                       run.status = 'succeeded' AND label.clip_id IS NOT NULL AS labelled,
+                       run.status = 'succeeded' AND label.legend_labelled_at IS NOT NULL AS labelled,
                        run.player_legend IS NOT DISTINCT FROM label.player_legend AS player_correct,
                        ARRAY(SELECT teammate ->> 'legend'
                              FROM jsonb_array_elements(COALESCE(run.teammates, '[]'::jsonb)) teammate
@@ -420,7 +429,11 @@ public class LegendDetectionStatements(NpgsqlConnection connection)
                                WHERE teammate ->> 'legend' IS NOT NULL
                                  AND (teammate ->> 'legend_confidence')::float8 >= @ConfidentAt
                                  AND NOT (teammate ->> 'legend' = ANY(label.teammate_legends)))
-                           AS confident_mistake
+                           AS confident_mistake,
+                       run.status = 'succeeded' AND run.apex_map IS NOT NULL AND label.apex_map_labelled_at IS NOT NULL AS map_labelled,
+                       run.apex_map IS NOT DISTINCT FROM label.apex_map AS map_correct,
+                       run.status = 'succeeded' AND run.apex_mode IS NOT NULL AND label.apex_mode_labelled_at IS NOT NULL AS mode_labelled,
+                       run.apex_mode IS NOT DISTINCT FROM label.apex_mode AS mode_correct
                 FROM legend_detection_run run
                 LEFT JOIN legend_detection_label label ON label.clip_id = run.clip_id
             )
@@ -440,6 +453,10 @@ public class LegendDetectionStatements(NpgsqlConnection connection)
                    COUNT(*) FILTER (WHERE labelled AND teammates IS NOT NULL) AS squad_labelled,
                    COUNT(*) FILTER (WHERE labelled AND teammates IS NOT NULL AND teammates_correct) AS teammates_correct,
                    COUNT(*) FILTER (WHERE labelled AND confident_mistake) AS confident_mistakes,
+                   COUNT(*) FILTER (WHERE map_labelled) AS map_labelled,
+                   COUNT(*) FILTER (WHERE map_labelled AND map_correct) AS map_correct,
+                   COUNT(*) FILTER (WHERE mode_labelled) AS mode_labelled,
+                   COUNT(*) FILTER (WHERE mode_labelled AND mode_correct) AS mode_correct,
                    archived_at
             FROM scored
             GROUP BY provider, model, reasoning_effort, batch_prompt_version, archived_at
@@ -449,14 +466,41 @@ public class LegendDetectionStatements(NpgsqlConnection connection)
         return (await connection.QueryAsync<UsageRow>(sql, new { ConfidentAt = confidentAt })).ToList();
     }
 
-    public async Task SetLabelAsync(Guid clipId, string? playerLegend, string[] teammateLegends, Guid labelledBy)
+    public async Task SetLabelAsync(
+        Guid clipId,
+        string? playerLegend,
+        string[] teammateLegends,
+        Guid labelledBy,
+        string? apexMap = null,
+        string? apexMode = null)
     {
         const string sql = """
-            INSERT INTO legend_detection_label (clip_id, player_legend, teammate_legends, labelled_by)
-            VALUES (@ClipId, @PlayerLegend, @TeammateLegends, @LabelledBy)
+            INSERT INTO legend_detection_label (
+                clip_id, player_legend, teammate_legends, legend_labelled_at,
+                apex_map, apex_map_labelled_at, apex_mode, apex_mode_labelled_at, labelled_by)
+            VALUES (
+                @ClipId, @PlayerLegend, @TeammateLegends, now(),
+                @ApexMap, CASE WHEN @ApexMap IS NOT NULL THEN now() END,
+                @ApexMode, CASE WHEN @ApexMode IS NOT NULL THEN now() END,
+                @LabelledBy)
             ON CONFLICT (clip_id) DO UPDATE
             SET player_legend = EXCLUDED.player_legend,
                 teammate_legends = EXCLUDED.teammate_legends,
+                legend_labelled_at = now(),
+                apex_map = EXCLUDED.apex_map,
+                apex_map_labelled_at = CASE
+                    WHEN EXCLUDED.apex_map IS NULL THEN NULL
+                    WHEN EXCLUDED.apex_map IS DISTINCT FROM legend_detection_label.apex_map
+                      OR legend_detection_label.apex_map_labelled_at IS NULL THEN now()
+                    ELSE legend_detection_label.apex_map_labelled_at
+                END,
+                apex_mode = EXCLUDED.apex_mode,
+                apex_mode_labelled_at = CASE
+                    WHEN EXCLUDED.apex_mode IS NULL THEN NULL
+                    WHEN EXCLUDED.apex_mode IS DISTINCT FROM legend_detection_label.apex_mode
+                      OR legend_detection_label.apex_mode_labelled_at IS NULL THEN now()
+                    ELSE legend_detection_label.apex_mode_labelled_at
+                END,
                 labelled_by = EXCLUDED.labelled_by,
                 labelled_at = now()
             """;
@@ -465,6 +509,8 @@ public class LegendDetectionStatements(NpgsqlConnection connection)
             ClipId = clipId,
             PlayerLegend = playerLegend,
             TeammateLegends = teammateLegends,
+            ApexMap = apexMap,
+            ApexMode = apexMode,
             LabelledBy = labelledBy
         });
     }
@@ -475,18 +521,19 @@ public class LegendDetectionStatements(NpgsqlConnection connection)
     }
 
     /// <summary>
-    /// Sets the owner's legend on many clips at once, keeping any teammate legends a label already has. Ids of
-    /// clips that no longer exist are skipped. Returns how many labels were written.
+    /// Sets the owner's legend on many clips at once, keeping any teammate, map and mode labels a clip already has.
+    /// Ids of clips that no longer exist are skipped. Returns how many labels were written.
     /// </summary>
     public async Task<int> SetPlayerLabelsAsync(Guid[] clipIds, string?[] playerLegends, Guid labelledBy)
     {
         const string sql = """
-            INSERT INTO legend_detection_label (clip_id, player_legend, labelled_by)
-            SELECT input.clip_id, input.player_legend, @LabelledBy
+            INSERT INTO legend_detection_label (clip_id, player_legend, legend_labelled_at, labelled_by)
+            SELECT input.clip_id, input.player_legend, now(), @LabelledBy
             FROM unnest(@ClipIds::uuid[], @PlayerLegends::text[]) AS input(clip_id, player_legend)
             JOIN clip ON clip.id = input.clip_id
             ON CONFLICT (clip_id) DO UPDATE
             SET player_legend = EXCLUDED.player_legend,
+                legend_labelled_at = now(),
                 labelled_by = EXCLUDED.labelled_by,
                 labelled_at = now()
             """;
@@ -499,8 +546,57 @@ public class LegendDetectionStatements(NpgsqlConnection connection)
     }
 
     /// <summary>
+    /// Sets the Apex map label on many clips at once without modifying legend or mode labels.
+    /// Clips without an existing legend label keep <c>legend_labelled_at = NULL</c>.
+    /// </summary>
+    public async Task<int> SetMapLabelsAsync(Guid[] clipIds, string[] apexMaps, Guid labelledBy)
+    {
+        const string sql = """
+            INSERT INTO legend_detection_label (clip_id, legend_labelled_at, apex_map, apex_map_labelled_at, labelled_by)
+            SELECT input.clip_id, NULL, input.apex_map, now(), @LabelledBy
+            FROM unnest(@ClipIds::uuid[], @ApexMaps::text[]) AS input(clip_id, apex_map)
+            JOIN clip ON clip.id = input.clip_id
+            ON CONFLICT (clip_id) DO UPDATE
+            SET apex_map = EXCLUDED.apex_map,
+                apex_map_labelled_at = now(),
+                labelled_by = EXCLUDED.labelled_by
+            """;
+        return await connection.ExecuteAsync(sql, new
+        {
+            ClipIds = clipIds,
+            ApexMaps = apexMaps,
+            LabelledBy = labelledBy
+        });
+    }
+
+    /// <summary>
+    /// Sets the Apex mode label on many clips at once without modifying legend or map labels.
+    /// Clips without an existing legend label keep <c>legend_labelled_at = NULL</c>.
+    /// </summary>
+    public async Task<int> SetModeLabelsAsync(Guid[] clipIds, string[] apexModes, Guid labelledBy)
+    {
+        const string sql = """
+            INSERT INTO legend_detection_label (clip_id, legend_labelled_at, apex_mode, apex_mode_labelled_at, labelled_by)
+            SELECT input.clip_id, NULL, input.apex_mode, now(), @LabelledBy
+            FROM unnest(@ClipIds::uuid[], @ApexModes::text[]) AS input(clip_id, apex_mode)
+            JOIN clip ON clip.id = input.clip_id
+            ON CONFLICT (clip_id) DO UPDATE
+            SET apex_mode = EXCLUDED.apex_mode,
+                apex_mode_labelled_at = now(),
+                labelled_by = EXCLUDED.labelled_by
+            """;
+        return await connection.ExecuteAsync(sql, new
+        {
+            ClipIds = clipIds,
+            ApexModes = apexModes,
+            LabelledBy = labelledBy
+        });
+    }
+
+    /// <summary>
     /// Each clip's latest succeeded run outside evals, which is the legend the rest of Reelshelf uses for it, such
-    /// as in clip summaries.
+    /// as in clip summaries. If the latest run (e.g. an escalation) produced no map or mode, falls back to the latest
+    /// succeeded run that did so the baseline page still has a starting suggestion.
     /// </summary>
     public async Task<List<LegendDetectionRunRow>> GetCurrentResultsAsync(List<Guid> clipIds)
     {
@@ -509,19 +605,108 @@ public class LegendDetectionStatements(NpgsqlConnection connection)
             return [];
         }
 
-        string sql = $"""
-            SELECT DISTINCT ON (clip_id) {RunColumns}
-            FROM legend_detection_run
-            WHERE clip_id = ANY(@ClipIds) AND archived_at IS NULL AND status = 'succeeded' AND trigger <> 'eval'
-            ORDER BY clip_id, completed_at DESC
+        const string sql = """
+            SELECT DISTINCT ON (run.clip_id)
+                   run.id, run.clip_id, run.trigger, run.provider, run.model, run.reasoning_effort, run.prompt_version,
+                   run.status, run.attempts, run.frame_count, run.hud_detected,
+                   run.player_legend, run.player_legend_confidence, run.player_name, run.player_name_confidence,
+                   run.teammates::text AS teammates,
+                   COALESCE(run.apex_map, ctx.apex_map) AS apex_map,
+                   CASE WHEN run.apex_map IS NOT NULL THEN run.apex_map_confidence ELSE ctx.apex_map_confidence END AS apex_map_confidence,
+                   COALESCE(run.apex_mode, ctx.apex_mode) AS apex_mode,
+                   CASE WHEN run.apex_mode IS NOT NULL THEN run.apex_mode_confidence ELSE ctx.apex_mode_confidence END AS apex_mode_confidence,
+                   run.raw_response, run.input_tokens, run.cached_input_tokens, run.cache_write_input_tokens,
+                   run.output_tokens, run.cost_usd, run.duration_ms, run.error, run.eval_id,
+                   run.created_at, run.started_at, run.completed_at
+            FROM legend_detection_run run
+            LEFT JOIN LATERAL (
+                SELECT prev.apex_map, prev.apex_map_confidence, prev.apex_mode, prev.apex_mode_confidence
+                FROM legend_detection_run prev
+                WHERE prev.clip_id = run.clip_id AND prev.archived_at IS NULL AND prev.status = 'succeeded'
+                  AND prev.trigger <> 'eval' AND (prev.apex_map IS NOT NULL OR prev.apex_mode IS NOT NULL)
+                ORDER BY prev.completed_at DESC
+                LIMIT 1
+            ) ctx ON run.apex_map IS NULL AND run.apex_mode IS NULL
+            WHERE run.clip_id = ANY(@ClipIds) AND run.archived_at IS NULL AND run.status = 'succeeded' AND run.trigger <> 'eval'
+            ORDER BY run.clip_id, run.completed_at DESC
             """;
         return (await connection.QueryAsync<LegendDetectionRunRow>(sql, new { ClipIds = clipIds })).ToList();
     }
 
+    /// <summary>
+    /// Clears the legend label for these clips, preserving any map/mode labels and removing rows left completely empty.
+    /// Uses disjoint DELETE and UPDATE CTEs so the same row is never modified twice in one statement.
+    /// </summary>
     public async Task<int> DeleteLabelsAsync(Guid[] clipIds)
     {
-        return await connection.ExecuteAsync(
-            "DELETE FROM legend_detection_label WHERE clip_id = ANY(@ClipIds)", new { ClipIds = clipIds });
+        const string sql = """
+            WITH removed AS (
+                DELETE FROM legend_detection_label
+                WHERE clip_id = ANY(@ClipIds)
+                  AND legend_labelled_at IS NOT NULL
+                  AND apex_map_labelled_at IS NULL
+                  AND apex_mode_labelled_at IS NULL
+                RETURNING clip_id
+            ),
+            updated AS (
+                UPDATE legend_detection_label
+                SET player_legend = NULL, teammate_legends = '{}', legend_labelled_at = NULL
+                WHERE clip_id = ANY(@ClipIds)
+                  AND legend_labelled_at IS NOT NULL
+                  AND (apex_map_labelled_at IS NOT NULL OR apex_mode_labelled_at IS NOT NULL)
+                RETURNING clip_id
+            )
+            SELECT (SELECT COUNT(*)::int FROM removed) + (SELECT COUNT(*)::int FROM updated)
+            """;
+        return await connection.ExecuteScalarAsync<int>(sql, new { ClipIds = clipIds });
+    }
+
+    public async Task<int> ClearMapLabelsAsync(Guid[] clipIds)
+    {
+        const string sql = """
+            WITH removed AS (
+                DELETE FROM legend_detection_label
+                WHERE clip_id = ANY(@ClipIds)
+                  AND apex_map_labelled_at IS NOT NULL
+                  AND legend_labelled_at IS NULL
+                  AND apex_mode_labelled_at IS NULL
+                RETURNING clip_id
+            ),
+            updated AS (
+                UPDATE legend_detection_label
+                SET apex_map = NULL, apex_map_labelled_at = NULL
+                WHERE clip_id = ANY(@ClipIds)
+                  AND apex_map_labelled_at IS NOT NULL
+                  AND (legend_labelled_at IS NOT NULL OR apex_mode_labelled_at IS NOT NULL)
+                RETURNING clip_id
+            )
+            SELECT (SELECT COUNT(*)::int FROM removed) + (SELECT COUNT(*)::int FROM updated)
+            """;
+        return await connection.ExecuteScalarAsync<int>(sql, new { ClipIds = clipIds });
+    }
+
+    public async Task<int> ClearModeLabelsAsync(Guid[] clipIds)
+    {
+        const string sql = """
+            WITH removed AS (
+                DELETE FROM legend_detection_label
+                WHERE clip_id = ANY(@ClipIds)
+                  AND apex_mode_labelled_at IS NOT NULL
+                  AND legend_labelled_at IS NULL
+                  AND apex_map_labelled_at IS NULL
+                RETURNING clip_id
+            ),
+            updated AS (
+                UPDATE legend_detection_label
+                SET apex_mode = NULL, apex_mode_labelled_at = NULL
+                WHERE clip_id = ANY(@ClipIds)
+                  AND apex_mode_labelled_at IS NOT NULL
+                  AND (legend_labelled_at IS NOT NULL OR apex_map_labelled_at IS NOT NULL)
+                RETURNING clip_id
+            )
+            SELECT (SELECT COUNT(*)::int FROM removed) + (SELECT COUNT(*)::int FROM updated)
+            """;
+        return await connection.ExecuteScalarAsync<int>(sql, new { ClipIds = clipIds });
     }
 
     /// <summary>
@@ -549,13 +734,31 @@ public class LegendDetectionStatements(NpgsqlConnection connection)
         string sql = $$"""
             WITH scored AS (
                 SELECT run.*,
-                       label.clip_id IS NOT NULL AND run.status IN ('succeeded', 'failed') AS scored,
-                       label.clip_id IS NOT NULL AND run.status = 'succeeded'
+                       label.legend_labelled_at IS NOT NULL AND run.status IN ('succeeded', 'failed') AS scored,
+                       label.legend_labelled_at IS NOT NULL AND run.status = 'succeeded'
                            AND run.player_legend IS NOT DISTINCT FROM label.player_legend AS correct,
-                       label.clip_id IS NOT NULL AND run.status = 'succeeded'
+                       label.legend_labelled_at IS NOT NULL AND run.status = 'succeeded'
                            AND run.player_legend IS DISTINCT FROM label.player_legend
                            AND run.player_legend IS NOT NULL
                            AND run.player_legend_confidence >= @ConfidentAt AS confident_mistake,
+                       label.apex_map_labelled_at IS NOT NULL AND run.status = 'succeeded'
+                           AND run.apex_map IS NOT NULL AS map_scored,
+                       label.apex_map_labelled_at IS NOT NULL AND run.status = 'succeeded'
+                           AND run.apex_map IS NOT NULL
+                           AND run.apex_map = label.apex_map AS map_correct,
+                       label.apex_map_labelled_at IS NOT NULL AND run.status = 'succeeded'
+                           AND run.apex_map IS NOT NULL
+                           AND run.apex_map IS DISTINCT FROM label.apex_map
+                           AND run.apex_map_confidence >= @ConfidentAt AS map_confident_mistake,
+                       label.apex_mode_labelled_at IS NOT NULL AND run.status = 'succeeded'
+                           AND run.apex_mode IS NOT NULL AS mode_scored,
+                       label.apex_mode_labelled_at IS NOT NULL AND run.status = 'succeeded'
+                           AND run.apex_mode IS NOT NULL
+                           AND run.apex_mode = label.apex_mode AS mode_correct,
+                       label.apex_mode_labelled_at IS NOT NULL AND run.status = 'succeeded'
+                           AND run.apex_mode IS NOT NULL
+                           AND run.apex_mode IS DISTINCT FROM label.apex_mode
+                           AND run.apex_mode_confidence >= @ConfidentAt AS mode_confident_mistake,
                        {{RunCostSql}} AS cost
                 FROM legend_detection_run run
                 LEFT JOIN legend_detection_label label ON label.clip_id = run.clip_id
@@ -570,6 +773,12 @@ public class LegendDetectionStatements(NpgsqlConnection connection)
                    COUNT(*) FILTER (WHERE run.scored) AS scored,
                    COUNT(*) FILTER (WHERE run.correct) AS correct,
                    COUNT(*) FILTER (WHERE run.confident_mistake) AS confident_mistakes,
+                   COUNT(*) FILTER (WHERE run.map_scored) AS map_scored,
+                   COUNT(*) FILTER (WHERE run.map_correct) AS map_correct,
+                   COUNT(*) FILTER (WHERE run.map_confident_mistake) AS map_confident_mistakes,
+                   COUNT(*) FILTER (WHERE run.mode_scored) AS mode_scored,
+                   COUNT(*) FILTER (WHERE run.mode_correct) AS mode_correct,
+                   COUNT(*) FILTER (WHERE run.mode_confident_mistake) AS mode_confident_mistakes,
                    COALESCE(SUM(run.input_tokens), 0) AS input_tokens,
                    COALESCE(SUM(run.cached_input_tokens), 0) AS cached_input_tokens,
                    COALESCE(SUM(run.cache_write_input_tokens), 0) AS cache_write_input_tokens,
@@ -623,26 +832,59 @@ public class LegendDetectionStatements(NpgsqlConnection connection)
             FROM legend_detection_label label
             JOIN first_run ON first_run.clip_id = label.clip_id
             JOIN escalation_run ON escalation_run.clip_id = label.clip_id
+            WHERE label.legend_labelled_at IS NOT NULL
             """;
         return (await connection.QueryAsync<CascadeRow>(sql,
             new { FirstEvalId = firstEvalId, EscalationEvalId = escalationEvalId })).ToList();
     }
 
-    /// <summary>An eval's wrong answers on clips that are labelled: failed runs and runs whose legend is not the label.</summary>
-    public async Task<List<EvalMissRow>> GetEvalMissesAsync(Guid evalId)
+    /// <summary>
+    /// An eval's wrong answers on clips that are labelled for <paramref name="field"/> (<c>legend</c>, <c>map</c>,
+    /// or <c>mode</c>): for legend, failed runs and legend mismatches; for map/mode, succeeded runs that returned a
+    /// map/mode different from the label.
+    /// </summary>
+    public async Task<List<EvalMissRow>> GetEvalMissesAsync(Guid evalId, string field = "legend")
     {
+        string condition = field switch
+        {
+            "map" => """
+                label.apex_map_labelled_at IS NOT NULL
+                AND run.status = 'succeeded'
+                AND run.apex_map IS NOT NULL
+                AND run.apex_map IS DISTINCT FROM label.apex_map
+                """,
+            "mode" => """
+                label.apex_mode_labelled_at IS NOT NULL
+                AND run.status = 'succeeded'
+                AND run.apex_mode IS NOT NULL
+                AND run.apex_mode IS DISTINCT FROM label.apex_mode
+                """,
+            _ => """
+                label.legend_labelled_at IS NOT NULL
+                AND (run.status = 'failed'
+                     OR (run.status = 'succeeded' AND run.player_legend IS DISTINCT FROM label.player_legend))
+                """
+        };
+        string orderBy = field switch
+        {
+            "map" => "run.apex_map_confidence DESC NULLS LAST",
+            "mode" => "run.apex_mode_confidence DESC NULLS LAST",
+            _ => "run.status = 'failed', run.player_legend_confidence DESC NULLS LAST"
+        };
+
         string sql = $"""
             SELECT run.id AS run_id, run.clip_id, clip.video_id, clip.video_host, clip.video_version, clip.video_codecs, clip.video_height,
                    clip.video_state, {ClipVideoColumns.ThumbnailsReadySql("clip")},
                    clip.title, run.status, run.hud_detected,
-                   run.player_legend, run.player_legend_confidence, run.error, label.player_legend AS label_legend
+                   run.player_legend, run.player_legend_confidence, run.error, label.player_legend AS label_legend,
+                   run.apex_map, run.apex_map_confidence, label.apex_map AS label_apex_map,
+                   run.apex_mode, run.apex_mode_confidence, label.apex_mode AS label_apex_mode
             FROM legend_detection_run run
             JOIN legend_detection_label label ON label.clip_id = run.clip_id
             JOIN clip ON clip.id = run.clip_id
             WHERE run.eval_id = @EvalId
-              AND (run.status = 'failed'
-                   OR (run.status = 'succeeded' AND run.player_legend IS DISTINCT FROM label.player_legend))
-            ORDER BY run.status = 'failed', run.player_legend_confidence DESC NULLS LAST
+              AND ({condition})
+            ORDER BY {orderBy}
             """;
         return (await connection.QueryAsync<EvalMissRow>(sql, new { EvalId = evalId })).ToList();
     }
@@ -701,9 +943,11 @@ public class LegendDetectionStatements(NpgsqlConnection connection)
         string sql = $"""
             SELECT clip.id AS clip_id, clip.video_id, clip.video_host, clip.video_version, clip.video_codecs,
                    clip.video_height, clip.video_state, {ClipVideoColumns.ThumbnailsReadySql("clip")},
-                   clip.title, clip.length, label.player_legend, label.teammate_legends, label.labelled_at
+                   clip.title, clip.length, label.player_legend, label.teammate_legends, label.apex_map, label.apex_mode,
+                   label.labelled_at
             FROM legend_detection_label label
             JOIN clip ON clip.id = label.clip_id
+            WHERE label.legend_labelled_at IS NOT NULL
             ORDER BY clip.id
             """;
         return (await connection.QueryAsync<EvalDatasetRow>(sql)).ToList();
@@ -717,7 +961,8 @@ public class LegendDetectionStatements(NpgsqlConnection connection)
         }
 
         const string sql = """
-            SELECT clip_id, player_legend, teammate_legends, labelled_at
+            SELECT clip_id, player_legend, teammate_legends, labelled_at, legend_labelled_at,
+                   apex_map, apex_map_labelled_at, apex_mode, apex_mode_labelled_at
             FROM legend_detection_label
             WHERE clip_id = ANY(@ClipIds)
             """;
@@ -739,6 +984,8 @@ public class LegendDetectionStatements(NpgsqlConnection connection)
         public int? Length { get; set; }
         public string? PlayerLegend { get; set; }
         public string[] TeammateLegends { get; set; } = [];
+        public string? ApexMap { get; set; }
+        public string? ApexMode { get; set; }
         public DateTimeOffset LabelledAt { get; set; }
     }
 
@@ -748,6 +995,11 @@ public class LegendDetectionStatements(NpgsqlConnection connection)
         public string? PlayerLegend { get; set; }
         public string[] TeammateLegends { get; set; } = [];
         public DateTimeOffset LabelledAt { get; set; }
+        public DateTimeOffset? LegendLabelledAt { get; set; }
+        public string? ApexMap { get; set; }
+        public DateTimeOffset? ApexMapLabelledAt { get; set; }
+        public string? ApexMode { get; set; }
+        public DateTimeOffset? ApexModeLabelledAt { get; set; }
     }
 
     public class EvalRow
@@ -764,6 +1016,12 @@ public class LegendDetectionStatements(NpgsqlConnection connection)
         public long Scored { get; set; }
         public long Correct { get; set; }
         public long ConfidentMistakes { get; set; }
+        public long MapScored { get; set; }
+        public long MapCorrect { get; set; }
+        public long MapConfidentMistakes { get; set; }
+        public long ModeScored { get; set; }
+        public long ModeCorrect { get; set; }
+        public long ModeConfidentMistakes { get; set; }
         public long InputTokens { get; set; }
         public long CachedInputTokens { get; set; }
         public long CacheWriteInputTokens { get; set; }
@@ -813,6 +1071,12 @@ public class LegendDetectionStatements(NpgsqlConnection connection)
         public float? PlayerLegendConfidence { get; set; }
         public string? Error { get; set; }
         public string? LabelLegend { get; set; }
+        public string? ApexMap { get; set; }
+        public float? ApexMapConfidence { get; set; }
+        public string? LabelApexMap { get; set; }
+        public string? ApexMode { get; set; }
+        public float? ApexModeConfidence { get; set; }
+        public string? LabelApexMode { get; set; }
     }
 
     public class PriceRow
@@ -865,6 +1129,10 @@ public class LegendDetectionStatements(NpgsqlConnection connection)
         public long SquadLabelled { get; set; }
         public long TeammatesCorrect { get; set; }
         public long ConfidentMistakes { get; set; }
+        public long MapLabelled { get; set; }
+        public long MapCorrect { get; set; }
+        public long ModeLabelled { get; set; }
+        public long ModeCorrect { get; set; }
         public DateTimeOffset? ArchivedAt { get; set; }
     }
 
@@ -906,6 +1174,10 @@ public class LegendDetectionStatements(NpgsqlConnection connection)
         public string? PlayerName { get; set; }
         public float? PlayerNameConfidence { get; set; }
         public string? Teammates { get; set; }
+        public string? ApexMap { get; set; }
+        public float? ApexMapConfidence { get; set; }
+        public string? ApexMode { get; set; }
+        public float? ApexModeConfidence { get; set; }
         public string? RawResponse { get; set; }
         public int? InputTokens { get; set; }
         public int? CachedInputTokens { get; set; }
