@@ -29,6 +29,9 @@ export async function fetchAuthProviders(): Promise<AuthProvider[]> {
 /** Remembers which provider this browser last signed in with, so the sign-in page can offer it first. */
 export const lastProviderStorageKey = "reelshelf-last-provider";
 
+/** The provider a sign-in under way in this tab went to; it becomes the last provider only if it succeeds. */
+const pendingProviderStorageKey = "reelshelf-pending-provider";
+
 function isAuthProvider(value: unknown): value is AuthProvider {
   return authProviders.some((provider) => provider.id === value);
 }
@@ -51,6 +54,17 @@ export function rememberLastProvider(provider: AuthProvider): void {
   }
 }
 
+/** Called once a sign-in has worked: a cancelled or failed one never makes a provider the last used. */
+export function confirmPendingProvider(): void {
+  try {
+    const pending = window.sessionStorage.getItem(pendingProviderStorageKey);
+    window.sessionStorage.removeItem(pendingProviderStorageKey);
+    if (isAuthProvider(pending)) rememberLastProvider(pending);
+  } catch {
+    // As above: without storage nothing is remembered.
+  }
+}
+
 export function providerLabel(provider: string): string {
   return (
     authProviders.find((candidate) => candidate.id === provider)?.label ??
@@ -62,7 +76,11 @@ export function providerLabel(provider: string): string {
  * Sends the browser through a provider sign-in. Auth endpoints are at root level (not under /api).
  */
 export function startLogin(provider: AuthProvider, returnUrl: string): void {
-  rememberLastProvider(provider);
+  try {
+    window.sessionStorage.setItem(pendingProviderStorageKey, provider);
+  } catch {
+    // Storage can be unavailable; the sign-in still works, but isn't remembered.
+  }
   window.location.href = `/auth/${provider}/login?returnUrl=${encodeURIComponent(returnUrl)}`;
 }
 

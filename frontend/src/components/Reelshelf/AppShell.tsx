@@ -1,4 +1,4 @@
-import { Link, Outlet } from "@tanstack/react-router";
+import { Link, Navigate, Outlet, useRouterState } from "@tanstack/react-router";
 import {
   IconFlag,
   IconLogout,
@@ -102,6 +102,7 @@ export function AppShell({ user }: { user: CurrentUser }) {
     >
       <UploadsProvider>
         <BinProvider>
+          {user.needsOnboarding ? <GoToWelcome /> : null}
           {user.needsUsername ? (
             <UsernameOnboarding user={user} />
           ) : user.needsOnboarding ? (
@@ -113,5 +114,23 @@ export function AppShell({ user }: { user: CurrentUser }) {
         <UploadTray />
       </UploadsProvider>
     </UiAppShell>
+  );
+}
+
+/**
+ * Moves a new account to /welcome, whose page is the step after the username and email ones shown here, carrying
+ * the page it was headed for.
+ */
+function GoToWelcome() {
+  const address = useRouterState({
+    select: (state) => `${state.location.pathname}${state.location.searchStr}`,
+  });
+  if (/^\/welcome\/?(\?|$)/.test(address)) return null;
+  return (
+    <Navigate
+      to="/welcome"
+      search={address === "/" ? {} : { next: address }}
+      replace
+    />
   );
 }

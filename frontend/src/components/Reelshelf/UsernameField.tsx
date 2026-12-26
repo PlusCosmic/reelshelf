@@ -9,7 +9,7 @@ import { settingsCopy } from "@/copy/settings";
 const copy = settingsCopy.username;
 
 /**
- * Lets the owner of an account that picks its own username (one whose primary sign-in is Google) set it.
+ * Lets the account's owner set its username.
  * Used both for the first-sign-in step and in Settings. The API checks the rules and that nobody else has it.
  */
 export function UsernameField({
@@ -48,7 +48,9 @@ export function UsernameField({
     <form className="rs-form rs-email-form" onSubmit={handleSubmit}>
       <div className="rs-field">
         {labelledBy ? null : (
-          <label htmlFor="account-username">{copy.label}</label>
+          <label htmlFor="account-username" className="rs-visually-hidden">
+            {copy.label}
+          </label>
         )}
         <input
           id="account-username"

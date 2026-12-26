@@ -6,6 +6,7 @@ export const commonCopy = {
   defaultInitial: "?",
   loading: "Loading…",
   cancel: "Cancel",
+  continue: "Continue",
   close: "Close",
   save: "Save",
   saving: "Saving…",

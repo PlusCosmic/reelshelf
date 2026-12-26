@@ -277,7 +277,7 @@ export function LandingPage({
           </h1>
           <p className="rs-landing-copy">{landingCopy.hero.copy}</p>
 
-          <Link to="/sign-in" className="rs-landing-cta-button">
+          <Link to="/sign-up" className="rs-landing-cta-button">
             {landingCopy.hero.cta}
             <IconArrowRight size={18} aria-hidden="true" />
           </Link>
@@ -323,7 +323,7 @@ export function LandingPage({
           <h2 className="rs-display rs-landing-h2">
             {landingCopy.closing.title}
           </h2>
-          <Link to="/sign-in" className="rs-landing-cta-button">
+          <Link to="/sign-up" className="rs-landing-cta-button">
             {landingCopy.hero.cta}
             <IconArrowRight size={18} aria-hidden="true" />
           </Link>

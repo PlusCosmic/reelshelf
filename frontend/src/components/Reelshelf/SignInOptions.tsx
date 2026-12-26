@@ -10,7 +10,7 @@ import {
 } from "@/shared/services/auth";
 
 /**
- * The sign-in page's heading and provider buttons. A first visit lists every offered provider as a full-width button;
+ * The sign-in page's heading and provider buttons. With no last provider to offer, every one is a full-width button;
  * a browser that has signed in before offers its last provider first (while still offered) and the others as a row of
  * logos.
  */

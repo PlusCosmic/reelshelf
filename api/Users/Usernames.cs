@@ -4,8 +4,8 @@ using System.Text;
 namespace Reelshelf.Users;
 
 /// <summary>
-/// Usernames an account owner picks for themselves (when their primary sign-in is Google, which has none).
-/// They follow Discord's shape, so they sit alongside provider usernames: 2 to 32 lower-case letters, digits,
+/// Usernames account owners pick for themselves when they set the account up, starting from their Discord or Twitch
+/// username or one made from their name. They follow Discord's shape, so they sit alongside provider usernames: 2 to 32 lower-case letters, digits,
 /// underscores and full stops. A chosen username may not match another account's, ignoring case.
 /// </summary>
 public static class Usernames
