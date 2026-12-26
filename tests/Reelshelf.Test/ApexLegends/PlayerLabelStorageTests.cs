@@ -167,7 +167,7 @@ public class PlayerLabelStorageTests
             Assert.Null(openai.Map);
             Assert.Null(openai.Mode);
 
-            DateTimeOffset? legendLabelledAt = await connection.ExecuteScalarAsync<DateTimeOffset?>(
+            DateTime? legendLabelledAt = await connection.ExecuteScalarAsync<DateTime?>(
                 "SELECT legend_labelled_at FROM legend_detection_label WHERE clip_id = @ClipId",
                 new { ClipId = clipId });
             Assert.NotNull(legendLabelledAt);

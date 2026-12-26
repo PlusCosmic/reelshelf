@@ -635,21 +635,28 @@ public class LegendDetectionStatements(NpgsqlConnection connection)
 
     /// <summary>
     /// Clears the legend label for these clips, preserving any map/mode labels and removing rows left completely empty.
+    /// Uses disjoint DELETE and UPDATE CTEs so the same row is never modified twice in one statement.
     /// </summary>
     public async Task<int> DeleteLabelsAsync(Guid[] clipIds)
     {
         const string sql = """
-            WITH cleared AS (
+            WITH removed AS (
+                DELETE FROM legend_detection_label
+                WHERE clip_id = ANY(@ClipIds)
+                  AND legend_labelled_at IS NOT NULL
+                  AND apex_map_labelled_at IS NULL
+                  AND apex_mode_labelled_at IS NULL
+                RETURNING clip_id
+            ),
+            updated AS (
                 UPDATE legend_detection_label
                 SET player_legend = NULL, teammate_legends = '{}', legend_labelled_at = NULL
-                WHERE clip_id = ANY(@ClipIds) AND legend_labelled_at IS NOT NULL
-                RETURNING clip_id, apex_map_labelled_at IS NULL AND apex_mode_labelled_at IS NULL AS empty
-            ),
-            removed AS (
-                DELETE FROM legend_detection_label
-                WHERE clip_id IN (SELECT clip_id FROM cleared WHERE empty)
+                WHERE clip_id = ANY(@ClipIds)
+                  AND legend_labelled_at IS NOT NULL
+                  AND (apex_map_labelled_at IS NOT NULL OR apex_mode_labelled_at IS NOT NULL)
+                RETURNING clip_id
             )
-            SELECT COUNT(*)::int FROM cleared
+            SELECT (SELECT COUNT(*)::int FROM removed) + (SELECT COUNT(*)::int FROM updated)
             """;
         return await connection.ExecuteScalarAsync<int>(sql, new { ClipIds = clipIds });
     }
@@ -657,17 +664,23 @@ public class LegendDetectionStatements(NpgsqlConnection connection)
     public async Task<int> ClearMapLabelsAsync(Guid[] clipIds)
     {
         const string sql = """
-            WITH cleared AS (
+            WITH removed AS (
+                DELETE FROM legend_detection_label
+                WHERE clip_id = ANY(@ClipIds)
+                  AND apex_map_labelled_at IS NOT NULL
+                  AND legend_labelled_at IS NULL
+                  AND apex_mode_labelled_at IS NULL
+                RETURNING clip_id
+            ),
+            updated AS (
                 UPDATE legend_detection_label
                 SET apex_map = NULL, apex_map_labelled_at = NULL
-                WHERE clip_id = ANY(@ClipIds) AND apex_map_labelled_at IS NOT NULL
-                RETURNING clip_id, legend_labelled_at IS NULL AND apex_mode_labelled_at IS NULL AS empty
-            ),
-            removed AS (
-                DELETE FROM legend_detection_label
-                WHERE clip_id IN (SELECT clip_id FROM cleared WHERE empty)
+                WHERE clip_id = ANY(@ClipIds)
+                  AND apex_map_labelled_at IS NOT NULL
+                  AND (legend_labelled_at IS NOT NULL OR apex_mode_labelled_at IS NOT NULL)
+                RETURNING clip_id
             )
-            SELECT COUNT(*)::int FROM cleared
+            SELECT (SELECT COUNT(*)::int FROM removed) + (SELECT COUNT(*)::int FROM updated)
             """;
         return await connection.ExecuteScalarAsync<int>(sql, new { ClipIds = clipIds });
     }
@@ -675,17 +688,23 @@ public class LegendDetectionStatements(NpgsqlConnection connection)
     public async Task<int> ClearModeLabelsAsync(Guid[] clipIds)
     {
         const string sql = """
-            WITH cleared AS (
+            WITH removed AS (
+                DELETE FROM legend_detection_label
+                WHERE clip_id = ANY(@ClipIds)
+                  AND apex_mode_labelled_at IS NOT NULL
+                  AND legend_labelled_at IS NULL
+                  AND apex_map_labelled_at IS NULL
+                RETURNING clip_id
+            ),
+            updated AS (
                 UPDATE legend_detection_label
                 SET apex_mode = NULL, apex_mode_labelled_at = NULL
-                WHERE clip_id = ANY(@ClipIds) AND apex_mode_labelled_at IS NOT NULL
-                RETURNING clip_id, legend_labelled_at IS NULL AND apex_map_labelled_at IS NULL AS empty
-            ),
-            removed AS (
-                DELETE FROM legend_detection_label
-                WHERE clip_id IN (SELECT clip_id FROM cleared WHERE empty)
+                WHERE clip_id = ANY(@ClipIds)
+                  AND apex_mode_labelled_at IS NOT NULL
+                  AND (legend_labelled_at IS NOT NULL OR apex_map_labelled_at IS NOT NULL)
+                RETURNING clip_id
             )
-            SELECT COUNT(*)::int FROM cleared
+            SELECT (SELECT COUNT(*)::int FROM removed) + (SELECT COUNT(*)::int FROM updated)
             """;
         return await connection.ExecuteScalarAsync<int>(sql, new { ClipIds = clipIds });
     }
