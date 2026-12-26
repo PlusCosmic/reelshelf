@@ -8,6 +8,7 @@ import {
   confusionPairs,
   costPerThousand,
   estimateEval,
+  evalMetricCounts,
   formatWall,
   wilsonInterval,
 } from "./legendEvals";
@@ -26,6 +27,12 @@ function evaluation(overrides: Partial<LegendEval> = {}): LegendEval {
     scored: 340,
     correct: 320,
     confidentMistakes: 4,
+    mapScored: 50,
+    mapCorrect: 45,
+    mapConfidentMistakes: 2,
+    modeScored: 50,
+    modeCorrect: 47,
+    modeConfidentMistakes: 1,
     inputTokens: 0,
     cachedInputTokens: 0,
     cacheWriteInputTokens: 0,
@@ -74,7 +81,17 @@ describe("legendEvals", () => {
 
   it("computes accuracy and costPerThousand, returning null when inputs are absent", () => {
     expect(accuracy(evaluation())).toBeCloseTo(320 / 340);
+    expect(accuracy(evaluation(), "map")).toBeCloseTo(45 / 50);
+    expect(accuracy(evaluation(), "mode")).toBeCloseTo(47 / 50);
+    expect(evalMetricCounts(evaluation(), "map")).toEqual({
+      scored: 50,
+      correct: 45,
+      confidentMistakes: 2,
+    });
     expect(accuracy(evaluation({ scored: 0, correct: 0 }))).toBeNull();
+    expect(
+      accuracy(evaluation({ mapScored: 0, mapCorrect: 0 }), "map"),
+    ).toBeNull();
 
     expect(costPerThousand(evaluation())).toBeCloseTo(5);
     expect(costPerThousand(evaluation({ costUsd: null }))).toBeNull();
@@ -117,6 +134,25 @@ describe("legendEvals", () => {
       count: 2,
     });
     expect(pairs).toHaveLength(3);
+
+    const mapPairs = confusionPairs(
+      [
+        {
+          ...miss(null, null),
+          apexMap: "worlds_edge",
+          labelApexMap: "kings_canyon",
+        },
+        {
+          ...miss(null, null),
+          apexMap: "worlds_edge",
+          labelApexMap: "kings_canyon",
+        },
+      ],
+      "map",
+    );
+    expect(mapPairs).toEqual([
+      { label: "kings_canyon", said: "worlds_edge", count: 2 },
+    ]);
   });
 
   it("formats wall durations as seconds, minutes, hours, or em-dash", () => {

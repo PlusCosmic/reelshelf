@@ -37,6 +37,8 @@ import kotlinx.serialization.encoding.Encoder
  * @param frameUrls 
  * @param playerLegend 
  * @param teammateLegends 
+ * @param apexMap 
+ * @param apexMode 
  * @param labelledAt 
  */
 @Serializable
@@ -66,6 +68,12 @@ data class LegendEvalDatasetClip (
 
     @SerialName(value = "teammate_legends")
     val teammateLegends: kotlin.collections.List<kotlin.String>,
+
+    @SerialName(value = "apex_map")
+    val apexMap: kotlin.String?,
+
+    @SerialName(value = "apex_mode")
+    val apexMode: kotlin.String?,
 
     @Contextual @SerialName(value = "labelled_at")
     val labelledAt: java.time.OffsetDateTime

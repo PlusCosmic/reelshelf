@@ -30,6 +30,8 @@ import kotlinx.serialization.encoding.Encoder
  *
  * @param playerLegend 
  * @param teammateLegends 
+ * @param apexMap 
+ * @param apexMode 
  */
 @Serializable
 
@@ -39,7 +41,13 @@ data class SetLegendDetectionLabelRequest (
     val playerLegend: kotlin.String?,
 
     @SerialName(value = "teammate_legends")
-    val teammateLegends: kotlin.collections.List<kotlin.String>
+    val teammateLegends: kotlin.collections.List<kotlin.String>,
+
+    @SerialName(value = "apex_map")
+    val apexMap: kotlin.String? = null,
+
+    @SerialName(value = "apex_mode")
+    val apexMode: kotlin.String? = null
 
 ) {
 

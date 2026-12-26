@@ -38,6 +38,12 @@ import kotlinx.serialization.encoding.Encoder
  * @param hudDetected 
  * @param error 
  * @param labelLegend 
+ * @param apexMap 
+ * @param apexMapConfidence 
+ * @param labelApexMap 
+ * @param apexMode 
+ * @param apexModeConfidence 
+ * @param labelApexMode 
  */
 @Serializable
 
@@ -71,7 +77,25 @@ data class LegendEvalMiss (
     val error: kotlin.String?,
 
     @SerialName(value = "label_legend")
-    val labelLegend: kotlin.String?
+    val labelLegend: kotlin.String?,
+
+    @SerialName(value = "apex_map")
+    val apexMap: kotlin.String? = null,
+
+    @SerialName(value = "apex_map_confidence")
+    val apexMapConfidence: kotlin.Float? = null,
+
+    @SerialName(value = "label_apex_map")
+    val labelApexMap: kotlin.String? = null,
+
+    @SerialName(value = "apex_mode")
+    val apexMode: kotlin.String? = null,
+
+    @SerialName(value = "apex_mode_confidence")
+    val apexModeConfidence: kotlin.Float? = null,
+
+    @SerialName(value = "label_apex_mode")
+    val labelApexMode: kotlin.String? = null
 
 ) {
 

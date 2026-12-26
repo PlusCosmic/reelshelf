@@ -105,6 +105,16 @@ public class LegendDetectionTests
             Assert.Equal(expected, ApexLegendNames.Canonicalize(input));
         }
 
+        Assert.Equal("worlds_edge", ApexMapNames.Canonicalize(" Worlds_Edge "));
+        Assert.Equal("unknown", ApexMapNames.Canonicalize("UNKNOWN"));
+        Assert.Null(ApexMapNames.Canonicalize("not_a_map"));
+        Assert.Null(ApexMapNames.Canonicalize(""));
+
+        Assert.Equal("battle_royale_ranked", ApexModeNames.Canonicalize(" BATTLE_ROYALE_RANKED "));
+        Assert.Equal("unknown", ApexModeNames.Canonicalize("unknown"));
+        Assert.Null(ApexModeNames.Canonicalize("arenas_old"));
+        Assert.Null(ApexModeNames.Canonicalize(null));
+
         (string? Effort, string? Expected)[] effortCases =
         [
             (null, null),

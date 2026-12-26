@@ -40,6 +40,12 @@ import kotlinx.serialization.encoding.Encoder
  * @param scored 
  * @param correct 
  * @param confidentMistakes 
+ * @param mapScored 
+ * @param mapCorrect 
+ * @param mapConfidentMistakes 
+ * @param modeScored 
+ * @param modeCorrect 
+ * @param modeConfidentMistakes 
  * @param inputTokens 
  * @param cachedInputTokens 
  * @param cacheWriteInputTokens 
@@ -90,6 +96,24 @@ data class LegendEval (
 
     @SerialName(value = "confident_mistakes")
     val confidentMistakes: kotlin.Int,
+
+    @SerialName(value = "map_scored")
+    val mapScored: kotlin.Int,
+
+    @SerialName(value = "map_correct")
+    val mapCorrect: kotlin.Int,
+
+    @SerialName(value = "map_confident_mistakes")
+    val mapConfidentMistakes: kotlin.Int,
+
+    @SerialName(value = "mode_scored")
+    val modeScored: kotlin.Int,
+
+    @SerialName(value = "mode_correct")
+    val modeCorrect: kotlin.Int,
+
+    @SerialName(value = "mode_confident_mistakes")
+    val modeConfidentMistakes: kotlin.Int,
 
     @SerialName(value = "input_tokens")
     val inputTokens: kotlin.Long,

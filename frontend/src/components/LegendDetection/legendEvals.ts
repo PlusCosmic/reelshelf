@@ -1,4 +1,5 @@
 import type {
+  ApexField,
   LegendEval,
   LegendEvalMiss,
 } from "@/shared/services/legendDetection";
@@ -19,9 +20,36 @@ export function wilsonInterval(k: number, n: number): [number, number] {
   return [Math.max(0, centre - half), Math.min(1, centre + half)];
 }
 
-/** Share of scored runs that were right; null until a run has been scored. */
-export function accuracy(evaluation: LegendEval) {
-  return evaluation.scored > 0 ? evaluation.correct / evaluation.scored : null;
+/** Scored, correct and confident-mistake counts for one metric on an eval. */
+export function evalMetricCounts(
+  evaluation: LegendEval,
+  metric: ApexField = "legend",
+) {
+  if (metric === "map") {
+    return {
+      scored: evaluation.mapScored,
+      correct: evaluation.mapCorrect,
+      confidentMistakes: evaluation.mapConfidentMistakes,
+    };
+  }
+  if (metric === "mode") {
+    return {
+      scored: evaluation.modeScored,
+      correct: evaluation.modeCorrect,
+      confidentMistakes: evaluation.modeConfidentMistakes,
+    };
+  }
+  return {
+    scored: evaluation.scored,
+    correct: evaluation.correct,
+    confidentMistakes: evaluation.confidentMistakes,
+  };
+}
+
+/** Share of scored runs that were right for `metric`; null until a run has been scored. */
+export function accuracy(evaluation: LegendEval, metric: ApexField = "legend") {
+  const { scored, correct } = evalMetricCounts(evaluation, metric);
+  return scored > 0 ? correct / scored : null;
 }
 
 /** What 1,000 clips would cost at this eval's rate, from its succeeded runs. */
@@ -87,19 +115,31 @@ export function estimateEval(
 }
 
 /** The most frequent label → answer mix-ups among an eval's wrong answers, failures left out. */
-export function confusionPairs(misses: LegendEvalMiss[], limit = 6) {
+export function confusionPairs(
+  misses: LegendEvalMiss[],
+  metric: ApexField = "legend",
+  limit = 6,
+) {
   const counts = new Map<
     string,
     { label: string | null; said: string | null; count: number }
   >();
   for (const miss of misses) {
     if (miss.status !== "succeeded") continue;
-    const key = `${miss.labelLegend ?? ""}→${miss.playerLegend ?? ""}`;
-    const entry = counts.get(key) ?? {
-      label: miss.labelLegend,
-      said: miss.playerLegend,
-      count: 0,
-    };
+    const label =
+      metric === "map"
+        ? (miss.labelApexMap ?? null)
+        : metric === "mode"
+          ? (miss.labelApexMode ?? null)
+          : miss.labelLegend;
+    const said =
+      metric === "map"
+        ? (miss.apexMap ?? null)
+        : metric === "mode"
+          ? (miss.apexMode ?? null)
+          : miss.playerLegend;
+    const key = `${label ?? ""}→${said ?? ""}`;
+    const entry = counts.get(key) ?? { label, said, count: 0 };
     entry.count += 1;
     counts.set(key, entry);
   }

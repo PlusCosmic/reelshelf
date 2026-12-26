@@ -2173,6 +2173,126 @@
         }
       }
     },
+    "/api/legend-detection/labels/maps": {
+      "put": {
+        "tags": [
+          "LegendDetectionEndpoints"
+        ],
+        "operationId": "SetLegendDetectionMapLabels",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetApexContextLabelsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegendDetectionLabelsSavedResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/legend-detection/labels/maps/clear": {
+      "post": {
+        "tags": [
+          "LegendDetectionEndpoints"
+        ],
+        "operationId": "ClearLegendDetectionMapLabels",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClearLegendDetectionLabelsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegendDetectionLabelsClearedResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/legend-detection/labels/modes": {
+      "put": {
+        "tags": [
+          "LegendDetectionEndpoints"
+        ],
+        "operationId": "SetLegendDetectionModeLabels",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetApexContextLabelsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegendDetectionLabelsSavedResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/legend-detection/labels/modes/clear": {
+      "post": {
+        "tags": [
+          "LegendDetectionEndpoints"
+        ],
+        "operationId": "ClearLegendDetectionModeLabels",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClearLegendDetectionLabelsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegendDetectionLabelsClearedResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/legend-detection/evals": {
       "get": {
         "tags": [
@@ -2238,6 +2358,13 @@
             "schema": {
               "type": "string",
               "format": "uuid"
+            }
+          },
+          {
+            "name": "field",
+            "in": "query",
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -2340,6 +2467,52 @@
           "LegendDetectionEndpoints"
         ],
         "operationId": "GetLegendDetectionLegends",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/legend-detection/maps": {
+      "get": {
+        "tags": [
+          "LegendDetectionEndpoints"
+        ],
+        "operationId": "GetLegendDetectionMaps",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/legend-detection/modes": {
+      "get": {
+        "tags": [
+          "LegendDetectionEndpoints"
+        ],
+        "operationId": "GetLegendDetectionModes",
         "responses": {
           "200": {
             "description": "OK",
@@ -4976,6 +5149,38 @@
           }
         }
       },
+      "ApexContextBaselineLabel": {
+        "required": [
+          "value",
+          "labelled_at"
+        ],
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "string"
+          },
+          "labelled_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ApexContextLabel": {
+        "required": [
+          "clip_id",
+          "value"
+        ],
+        "type": "object",
+        "properties": {
+          "clip_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "value": {
+            "type": "string"
+          }
+        }
+      },
       "AppAuthError": {
         "required": [
           "error",
@@ -7142,6 +7347,26 @@
                 "$ref": "#/components/schemas/LegendBaselineResult"
               }
             ]
+          },
+          "map_label": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ApexContextBaselineLabel"
+              }
+            ]
+          },
+          "mode_label": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ApexContextBaselineLabel"
+              }
+            ]
           }
         }
       },
@@ -7198,6 +7423,32 @@
               "null",
               "boolean"
             ]
+          },
+          "apex_map": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "apex_map_confidence": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "float"
+          },
+          "apex_mode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "apex_mode_confidence": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "float"
           }
         }
       },
@@ -7371,6 +7622,36 @@
           "labelled_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "legend_labelled": {
+            "type": "boolean",
+            "default": true
+          },
+          "apex_map": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "apex_map_labelled_at": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "apex_mode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "apex_mode_labelled_at": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
           }
         }
       },
@@ -7494,6 +7775,10 @@
           "player_name",
           "player_name_confidence",
           "teammates",
+          "apex_map",
+          "apex_map_confidence",
+          "apex_mode",
+          "apex_mode_confidence",
           "raw_response",
           "input_tokens",
           "cached_input_tokens",
@@ -7589,6 +7874,32 @@
               "$ref": "#/components/schemas/DetectedTeammate"
             }
           },
+          "apex_map": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "apex_map_confidence": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "float"
+          },
+          "apex_mode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "apex_mode_confidence": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "float"
+          },
           "raw_response": {
             "type": [
               "null",
@@ -7660,6 +7971,10 @@
           "squad_labelled",
           "teammates_correct",
           "confident_mistakes",
+          "map_labelled",
+          "map_correct",
+          "mode_labelled",
+          "mode_correct",
           "archived_at"
         ],
         "type": "object",
@@ -7733,6 +8048,22 @@
             "type": "integer",
             "format": "int32"
           },
+          "map_labelled": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "map_correct": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "mode_labelled": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "mode_correct": {
+            "type": "integer",
+            "format": "int32"
+          },
           "archived_at": {
             "type": [
               "null",
@@ -7756,6 +8087,12 @@
           "scored",
           "correct",
           "confident_mistakes",
+          "map_scored",
+          "map_correct",
+          "map_confident_mistakes",
+          "mode_scored",
+          "mode_correct",
+          "mode_confident_mistakes",
           "input_tokens",
           "cached_input_tokens",
           "cache_write_input_tokens",
@@ -7814,6 +8151,30 @@
             "format": "int32"
           },
           "confident_mistakes": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "map_scored": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "map_correct": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "map_confident_mistakes": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "mode_scored": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "mode_correct": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "mode_confident_mistakes": {
             "type": "integer",
             "format": "int32"
           },
@@ -7899,6 +8260,8 @@
           "frame_urls",
           "player_legend",
           "teammate_legends",
+          "apex_map",
+          "apex_mode",
           "labelled_at"
         ],
         "type": "object",
@@ -7943,6 +8306,18 @@
             "items": {
               "type": "string"
             }
+          },
+          "apex_map": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "apex_mode": {
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "labelled_at": {
             "type": "string",
@@ -8011,6 +8386,44 @@
             ]
           },
           "label_legend": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "apex_map": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "apex_map_confidence": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "float"
+          },
+          "label_apex_map": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "apex_mode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "apex_mode_confidence": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "float"
+          },
+          "label_apex_mode": {
             "type": [
               "null",
               "string"
@@ -9834,6 +10247,20 @@
           }
         }
       },
+      "SetApexContextLabelsRequest": {
+        "required": [
+          "labels"
+        ],
+        "type": "object",
+        "properties": {
+          "labels": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ApexContextLabel"
+            }
+          }
+        }
+      },
       "SetClipKeptRequest": {
         "required": [
           "keep"
@@ -9912,6 +10339,18 @@
             "items": {
               "type": "string"
             }
+          },
+          "apex_map": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "apex_mode": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },

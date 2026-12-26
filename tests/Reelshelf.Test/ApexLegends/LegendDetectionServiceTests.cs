@@ -26,9 +26,22 @@ public class LegendDetectionServiceTests
             service.SetLabelAsync(clipId, "NotALegend", [], adminId));
         await Assert.ThrowsAsync<BadRequestException>(() =>
             service.SetLabelAsync(clipId, "Wraith", ["NotALegend"], adminId));
+        await Assert.ThrowsAsync<BadRequestException>(() =>
+            service.SetLabelAsync(clipId, "Wraith", [], adminId, apexMap: "not_a_map"));
+        await Assert.ThrowsAsync<BadRequestException>(() =>
+            service.SetLabelAsync(clipId, "Wraith", [], adminId, apexMode: "not_a_mode"));
 
         Assert.Equal(0, await service.SetPlayerLabelsAsync([], adminId));
         Assert.Equal(0, await service.ClearLabelsAsync([]));
+        Assert.Equal(0, await service.SetMapLabelsAsync([], adminId));
+        Assert.Equal(0, await service.ClearMapLabelsAsync([]));
+        Assert.Equal(0, await service.SetModeLabelsAsync([], adminId));
+        Assert.Equal(0, await service.ClearModeLabelsAsync([]));
+
+        await Assert.ThrowsAsync<BadRequestException>(() =>
+            service.SetMapLabelsAsync([new ApexContextLabel(clipId, "bad_map")], adminId));
+        await Assert.ThrowsAsync<BadRequestException>(() =>
+            service.SetModeLabelsAsync([new ApexContextLabel(clipId, "bad_mode")], adminId));
 
         List<LegendPlayerLabel> tooManyLabels = Enumerable.Range(0, LegendDetectionService.MaxLabelsPerRequest + 1)
             .Select(_ => new LegendPlayerLabel(Guid.NewGuid(), "Wraith"))

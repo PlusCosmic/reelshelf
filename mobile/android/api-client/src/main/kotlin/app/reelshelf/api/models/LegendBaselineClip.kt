@@ -15,6 +15,7 @@
 
 package app.reelshelf.api.models
 
+import app.reelshelf.api.models.ApexContextBaselineLabel
 import app.reelshelf.api.models.LegendBaselineLabel
 import app.reelshelf.api.models.LegendBaselineResult
 
@@ -37,6 +38,8 @@ import kotlinx.serialization.encoding.Encoder
  * @param frameUrls 
  * @param label 
  * @param result 
+ * @param mapLabel 
+ * @param modeLabel 
  */
 @Serializable
 
@@ -61,7 +64,13 @@ data class LegendBaselineClip (
     val label: LegendBaselineLabel?,
 
     @SerialName(value = "result")
-    val result: LegendBaselineResult?
+    val result: LegendBaselineResult?,
+
+    @SerialName(value = "map_label")
+    val mapLabel: ApexContextBaselineLabel? = null,
+
+    @SerialName(value = "mode_label")
+    val modeLabel: ApexContextBaselineLabel? = null
 
 ) {
 

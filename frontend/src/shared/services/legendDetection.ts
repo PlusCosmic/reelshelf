@@ -1,4 +1,6 @@
 import type {
+  ApexContextBaselineLabel,
+  ApexContextLabel,
   DetectedTeammate,
   LegendCascade,
   LegendCascadeClip,
@@ -15,6 +17,8 @@ import { apiConfig } from "../config/apiConfig";
 import { createLegendDetectionApi } from "./apiClients";
 
 export type {
+  ApexContextBaselineLabel,
+  ApexContextLabel,
   DetectedTeammate,
   LegendCascade,
   LegendCascadeClip,
@@ -27,6 +31,9 @@ export type {
   LegendDetectionRun,
   LegendDetectionUsage,
 };
+
+/** The Apex clip attributes tracked across detection, baseline, and evals. */
+export type ApexField = "legend" | "map" | "mode";
 
 /** Every owner's Apex Legends clips, each with its latest detection run. */
 export async function fetchLegendReviewClips(): Promise<
@@ -100,11 +107,12 @@ export async function fetchLegendCascade(
   return createLegendDetectionApi().getLegendEvalCascade({ first, escalation });
 }
 
-/** The clips an eval got wrong or failed on. */
+/** The clips an eval got wrong or failed on for the given field. */
 export async function fetchLegendEvalMisses(
   evalId: string,
+  field: ApexField = "legend",
 ): Promise<LegendEvalMiss[]> {
-  return createLegendDetectionApi().getLegendEvalMisses({ evalId });
+  return createLegendDetectionApi().getLegendEvalMisses({ evalId, field });
 }
 
 /** Prices set so far, plus an empty one for each model an eval used that has none. */
@@ -155,15 +163,32 @@ export async function fetchLegendNames(): Promise<string[]> {
   return createLegendDetectionApi().getLegendDetectionLegends();
 }
 
-/** Records the legends actually in a clip; a null player legend means it can't be identified. */
+/** The canonical Apex Legends map keys used in detection results and labels. */
+export async function fetchApexMaps(): Promise<string[]> {
+  return createLegendDetectionApi().getLegendDetectionMaps();
+}
+
+/** The canonical Apex Legends mode keys used in detection results and labels. */
+export async function fetchApexModes(): Promise<string[]> {
+  return createLegendDetectionApi().getLegendDetectionModes();
+}
+
+/** Records the legends (and optionally map and mode) actually in a clip. */
 export async function setLegendLabel(
   clipId: string,
   playerLegend: string | null,
   teammateLegends: string[],
+  apexMap?: string | null,
+  apexMode?: string | null,
 ): Promise<void> {
   await createLegendDetectionApi().setLegendDetectionLabel({
     clipId,
-    setLegendDetectionLabelRequest: { playerLegend, teammateLegends },
+    setLegendDetectionLabelRequest: {
+      playerLegend,
+      teammateLegends,
+      apexMap: apexMap ?? null,
+      apexMode: apexMode ?? null,
+    },
   });
 }
 
@@ -171,7 +196,7 @@ export async function deleteLegendLabel(clipId: string): Promise<void> {
   await createLegendDetectionApi().deleteLegendDetectionLabel({ clipId });
 }
 
-/** Every Apex Legends clip with its saved label and the result Reelshelf currently uses for it. */
+/** Every Apex Legends clip with its saved labels and the result Reelshelf currently uses for it. */
 export async function fetchLegendBaseline(): Promise<LegendBaselineClip[]> {
   return createLegendDetectionApi().getLegendDetectionBaseline();
 }
@@ -179,7 +204,7 @@ export async function fetchLegendBaseline(): Promise<LegendBaselineClip[]> {
 /** The owner's legend for one clip; null means it can't be identified from the clip. */
 export type PlayerLabel = { clipId: string; playerLegend: string | null };
 
-/** Saves the owner's legend on many clips at once, keeping any teammate legends; returns how many were saved. */
+/** Saves the owner's legend on many clips at once, keeping any teammate, map and mode labels. */
 export async function setLegendPlayerLabels(
   labels: PlayerLabel[],
 ): Promise<number> {
@@ -190,11 +215,54 @@ export async function setLegendPlayerLabels(
   return response.saved;
 }
 
-/** Removes the labels of many clips at once; returns how many there were. */
+/** Removes the legend labels of many clips at once; returns how many there were. */
 export async function clearLegendLabels(clipIds: string[]): Promise<number> {
   const response = await createLegendDetectionApi().clearLegendDetectionLabels({
     clearLegendDetectionLabelsRequest: { clipIds },
   });
+  return response.cleared;
+}
+
+/** Saves the Apex map label on many clips at once. */
+export async function setLegendMapLabels(
+  labels: ApexContextLabel[],
+): Promise<number> {
+  const response = await createLegendDetectionApi().setLegendDetectionMapLabels(
+    {
+      setApexContextLabelsRequest: { labels },
+    },
+  );
+  return response.saved;
+}
+
+/** Removes the Apex map labels of many clips at once. */
+export async function clearLegendMapLabels(clipIds: string[]): Promise<number> {
+  const response =
+    await createLegendDetectionApi().clearLegendDetectionMapLabels({
+      clearLegendDetectionLabelsRequest: { clipIds },
+    });
+  return response.cleared;
+}
+
+/** Saves the Apex mode label on many clips at once. */
+export async function setLegendModeLabels(
+  labels: ApexContextLabel[],
+): Promise<number> {
+  const response =
+    await createLegendDetectionApi().setLegendDetectionModeLabels({
+      setApexContextLabelsRequest: { labels },
+    });
+  return response.saved;
+}
+
+/** Removes the Apex mode labels of many clips at once. */
+export async function clearLegendModeLabels(
+  clipIds: string[],
+): Promise<number> {
+  const response =
+    await createLegendDetectionApi().clearLegendDetectionModeLabels({
+      clearLegendDetectionLabelsRequest: { clipIds },
+    });
   return response.cleared;
 }
 

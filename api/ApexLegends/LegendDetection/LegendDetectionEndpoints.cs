@@ -27,6 +27,10 @@ public static class LegendDetectionEndpoints
         adminGroup.MapGet("baseline", GetBaseline).WithName("GetLegendDetectionBaseline");
         adminGroup.MapPut("labels", SetPlayerLabels).WithName("SetLegendDetectionPlayerLabels");
         adminGroup.MapPost("labels/clear", ClearLabels).WithName("ClearLegendDetectionLabels");
+        adminGroup.MapPut("labels/maps", SetMapLabels).WithName("SetLegendDetectionMapLabels");
+        adminGroup.MapPost("labels/maps/clear", ClearMapLabels).WithName("ClearLegendDetectionMapLabels");
+        adminGroup.MapPut("labels/modes", SetModeLabels).WithName("SetLegendDetectionModeLabels");
+        adminGroup.MapPost("labels/modes/clear", ClearModeLabels).WithName("ClearLegendDetectionModeLabels");
 
         // Admin cookie OR scoped LegendDetection:EvalApiToken bearer credential: read-only dataset/eval inspection
         // and triggering confirmatory evals without granting access to labels, production runs, or any other API.
@@ -42,6 +46,8 @@ public static class LegendDetectionEndpoints
         evalGroup.MapGet("prices", GetPrices).WithName("GetLegendModelPrices");
         evalGroup.MapGet("reference-sheet", GetReferenceSheet).WithName("GetLegendDetectionReferenceSheet");
         evalGroup.MapGet("legends", GetLegends).WithName("GetLegendDetectionLegends");
+        evalGroup.MapGet("maps", GetMaps).WithName("GetLegendDetectionMaps");
+        evalGroup.MapGet("modes", GetModes).WithName("GetLegendDetectionModes");
         evalGroup.MapGet("reasoning-efforts", GetReasoningEfforts).WithName("GetLegendDetectionReasoningEfforts");
         evalGroup.MapGet("providers", GetProviders).WithName("GetLegendDetectionProviders");
     }
@@ -119,9 +125,12 @@ public static class LegendDetectionEndpoints
         return await service.GetCascadeAsync(first, escalation);
     }
 
-    public static async Task<List<LegendEvalMiss>> GetEvalMisses(Guid evalId, LegendDetectionService service)
+    public static async Task<List<LegendEvalMiss>> GetEvalMisses(
+        Guid evalId,
+        string? field,
+        LegendDetectionService service)
     {
-        return await service.GetEvalMissesAsync(evalId);
+        return await service.GetEvalMissesAsync(evalId, field);
     }
 
     public static async Task<List<LegendModelPrice>> GetPrices(LegendDetectionService service)
@@ -141,7 +150,8 @@ public static class LegendDetectionEndpoints
         AuthenticatedUser user,
         LegendDetectionService service)
     {
-        await service.SetLabelAsync(clipId, request.PlayerLegend, request.TeammateLegends, user.Id);
+        await service.SetLabelAsync(clipId, request.PlayerLegend, request.TeammateLegends, user.Id,
+            request.ApexMap, request.ApexMode);
         return TypedResults.NoContent();
     }
 
@@ -150,7 +160,7 @@ public static class LegendDetectionEndpoints
         return await service.GetBaselineAsync();
     }
 
-    /// <summary>Sets the owner's legend on many clips at once, keeping any teammate legends already labelled.</summary>
+    /// <summary>Sets the owner's legend on many clips at once, keeping any teammate, map and mode labels.</summary>
     public static async Task<LegendDetectionLabelsSavedResponse> SetPlayerLabels(
         SetLegendDetectionPlayerLabelsRequest request,
         AuthenticatedUser user,
@@ -159,12 +169,46 @@ public static class LegendDetectionEndpoints
         return new LegendDetectionLabelsSavedResponse(await service.SetPlayerLabelsAsync(request.Labels, user.Id));
     }
 
-    /// <summary>Removes the labels of many clips at once, as the baseline page undoes a confirmed group.</summary>
+    /// <summary>Removes the legend labels of many clips at once, as the baseline page undoes a confirmed group.</summary>
     public static async Task<LegendDetectionLabelsClearedResponse> ClearLabels(
         ClearLegendDetectionLabelsRequest request,
         LegendDetectionService service)
     {
         return new LegendDetectionLabelsClearedResponse(await service.ClearLabelsAsync(request.ClipIds));
+    }
+
+    /// <summary>Sets the Apex map label on many clips at once.</summary>
+    public static async Task<LegendDetectionLabelsSavedResponse> SetMapLabels(
+        SetApexContextLabelsRequest request,
+        AuthenticatedUser user,
+        LegendDetectionService service)
+    {
+        return new LegendDetectionLabelsSavedResponse(await service.SetMapLabelsAsync(request.Labels, user.Id));
+    }
+
+    /// <summary>Removes the Apex map label of many clips at once.</summary>
+    public static async Task<LegendDetectionLabelsClearedResponse> ClearMapLabels(
+        ClearLegendDetectionLabelsRequest request,
+        LegendDetectionService service)
+    {
+        return new LegendDetectionLabelsClearedResponse(await service.ClearMapLabelsAsync(request.ClipIds));
+    }
+
+    /// <summary>Sets the Apex mode label on many clips at once.</summary>
+    public static async Task<LegendDetectionLabelsSavedResponse> SetModeLabels(
+        SetApexContextLabelsRequest request,
+        AuthenticatedUser user,
+        LegendDetectionService service)
+    {
+        return new LegendDetectionLabelsSavedResponse(await service.SetModeLabelsAsync(request.Labels, user.Id));
+    }
+
+    /// <summary>Removes the Apex mode label of many clips at once.</summary>
+    public static async Task<LegendDetectionLabelsClearedResponse> ClearModeLabels(
+        ClearLegendDetectionLabelsRequest request,
+        LegendDetectionService service)
+    {
+        return new LegendDetectionLabelsClearedResponse(await service.ClearModeLabelsAsync(request.ClipIds));
     }
 
     /// <summary>
@@ -186,6 +230,18 @@ public static class LegendDetectionEndpoints
     public static IReadOnlyList<string> GetLegends()
     {
         return ApexLegendNames.All;
+    }
+
+    /// <summary>The canonical Apex Legends map keys used in detection results and labels.</summary>
+    public static IReadOnlyList<string> GetMaps()
+    {
+        return ApexMapNames.All;
+    }
+
+    /// <summary>The canonical Apex Legends mode keys used in detection results and labels.</summary>
+    public static IReadOnlyList<string> GetModes()
+    {
+        return ApexModeNames.All;
     }
 
     /// <summary>The reasoning efforts a run can ask for; not every model accepts every one.</summary>
@@ -236,14 +292,17 @@ public sealed record LegendEvalDatasetClip(
     List<string> FrameUrls,
     string? PlayerLegend,
     List<string> TeammateLegends,
+    string? ApexMap,
+    string? ApexMode,
     DateTimeOffset LabelledAt);
 
 /// <summary>
 /// One eval's results. <c>Scored</c> counts finished runs on clips that are still labelled, which
-/// <c>Correct</c> and <c>ConfidentMistakes</c> are out of; failed runs count as wrong. <c>CostUsd</c> is null
-/// while any succeeded run has neither a billed cost nor a price for its model; <c>CostBilled</c> is true when
-/// every succeeded run's cost came from the provider's bill. Latency is the model call of succeeded runs;
-/// <c>WallSeconds</c> runs from the first run starting to the last finishing, once none is queued.
+/// <c>Correct</c> and <c>ConfidentMistakes</c> are out of; failed runs count as wrong. <c>MapScored</c> and
+/// <c>ModeScored</c> score succeeded runs that returned a map/mode on clips labelled for that field.
+/// <c>CostUsd</c> is null while any succeeded run has neither a billed cost nor a price for its model;
+/// <c>CostBilled</c> is true when every succeeded run's cost came from the provider's bill. Latency is the model
+/// call of succeeded runs; <c>WallSeconds</c> runs from the first run starting to the last finishing, once none is queued.
 /// </summary>
 public sealed record LegendEval(
     Guid Id,
@@ -258,6 +317,12 @@ public sealed record LegendEval(
     int Scored,
     int Correct,
     int ConfidentMistakes,
+    int MapScored,
+    int MapCorrect,
+    int MapConfidentMistakes,
+    int ModeScored,
+    int ModeCorrect,
+    int ModeConfidentMistakes,
     long InputTokens,
     long CachedInputTokens,
     long CacheWriteInputTokens,
@@ -287,6 +352,12 @@ public sealed record LegendEval(
             (int)row.Scored,
             (int)row.Correct,
             (int)row.ConfidentMistakes,
+            (int)row.MapScored,
+            (int)row.MapCorrect,
+            (int)row.MapConfidentMistakes,
+            (int)row.ModeScored,
+            (int)row.ModeCorrect,
+            (int)row.ModeConfidentMistakes,
             row.InputTokens,
             row.CachedInputTokens,
             row.CacheWriteInputTokens,
@@ -338,7 +409,13 @@ public sealed record LegendEvalMiss(
     float? Confidence,
     bool? HudDetected,
     string? Error,
-    string? LabelLegend);
+    string? LabelLegend,
+    string? ApexMap = null,
+    float? ApexMapConfidence = null,
+    string? LabelApexMap = null,
+    string? ApexMode = null,
+    float? ApexModeConfidence = null,
+    string? LabelApexMode = null);
 
 /// <summary>A model's prices in US dollars per million tokens. Cached and cache-write prices fall back to input when null.</summary>
 public sealed record LegendModelPrice(
@@ -349,13 +426,24 @@ public sealed record LegendModelPrice(
     decimal? CacheWritePerMtok,
     decimal? OutputPerMtok);
 
-/// <summary>A null <c>PlayerLegend</c> means the clip owner's legend can't be identified from the clip.</summary>
-public sealed record SetLegendDetectionLabelRequest(string? PlayerLegend, List<string> TeammateLegends);
+/// <summary>
+/// A null <c>PlayerLegend</c> means the clip owner's legend can't be identified from the clip.
+/// Null <c>ApexMap</c>/<c>ApexMode</c> means not yet labelled for that field; <c>unknown</c> is an explicit label.
+/// </summary>
+public sealed record SetLegendDetectionLabelRequest(
+    string? PlayerLegend,
+    List<string> TeammateLegends,
+    string? ApexMap = null,
+    string? ApexMode = null);
 
 public sealed record SetLegendDetectionPlayerLabelsRequest(List<LegendPlayerLabel> Labels);
 
 /// <summary>A null <c>PlayerLegend</c> means the clip owner's legend can't be identified from the clip.</summary>
 public sealed record LegendPlayerLabel(Guid ClipId, string? PlayerLegend);
+
+public sealed record SetApexContextLabelsRequest(List<ApexContextLabel> Labels);
+
+public sealed record ApexContextLabel(Guid ClipId, string Value);
 
 public sealed record LegendDetectionLabelsSavedResponse(int Saved);
 
@@ -364,8 +452,8 @@ public sealed record ClearLegendDetectionLabelsRequest(List<Guid> ClipIds);
 public sealed record LegendDetectionLabelsClearedResponse(int Cleared);
 
 /// <summary>
-/// A clip on the baseline page. <c>Label</c> is the saved owner's legend, if the clip has been labelled;
-/// <c>Result</c> is the latest succeeded run, which Reelshelf currently uses for the clip.
+/// A clip on the baseline page. <c>Label</c>, <c>MapLabel</c>, and <c>ModeLabel</c> are the saved ground-truth
+/// labels per field; <c>Result</c> is the latest succeeded run, which stands in until each field is labelled.
 /// </summary>
 public sealed record LegendBaselineClip(
     Guid ClipId,
@@ -374,20 +462,36 @@ public sealed record LegendBaselineClip(
     DateTimeOffset CreatedAt,
     List<string> FrameUrls,
     LegendBaselineLabel? Label,
-    LegendBaselineResult? Result);
+    LegendBaselineResult? Result,
+    ApexContextBaselineLabel? MapLabel = null,
+    ApexContextBaselineLabel? ModeLabel = null);
 
 /// <summary>A null <c>PlayerLegend</c> means the owner's legend can't be identified from the clip.</summary>
 public sealed record LegendBaselineLabel(string? PlayerLegend, DateTimeOffset LabelledAt);
+
+public sealed record ApexContextBaselineLabel(string Value, DateTimeOffset LabelledAt);
 
 public sealed record LegendBaselineResult(
     string? PlayerLegend,
     float? Confidence,
     string Provider,
     string Model,
-    bool? HudDetected);
+    bool? HudDetected,
+    string? ApexMap = null,
+    float? ApexMapConfidence = null,
+    string? ApexMode = null,
+    float? ApexModeConfidence = null);
 
-/// <summary>The legends actually in a clip, as set by an admin. Teammates are unordered.</summary>
-public sealed record LegendDetectionLabel(string? PlayerLegend, List<string> TeammateLegends, DateTimeOffset LabelledAt);
+/// <summary>The legends, map and mode actually in a clip, as set by an admin. Teammates are unordered.</summary>
+public sealed record LegendDetectionLabel(
+    string? PlayerLegend,
+    List<string> TeammateLegends,
+    DateTimeOffset LabelledAt,
+    bool LegendLabelled = true,
+    string? ApexMap = null,
+    DateTimeOffset? ApexMapLabelledAt = null,
+    string? ApexMode = null,
+    DateTimeOffset? ApexModeLabelledAt = null);
 
 /// <summary>A clip to check a detection against: the frames the model is sent and a player for the full clip.</summary>
 public sealed record LegendDetectionReviewClip(
@@ -406,9 +510,10 @@ public sealed record LegendDetectionReviewClip(
 /// <summary>
 /// Totals for one provider, model, reasoning effort and prompt version; <c>ArchivedAt</c> is set for a batch of
 /// archived runs. A null <c>ReasoningEffort</c> is the model's default.
-/// Cached input tokens are part of the input total. <c>Labelled</c> counts succeeded runs on labelled clips,
+/// Cached input tokens are part of the input total. <c>Labelled</c> counts succeeded runs on legend-labelled clips,
 /// which the player-correct and confident-mistake counts are out of; <c>SquadLabelled</c> is the subset whose
-/// prompt asked for teammates, which <c>TeammatesCorrect</c> is out of.
+/// prompt asked for teammates, which <c>TeammatesCorrect</c> is out of. <c>MapLabelled</c> and <c>ModeLabelled</c>
+/// count succeeded runs that produced a map/mode on clips labelled for that field.
 /// </summary>
 public sealed record LegendDetectionUsage(
     string Provider,
@@ -427,6 +532,10 @@ public sealed record LegendDetectionUsage(
     int SquadLabelled,
     int TeammatesCorrect,
     int ConfidentMistakes,
+    int MapLabelled,
+    int MapCorrect,
+    int ModeLabelled,
+    int ModeCorrect,
     DateTimeOffset? ArchivedAt);
 
 public sealed record LegendDetectionRun(
@@ -446,6 +555,10 @@ public sealed record LegendDetectionRun(
     string? PlayerName,
     float? PlayerNameConfidence,
     List<DetectedTeammate>? Teammates,
+    string? ApexMap,
+    float? ApexMapConfidence,
+    string? ApexMode,
+    float? ApexModeConfidence,
     string? RawResponse,
     int? InputTokens,
     int? CachedInputTokens,
@@ -474,6 +587,10 @@ public sealed record LegendDetectionRun(
             row.PlayerName,
             row.PlayerNameConfidence,
             row.Teammates is null ? null : LegendDetectionResult.ParseTeammates(row.Teammates),
+            row.ApexMap,
+            row.ApexMapConfidence,
+            row.ApexMode,
+            row.ApexModeConfidence,
             row.RawResponse,
             row.InputTokens,
             row.CachedInputTokens,

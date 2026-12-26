@@ -1,6 +1,6 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Button, Checkbox } from "@pluscosmic/ui";
+import { Button, Checkbox, Chip } from "@pluscosmic/ui";
 import {
   answerLabel,
   BaselinePanel,
@@ -10,10 +10,13 @@ import {
 import {
   buildGroups,
   cantTellKey,
+  confirmContextLabels,
   confirmLabels,
   groupKeyOf,
+  isConfirmedForField,
   lowConfidenceBelow,
   noResultKey,
+  unknownKey,
   type BaselineGroup,
 } from "@/components/LegendDetection/legendBaseline";
 import { formatConfidence } from "@/components/LegendDetection/legendReview";
@@ -21,17 +24,31 @@ import { commonCopy } from "@/copy/common";
 import { legendDetectionCopy } from "@/copy/legendDetection";
 import { runsCopy } from "@/copy/runs";
 import {
+  useApexMaps,
+  useApexModes,
   useChangeBaselineLabels,
   useCurrentUser,
   useLegendBaseline,
   useLegendNames,
   type BaselineLabelChange,
 } from "@/hooks/queries";
+import type { ApexField } from "@/shared/services/legendDetection";
 
 const copy = legendDetectionCopy.baseline;
+const apexFields: readonly ApexField[] = ["legend", "map", "mode"];
+
+type LegendBaselineSearch = { field?: ApexField };
 
 export const Route = createFileRoute("/legend-detection_/baseline")({
   component: LegendBaselineRoute,
+  validateSearch: (search: Record<string, unknown>): LegendBaselineSearch => ({
+    field:
+      search.field === "legend" ||
+      search.field === "map" ||
+      search.field === "mode"
+        ? search.field
+        : undefined,
+  }),
 });
 
 function LegendBaselineRoute() {
@@ -50,16 +67,25 @@ type UndoStep = {
   origins: Map<string, string>;
 };
 
-function groupTitle(group: BaselineGroup) {
+function groupTitle(group: BaselineGroup, field: ApexField) {
   if (group.key === noResultKey) return copy.noResultGroup;
   if (group.key === cantTellKey) return legendDetectionCopy.cantTell;
-  return group.key;
+  return answerLabel(group.key, field);
 }
 
 function LegendBaseline() {
+  const search = Route.useSearch();
+  const navigate = useNavigate({ from: Route.fullPath });
+  const field: ApexField = search.field ?? "legend";
   const baseline = useLegendBaseline();
   const names = useLegendNames();
+  const maps = useApexMaps();
+  const modes = useApexModes();
   const legends = useMemo(() => names.data ?? [], [names.data]);
+  const fieldOptions = useMemo(
+    () => (field === "map" ? (maps.data ?? []) : (modes.data ?? [])),
+    [field, maps.data, modes.data],
+  );
   const change = useChangeBaselineLabels();
   const mutateLabels = change.mutate;
   const clips = useMemo(() => baseline.data ?? [], [baseline.data]);
@@ -73,8 +99,8 @@ function LegendBaseline() {
   const [picking, setPicking] = useState(false);
 
   const groups = useMemo(
-    () => buildGroups(clips, origins, showConfirmed),
-    [clips, origins, showConfirmed],
+    () => buildGroups(clips, origins, showConfirmed, field),
+    [clips, origins, showConfirmed, field],
   );
   const tiles = useMemo(() => groups.flatMap((group) => group.tiles), [groups]);
   const selected =
@@ -82,7 +108,22 @@ function LegendBaseline() {
   const selectedGroup = groups.find((group) =>
     group.tiles.some((tile) => tile === selected),
   );
-  const confirmed = clips.filter((clip) => clip.label !== null).length;
+  const confirmed = clips.filter((clip) =>
+    isConfirmedForField(clip, field),
+  ).length;
+
+  function switchField(nextField: ApexField) {
+    if (nextField === field) return;
+    setOrigins(new Map());
+    setUndo([]);
+    setSelectedId(undefined);
+    setFrame(0);
+    setPicking(false);
+    void navigate({
+      search: nextField === "legend" ? {} : { field: nextField },
+      replace: true,
+    });
+  }
 
   function select(clipId: string | undefined) {
     setSelectedId(clipId);
@@ -101,37 +142,71 @@ function LegendBaseline() {
   }
 
   /** Labels the selected clip and moves on to the next one in the list. */
-  function relabel(legend: string | null) {
+  function relabel(value: string | null) {
     if (!selected) return;
     const { clip } = selected;
     const group =
-      selectedGroup?.key ?? groupKeyOf(selected.answer, selected.source);
+      selectedGroup?.key ?? groupKeyOf(selected.answer, selected.source, field);
     const nextOrigins = new Map(origins);
     if (!nextOrigins.has(clip.clipId)) nextOrigins.set(clip.clipId, group);
     const index = tiles.indexOf(selected);
-    apply(
-      { set: [{ clipId: clip.clipId, playerLegend: legend }], clear: [] },
-      clip.label
-        ? {
-            set: [
-              { clipId: clip.clipId, playerLegend: clip.label.playerLegend },
-            ],
-            clear: [],
-          }
-        : { set: [], clear: [clip.clipId] },
-      nextOrigins,
-    );
+
+    if (field === "legend") {
+      apply(
+        {
+          field: "legend",
+          set: [{ clipId: clip.clipId, playerLegend: value }],
+          clear: [],
+        },
+        clip.label
+          ? {
+              field: "legend",
+              set: [
+                { clipId: clip.clipId, playerLegend: clip.label.playerLegend },
+              ],
+              clear: [],
+            }
+          : { field: "legend", set: [], clear: [clip.clipId] },
+        nextOrigins,
+      );
+    } else {
+      const nextValue = value ?? unknownKey;
+      const previous = field === "map" ? clip.mapLabel : clip.modeLabel;
+      apply(
+        { field, set: [{ clipId: clip.clipId, value: nextValue }], clear: [] },
+        previous
+          ? {
+              field,
+              set: [{ clipId: clip.clipId, value: previous.value }],
+              clear: [],
+            }
+          : { field, set: [], clear: [clip.clipId] },
+        nextOrigins,
+      );
+    }
     select(tiles[index + 1]?.clip.clipId ?? clip.clipId);
   }
 
   /** Saves every unconfirmed clip in the group as shown, then jumps to the next group with work left. */
   function confirmGroup(group: BaselineGroup | undefined) {
     if (!group || group.pending.length === 0) return;
-    const labels = confirmLabels(group);
-    apply(
-      { set: labels, clear: [] },
-      { set: [], clear: labels.map((label) => label.clipId) },
-    );
+    if (field === "legend") {
+      const labels = confirmLabels(group);
+      apply(
+        { field: "legend", set: labels, clear: [] },
+        {
+          field: "legend",
+          set: [],
+          clear: labels.map((label) => label.clipId),
+        },
+      );
+    } else {
+      const labels = confirmContextLabels(group);
+      apply(
+        { field, set: labels, clear: [] },
+        { field, set: [], clear: labels.map((label) => label.clipId) },
+      );
+    }
     const next = groups.find(
       (other) => other !== group && other.pending.length > 0,
     );
@@ -198,7 +273,7 @@ function LegendBaseline() {
         break;
       case "x":
         handled();
-        relabel(null);
+        relabel(field === "legend" ? null : unknownKey);
         break;
       case "c":
         handled();
@@ -237,7 +312,7 @@ function LegendBaseline() {
       <header className="rs-legend-header">
         <div>
           <div className="rs-eyebrow">{copy.eyebrow}</div>
-          <h1 className="rs-display rs-h2">{copy.title}</h1>
+          <h1 className="rs-display rs-h2">{copy.titleFor(field)}</h1>
           <p className="rs-meta rs-baseline-intro">{copy.intro}</p>
         </div>
         <div className="rs-baseline-progress">
@@ -265,6 +340,21 @@ function LegendBaseline() {
       </header>
 
       <div className="rs-baseline-toolbar">
+        <div
+          className="rs-chip-row rs-field-switch"
+          role="group"
+          aria-label={copy.fieldLabel}
+        >
+          {apexFields.map((item) => (
+            <Chip
+              key={item}
+              active={field === item}
+              onClick={() => switchField(item)}
+            >
+              {legendDetectionCopy.fields[item]}
+            </Chip>
+          ))}
+        </div>
         <label className="rs-baseline-toggle">
           <Checkbox
             checked={showConfirmed}
@@ -280,7 +370,9 @@ function LegendBaseline() {
             {copy.savingFailed(change.error.message)}
           </span>
         ) : null}
-        <span className="rs-meta rs-baseline-keys">{copy.keys}</span>
+        <span className="rs-meta rs-baseline-keys">
+          {field === "legend" ? copy.keys : copy.contextKeys}
+        </span>
       </div>
 
       {baseline.isLoading ? (
@@ -299,16 +391,18 @@ function LegendBaseline() {
               <section
                 key={group.key}
                 className={`rs-baseline-group${group === selectedGroup ? " current" : ""}`}
-                aria-label={groupTitle(group)}
+                aria-label={groupTitle(group, field)}
               >
                 <header className="rs-baseline-group-heading">
-                  <LegendPortrait
-                    legend={group.legend}
-                    legends={legends}
-                    size={44}
-                  />
+                  {field === "legend" ? (
+                    <LegendPortrait
+                      legend={group.legend}
+                      legends={legends}
+                      size={44}
+                    />
+                  ) : null}
                   <div className="rs-baseline-group-title">
-                    <h2>{groupTitle(group)}</h2>
+                    <h2>{groupTitle(group, field)}</h2>
                     <div className="rs-meta">
                       {copy.groupSummary({
                         total: group.total,
@@ -330,6 +424,9 @@ function LegendBaseline() {
                       {copy.confirm(
                         group.pending.length,
                         group.key === noResultKey,
+                        field === "legend"
+                          ? legendDetectionCopy.cantTell
+                          : legendDetectionCopy.unknown,
                       )}
                     </Button>
                   ) : null}
@@ -340,6 +437,7 @@ function LegendBaseline() {
                       <BaselineTileButton
                         key={tile.clip.clipId}
                         tile={tile}
+                        field={field}
                         selected={tile === selected}
                         onSelect={() => select(tile.clip.clipId)}
                       />
@@ -351,9 +449,11 @@ function LegendBaseline() {
           </div>
           {selected ? (
             <BaselinePanel
-              key={selected.clip.clipId}
+              key={`${field}/${selected.clip.clipId}`}
               tile={selected}
+              field={field}
               legends={legends}
+              options={fieldOptions}
               frame={frame}
               onFrame={setFrame}
               picking={picking}
@@ -365,7 +465,12 @@ function LegendBaseline() {
         </div>
       )}
       <p className="rs-meta rs-baseline-footnote">
-        {copy.footnote(formatConfidence(lowConfidenceBelow), answerLabel(null))}
+        {field === "legend"
+          ? copy.footnote(
+              formatConfidence(lowConfidenceBelow),
+              answerLabel(null),
+            )
+          : copy.contextFootnote(formatConfidence(lowConfidenceBelow), field)}
       </p>
     </div>
   );

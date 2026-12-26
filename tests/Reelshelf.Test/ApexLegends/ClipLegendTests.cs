@@ -24,7 +24,15 @@ public class ClipLegendTests
     internal static async Task CreateLegendTablesAsync(NpgsqlConnection connection)
     {
         await connection.ExecuteAsync("""
-            CREATE TABLE legend_detection_label (clip_id uuid PRIMARY KEY, player_legend text);
+            CREATE TABLE legend_detection_label (
+                clip_id uuid PRIMARY KEY,
+                player_legend text,
+                legend_labelled_at timestamptz DEFAULT now(),
+                apex_map text,
+                apex_map_labelled_at timestamptz,
+                apex_mode text,
+                apex_mode_labelled_at timestamptz
+            );
             CREATE TABLE legend_detection_run (
                 clip_id uuid NOT NULL,
                 status text NOT NULL,
@@ -75,6 +83,13 @@ public class ClipLegendTests
             VALUES (@Labelled, 'Mad Maggie'), (@CantTell, NULL)
             """, new { Labelled = labelled, CantTell = cantTell });
 
+        Guid mapOnlyLabelled = await test.AddClipAsync(Apex);
+        await test.AddRunAsync(mapOnlyLabelled, "succeeded", "Horizon", completedMinutesAgo: 1);
+        await test.Connection.ExecuteAsync("""
+            INSERT INTO legend_detection_label (clip_id, player_legend, legend_labelled_at, apex_map, apex_map_labelled_at)
+            VALUES (@ClipId, NULL, NULL, 'worlds_edge', now())
+            """, new { ClipId = mapOnlyLabelled });
+
         Guid otherGame = await test.AddClipAsync(Other);
         await test.AddRunAsync(otherGame, "succeeded", "Wraith", completedMinutesAgo: 1);
         Guid notOnTheSheet = await test.AddClipAsync(Apex);
@@ -89,6 +104,10 @@ public class ClipLegendTests
 
         Assert.Null(await test.LegendAsync(cantTell));
         Assert.Null(await test.ListedLegendAsync(cantTell));
+
+        // A map-only label leaves legend_labelled_at null so the clip still uses its detected legend.
+        Assert.Equal("Horizon", await test.LegendAsync(mapOnlyLabelled));
+        Assert.Equal("Horizon", await test.ListedLegendAsync(mapOnlyLabelled));
 
         Assert.Null(await test.LegendAsync(otherGame));
         Assert.Null(await test.ListedLegendAsync(otherGame));

@@ -6,8 +6,36 @@ import { plural } from "./plural";
 export const legendDetectionCopy = {
   /** An answer of no legend: the owner's own legend can't be seen. */
   cantTell: "Can't tell",
+  unknown: "Unknown",
   noApexClips: "There are no Apex Legends clips.",
   backToReview: "Back to review",
+
+  fields: {
+    legend: "Legend",
+    map: "Map",
+    mode: "Mode",
+  },
+
+  maps: {
+    kings_canyon: "Kings Canyon",
+    worlds_edge: "World's Edge",
+    olympus: "Olympus",
+    storm_point: "Storm Point",
+    broken_moon: "Broken Moon",
+    e_district: "E-District",
+    firing_range: "Firing Range",
+    mixtape_or_other: "Mixtape / other",
+    unknown: "Unknown",
+  } as Record<string, string>,
+
+  modes: {
+    battle_royale_ranked: "Ranked BR",
+    battle_royale_pubs: "Unranked BR",
+    mixtape_or_ltm: "Mixtape / LTM",
+    firing_range: "Firing Range",
+    lobby_or_menu: "Lobby / menu",
+    unknown: "Unknown",
+  } as Record<string, string>,
 
   review: {
     adminsOnly: "Legend detection review is only available to admins.",
@@ -46,6 +74,10 @@ export const legendDetectionCopy = {
     squadTitle:
       "Every teammate legend correct, for prompts that ask for teammates",
     squad: "Squad",
+    mapTitle: "Detected map correct, for runs on map-labelled clips",
+    map: "Map",
+    modeTitle: "Detected mode correct, for runs on mode-labelled clips",
+    mode: "Mode",
     confidentMistakesTitle: "Wrong legends reported at 80%+ confidence",
     confidentMistakes: "Confident mistakes",
     archived: (date: string) => `Archived ${date}`,
@@ -61,15 +93,19 @@ export const legendDetectionCopy = {
     teammate: (slot: number) => `Teammate ${slot}`,
     legend: "Legend",
     name: "Name",
+    map: "Map",
+    mode: "Mode",
     cachedTokens: (tokens: string) => ` (${tokens} cached)`,
     time: "Time",
     framesAttempts: "Frames · attempts",
     notIdentified: "Not identified",
+    notDetected: "Not detected",
   },
 
   label: {
     none: "None",
-    heading: "Actual legends",
+    notLabelledOption: "Not labelled",
+    heading: "Actual labels",
     resultMatches: "Result matches",
     resultWrong: "Result is wrong",
     notLabelled: "Not labelled",
@@ -78,6 +114,10 @@ export const legendDetectionCopy = {
     teammate: "Teammate",
     firstTeammate: "First teammate's legend",
     secondTeammate: "Second teammate's legend",
+    map: "Map",
+    clipMap: "Clip map",
+    mode: "Mode",
+    clipMode: "Clip mode",
     markCorrectTitle: "Save the shown result as the label (c)",
     markCorrect: "Mark correct",
     saveLabel: "Save label",
@@ -88,7 +128,14 @@ export const legendDetectionCopy = {
     adminsOnly: "The legend baseline is only available to admins.",
     noResultGroup: "No result yet",
     eyebrow: "Legend detection · Baseline",
+    fieldLabel: "Baseline field",
     title: "Confirm every clip's legend.",
+    titleFor: (field: "legend" | "map" | "mode") =>
+      field === "map"
+        ? "Confirm every clip's map."
+        : field === "mode"
+          ? "Confirm every clip's mode."
+          : "Confirm every clip's legend.",
     intro:
       "Each clip starts from its label, or the current result until it has one. Scan a group, fix the odd one out, confirm the rest.",
     progress: (confirmed: ReactNode, total: number) => (
@@ -111,6 +158,13 @@ export const legendDetectionCopy = {
         group · <kbd>1</kbd>–<kbd>6</kbd> frame
       </>
     ),
+    contextKeys: (
+      <>
+        <kbd>j</kbd> <kbd>k</kbd> clip · <kbd>↑</kbd> <kbd>↓</kbd> group ·{" "}
+        <kbd>Enter</kbd> change · <kbd>x</kbd> unknown · <kbd>c</kbd> confirm
+        group · <kbd>1</kbd>–<kbd>6</kbd> frame
+      </>
+    ),
     allConfirmed:
       'Every clip is confirmed. Tick "Show confirmed" to check them again.',
     groupSummary: (group: {
@@ -121,10 +175,12 @@ export const legendDetectionCopy = {
       moved: number;
     }) =>
       `${commonCopy.clips(group.total)} · ${group.done ? "All confirmed" : `${group.pending} to confirm`}${group.lowestConfidence !== null ? ` · lowest ${group.lowestConfidence}` : ""}${group.moved > 0 ? ` · ${group.moved} relabelled` : ""}`,
-    confirm: (count: number, asCantTell: boolean) =>
-      `Confirm ${count}${asCantTell ? " as can't tell" : ""}`,
+    confirm: (count: number, asEmpty: boolean, emptyLabel?: string) =>
+      `Confirm ${count}${asEmpty ? ` as ${(emptyLabel ?? "can't tell").toLowerCase()}` : ""}`,
     footnote: (threshold: string, cantTell: string) =>
       `Results below ${threshold} are marked. ${cantTell} means the owner's own legend can't be seen in any frame.`,
+    contextFootnote: (threshold: string, field: "map" | "mode") =>
+      `Results below ${threshold} are marked. Unknown means the clip's ${field} can't be determined reliably.`,
     tile: {
       label: (title: string, answer: string) => `${title}: ${answer}`,
       noResult: "no result",
@@ -132,7 +188,11 @@ export const legendDetectionCopy = {
     picker: {
       hint: "Type a few letters · Enter picks the first · Esc cancels",
       placeholder: "val, mag, hor…",
+      mapPlaceholder: "world, king, storm…",
+      modePlaceholder: "rank, pubs, mix…",
       label: "Legend",
+      mapLabel: "Map",
+      modeLabel: "Mode",
     },
     panel: {
       label: "Selected clip",
@@ -144,6 +204,8 @@ export const legendDetectionCopy = {
       ) =>
         `Current result · ${model}${confidence !== null ? ` · ${confidence}` : ""}${hudMissed ? " · HUD not seen" : ""}`,
       noResult: "No result yet: pick a legend",
+      noContextResult: (field: "map" | "mode") =>
+        `No result yet: pick a ${field}`,
       openInReview: "Open in review",
       frame: (index: number) => `Frame ${index}`,
       answer: "Answer",
@@ -152,9 +214,24 @@ export const legendDetectionCopy = {
           Change legend <kbd>Enter</kbd>
         </>
       ),
+      changeMap: (
+        <>
+          Change map <kbd>Enter</kbd>
+        </>
+      ),
+      changeMode: (
+        <>
+          Change mode <kbd>Enter</kbd>
+        </>
+      ),
       cantTell: (
         <>
           Can't tell <kbd>x</kbd>
+        </>
+      ),
+      unknown: (
+        <>
+          Unknown <kbd>x</kbd>
         </>
       ),
       note: "A change saves at once and moves to the next clip. Confirming a group saves the rest of it as shown.",
@@ -186,10 +263,19 @@ export const legendDetectionCopy = {
     },
 
     table: {
+      metricLabel: "Eval metric",
       scaleTitle: (from: number) => `Bars run from ${from}% to 100%`,
       accuracy: "Accuracy (95% range)",
+      accuracyFor: (metric: "legend" | "map" | "mode") =>
+        metric === "map"
+          ? "Map accuracy (95% range)"
+          : metric === "mode"
+            ? "Mode accuracy (95% range)"
+            : "Legend accuracy (95% range)",
+      map: "Map",
+      mode: "Mode",
       answered: "Answered",
-      confidentWrongTitle: "Wrong legends given at 80%+ confidence",
+      confidentWrongTitle: "Wrong answers given at 80%+ confidence",
       confidentWrong: "Confident wrong",
       cost: "Cost",
       latencyTitle: "The model call alone, for succeeded runs",
@@ -232,9 +318,18 @@ export const legendDetectionCopy = {
     },
 
     misses: {
-      heading: (name: string) => `Wrong answers · ${name}`,
+      heading: (name: string, metric: "legend" | "map" | "mode" = "legend") =>
+        metric === "map"
+          ? `Wrong map answers · ${name}`
+          : metric === "mode"
+            ? `Wrong mode answers · ${name}`
+            : `Wrong answers · ${name}`,
       count: (wrong: number, scored: number) => `${wrong} of ${scored}`,
       empty: "No wrong answers in this eval.",
+      emptyFor: (metric: "legend" | "map" | "mode") =>
+        metric === "legend"
+          ? "No wrong answers in this eval."
+          : `No wrong ${metric} answers in this eval.`,
       failed: (error: string | null) =>
         `Failed: ${error ?? "no error recorded"}`,
       said: (answer: ReactNode) => <>Said {answer}</>,

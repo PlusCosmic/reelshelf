@@ -31,6 +31,8 @@ public sealed class GeminiDecisionsLegendRecognizer : ILegendRecognizer
     public const string DefaultModel = "gemini-decision-2";
     public const string DefaultVideoResolution = "medium";
     public const double DefaultVideoFps = 0.5;
+    public const string MapQuestion = "apex_map";
+    public const string ModeQuestion = "apex_mode";
 
     /// <summary>
     /// Google's external HTTPS URL limit is 15 MB; stay slightly under it and stage anything larger via the Files API.
@@ -482,14 +484,36 @@ public sealed class GeminiDecisionsLegendRecognizer : ILegendRecognizer
         // (e.g. hud_detected 0.45, spectated teammate's portrait 0.96) still escalates instead of looking 96% sure.
         bool hudDetected = hudProbability >= HudDetectedThreshold;
         double legendConfidence = choiceProbability ?? legend.Confidence ?? 0;
+        (string? apexMap, double? apexMapConfidence) = OptionalChoice(response, MapQuestion);
+        (string? apexMode, double? apexModeConfidence) = OptionalChoice(response, ModeQuestion);
         LegendDetectionResult result = LegendDetectionResult.Create(
             hudDetected,
             !hudDetected || choice == DecisionsLegendRecognizer.Unidentifiable ? null : choice,
-            Math.Min(hudProbability, legendConfidence));
+            Math.Min(hudProbability, legendConfidence),
+            apexMap,
+            apexMapConfidence,
+            apexMode,
+            apexModeConfidence);
 
         long? inputTokens = response.Usage?.TotalInputTokens ?? response.Usage?.InputTokens;
         long? outputTokens = response.Usage?.TotalOutputTokens ?? response.Usage?.OutputTokens;
         return new LegendRecognition(result, raw, inputTokens, null, outputTokens);
+    }
+
+    private static (string? Choice, double? Confidence) OptionalChoice(DecisionsResponse response, string name)
+    {
+        if (response.Answers is null
+            || !response.Answers.TryGetValue(name, out DecisionAnswer? answer)
+            || answer.Type != "choice"
+            || string.IsNullOrWhiteSpace(answer.Choice))
+        {
+            return (null, null);
+        }
+
+        double? probability = answer.Probabilities?.TryGetValue(answer.Choice, out double p) == true
+            ? p
+            : answer.Confidence;
+        return (answer.Choice, probability);
     }
 
     private async Task<StagedVideo> StageVideoAsync(Uri videoUri, CancellationToken cancellationToken)

@@ -8,6 +8,8 @@ import {
   confidenceTone,
   countByFilter,
   formatAccuracy,
+  formatApexMap,
+  formatApexMode,
   formatConfidence,
   labelVerdict,
   matchesFilter,
@@ -41,6 +43,10 @@ function run(overrides: Partial<LegendDetectionRun> = {}): LegendDetectionRun {
         legendConfidence: 0.98,
       },
     ],
+    apexMap: null,
+    apexMapConfidence: null,
+    apexMode: null,
+    apexModeConfidence: null,
     rawResponse: "{}",
     inputTokens: 17000,
     cachedInputTokens: 0,
@@ -247,5 +253,42 @@ describe("reviewTone and formatting", () => {
       cachedShare({ inputTokens: 20_000, cachedInputTokens: 15_000 }),
     ).toBe(0.75);
     expect(cachedShare({ inputTokens: 0, cachedInputTokens: 0 })).toBe(0);
+
+    expect(formatApexMap("worlds_edge")).toBe("World's Edge");
+    expect(formatApexMap(null)).toBeNull();
+    expect(formatApexMode("battle_royale_ranked")).toBe("Ranked BR");
+    expect(formatApexMode(undefined)).toBeNull();
+  });
+
+  it("checks map and mode against labels when present on both run and label", () => {
+    const geminiRun = run({
+      teammates: null,
+      apexMap: "worlds_edge",
+      apexMapConfidence: 0.94,
+      apexMode: "battle_royale_ranked",
+      apexModeConfidence: 0.91,
+    });
+    expect(
+      labelVerdict(geminiRun, {
+        playerLegend: "Horizon",
+        teammateLegends: [],
+        labelledAt: new Date(),
+        legendLabelled: true,
+        apexMap: "worlds_edge",
+        apexMapLabelledAt: new Date(),
+        apexMode: "battle_royale_ranked",
+        apexModeLabelledAt: new Date(),
+      }),
+    ).toBe("correct");
+    expect(
+      labelVerdict(geminiRun, {
+        playerLegend: "Horizon",
+        teammateLegends: [],
+        labelledAt: new Date(),
+        legendLabelled: true,
+        apexMap: "kings_canyon",
+        apexMapLabelledAt: new Date(),
+      }),
+    ).toBe("wrong");
   });
 });

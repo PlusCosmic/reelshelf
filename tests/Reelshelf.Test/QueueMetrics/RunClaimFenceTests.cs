@@ -180,10 +180,11 @@ public class RunClaimFenceTests
         private static readonly string[] Migrations =
         [
             "V26__legend_detection_run.sql", "V27__legend_detection_cached_tokens.sql",
-            "V28__legend_detection_archive.sql", "V30__legend_detection_reasoning_effort.sql",
+            "V28__legend_detection_archive.sql", "V29__legend_detection_label.sql",
+            "V30__legend_detection_reasoning_effort.sql",
             "V32__clip_transcription_run.sql", "V33__clip_transcription_fallback_model.sql",
             "V35__clip_summary_run.sql", "V37__legend_eval.sql", "V41__run_queue_metric_indexes.sql",
-            "V57__run_claim_fence.sql", "V57__run_claim_fence.sql"
+            "V57__run_claim_fence.sql", "V57__run_claim_fence.sql", "V75__apex_map_and_mode.sql"
         ];
 
         private Guid _gameCategoryId;

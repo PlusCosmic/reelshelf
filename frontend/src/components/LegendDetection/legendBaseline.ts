@@ -1,9 +1,15 @@
-import type { LegendBaselineClip } from "@/shared/services/legendDetection";
+import type {
+  ApexContextLabel,
+  ApexField,
+  LegendBaselineClip,
+} from "@/shared/services/legendDetection";
 
-/** Clips no run has answered yet, which need a legend picked by hand. */
+/** Clips no run has answered yet, which need a value picked by hand. */
 export const noResultKey = "__no-result";
 /** Clips whose owner's legend can't be identified, by label or by the current result. */
 export const cantTellKey = "__cant-tell";
+/** Canonical key for an unknown map or mode. */
+export const unknownKey = "unknown";
 
 /** Results below this are flagged on the page, matching the review page's confident-mistake threshold. */
 export const lowConfidenceBelow = 0.8;
@@ -36,11 +42,53 @@ export type BaselineGroup = {
   done: boolean;
 };
 
-export function answerOf(clip: LegendBaselineClip): {
+export function isConfirmedForField(
+  clip: LegendBaselineClip,
+  field: ApexField = "legend",
+) {
+  if (field === "map") return clip.mapLabel != null;
+  if (field === "mode") return clip.modeLabel != null;
+  return clip.label !== null;
+}
+
+export function answerOf(
+  clip: LegendBaselineClip,
+  field: ApexField = "legend",
+): {
   answer: string | null;
   source: AnswerSource;
   confidence: number | null;
 } {
+  if (field === "map") {
+    if (clip.mapLabel)
+      return {
+        answer: clip.mapLabel.value,
+        source: "label",
+        confidence: null,
+      };
+    if (clip.result?.apexMap)
+      return {
+        answer: clip.result.apexMap,
+        source: "result",
+        confidence: clip.result.apexMapConfidence ?? null,
+      };
+    return { answer: null, source: "none", confidence: null };
+  }
+  if (field === "mode") {
+    if (clip.modeLabel)
+      return {
+        answer: clip.modeLabel.value,
+        source: "label",
+        confidence: null,
+      };
+    if (clip.result?.apexMode)
+      return {
+        answer: clip.result.apexMode,
+        source: "result",
+        confidence: clip.result.apexModeConfidence ?? null,
+      };
+    return { answer: null, source: "none", confidence: null };
+  }
   if (clip.label)
     return {
       answer: clip.label.playerLegend,
@@ -56,33 +104,39 @@ export function answerOf(clip: LegendBaselineClip): {
   return { answer: null, source: "none", confidence: null };
 }
 
-export function groupKeyOf(answer: string | null, source: AnswerSource) {
+export function groupKeyOf(
+  answer: string | null,
+  source: AnswerSource,
+  field: ApexField = "legend",
+) {
   if (source === "none") return noResultKey;
-  return answer ?? cantTellKey;
+  if (field === "legend") return answer ?? cantTellKey;
+  return answer ?? unknownKey;
 }
 
 /**
- * Groups clips by their answer, so a page of one legend can be checked at a glance. Unconfirmed groups come first:
- * clips with no result, then can't tell, then the group with the least confident result. A clip relabelled during
- * this visit stays in the group it was found in (`origins`), so it doesn't jump away mid-scan. Confirmed clips are
- * shown only with `showConfirmed`; groups with nothing to show are left out.
+ * Groups clips by their answer for `field`, so a page of one legend/map/mode can be checked at a glance. Unconfirmed
+ * groups come first: clips with no result, then can't tell / unknown, then the group with the least confident result.
+ * A clip relabelled during this visit stays in the group it was found in (`origins`), so it doesn't jump away
+ * mid-scan. Confirmed clips are shown only with `showConfirmed`; groups with nothing to show are left out.
  */
 export function buildGroups(
   clips: LegendBaselineClip[],
   origins: ReadonlyMap<string, string>,
   showConfirmed: boolean,
+  field: ApexField = "legend",
 ): BaselineGroup[] {
   const byKey = new Map<string, BaselineTile[]>();
   for (const clip of clips) {
-    const { answer, source, confidence } = answerOf(clip);
-    const ownKey = groupKeyOf(answer, source);
+    const { answer, source, confidence } = answerOf(clip, field);
+    const ownKey = groupKeyOf(answer, source, field);
     const key = origins.get(clip.clipId) ?? ownKey;
     const tile: BaselineTile = {
       clip,
       answer,
       source,
       confidence,
-      confirmed: clip.label !== null,
+      confirmed: isConfirmedForField(clip, field),
       moved: key !== ownKey,
     };
     byKey.set(key, [...(byKey.get(key) ?? []), tile]);
@@ -105,7 +159,10 @@ export function buildGroups(
     if (tiles.length === 0 && !(showConfirmed && done)) continue;
     groups.push({
       key,
-      legend: key === noResultKey || key === cantTellKey ? null : key,
+      legend:
+        field === "legend" && key !== noResultKey && key !== cantTellKey
+          ? key
+          : null,
       tiles,
       total: all.length,
       pending,
@@ -120,7 +177,7 @@ export function buildGroups(
       ? 3
       : group.key === noResultKey
         ? 0
-        : group.key === cantTellKey
+        : group.key === cantTellKey || group.key === unknownKey
           ? 1
           : 2;
   return groups.sort(
@@ -131,7 +188,7 @@ export function buildGroups(
   );
 }
 
-/** The labels that confirming a group saves: each shown, unlabelled clip with its answer as it stands. */
+/** The legend labels that confirming a group saves: each shown, unlabelled clip with its answer as it stands. */
 export function confirmLabels(group: BaselineGroup) {
   return group.pending.map((tile) => ({
     clipId: tile.clip.clipId,
@@ -139,18 +196,41 @@ export function confirmLabels(group: BaselineGroup) {
   }));
 }
 
+/** The map or mode labels that confirming a group saves; clips with no result confirm as `unknown`. */
+export function confirmContextLabels(group: BaselineGroup): ApexContextLabel[] {
+  return group.pending.map((tile) => ({
+    clipId: tile.clip.clipId,
+    value: tile.answer ?? unknownKey,
+  }));
+}
+
+/** Options whose formatted label (or raw key) has a word starting with the query; then any containing it. */
+export function matchOptions(
+  options: string[],
+  query: string,
+  formatLabel: (option: string) => string = (option) => option,
+) {
+  const q = query.trim().toLowerCase();
+  if (!q) return options;
+  const starts = options.filter((option) => {
+    const label = formatLabel(option).toLowerCase();
+    const raw = option.toLowerCase();
+    return (
+      label.split(/[\s/_-]+/).some((word) => word.startsWith(q)) ||
+      raw.split(/[\s/_-]+/).some((word) => word.startsWith(q))
+    );
+  });
+  const contains = options.filter((option) => {
+    if (starts.includes(option)) return false;
+    return (
+      formatLabel(option).toLowerCase().includes(q) ||
+      option.toLowerCase().includes(q)
+    );
+  });
+  return [...starts, ...contains];
+}
+
 /** Legends whose name, or a word in it, starts with the query; then any containing it. */
 export function matchLegends(legends: string[], query: string) {
-  const q = query.trim().toLowerCase();
-  if (!q) return legends;
-  const starts = legends.filter((legend) =>
-    legend
-      .toLowerCase()
-      .split(" ")
-      .some((word) => word.startsWith(q)),
-  );
-  const contains = legends.filter(
-    (legend) => !starts.includes(legend) && legend.toLowerCase().includes(q),
-  );
-  return [...starts, ...contains];
+  return matchOptions(legends, query);
 }

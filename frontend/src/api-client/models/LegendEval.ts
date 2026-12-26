@@ -96,6 +96,42 @@ export interface LegendEval {
    * @type {number}
    * @memberof LegendEval
    */
+  mapScored: number;
+  /**
+   *
+   * @type {number}
+   * @memberof LegendEval
+   */
+  mapCorrect: number;
+  /**
+   *
+   * @type {number}
+   * @memberof LegendEval
+   */
+  mapConfidentMistakes: number;
+  /**
+   *
+   * @type {number}
+   * @memberof LegendEval
+   */
+  modeScored: number;
+  /**
+   *
+   * @type {number}
+   * @memberof LegendEval
+   */
+  modeCorrect: number;
+  /**
+   *
+   * @type {number}
+   * @memberof LegendEval
+   */
+  modeConfidentMistakes: number;
+  /**
+   *
+   * @type {number}
+   * @memberof LegendEval
+   */
   inputTokens: number;
   /**
    *
@@ -174,6 +210,23 @@ export function instanceOfLegendEval(value: object): value is LegendEval {
     value["confidentMistakes"] === undefined
   )
     return false;
+  if (!("mapScored" in value) || value["mapScored"] === undefined) return false;
+  if (!("mapCorrect" in value) || value["mapCorrect"] === undefined)
+    return false;
+  if (
+    !("mapConfidentMistakes" in value) ||
+    value["mapConfidentMistakes"] === undefined
+  )
+    return false;
+  if (!("modeScored" in value) || value["modeScored"] === undefined)
+    return false;
+  if (!("modeCorrect" in value) || value["modeCorrect"] === undefined)
+    return false;
+  if (
+    !("modeConfidentMistakes" in value) ||
+    value["modeConfidentMistakes"] === undefined
+  )
+    return false;
   if (!("inputTokens" in value) || value["inputTokens"] === undefined)
     return false;
   if (
@@ -226,6 +279,12 @@ export function LegendEvalFromJSONTyped(
     scored: json["scored"],
     correct: json["correct"],
     confidentMistakes: json["confident_mistakes"],
+    mapScored: json["map_scored"],
+    mapCorrect: json["map_correct"],
+    mapConfidentMistakes: json["map_confident_mistakes"],
+    modeScored: json["mode_scored"],
+    modeCorrect: json["mode_correct"],
+    modeConfidentMistakes: json["mode_confident_mistakes"],
     inputTokens: json["input_tokens"],
     cachedInputTokens: json["cached_input_tokens"],
     cacheWriteInputTokens: json["cache_write_input_tokens"],
@@ -264,6 +323,12 @@ export function LegendEvalToJSONTyped(
     scored: value["scored"],
     correct: value["correct"],
     confident_mistakes: value["confidentMistakes"],
+    map_scored: value["mapScored"],
+    map_correct: value["mapCorrect"],
+    map_confident_mistakes: value["mapConfidentMistakes"],
+    mode_scored: value["modeScored"],
+    mode_correct: value["modeCorrect"],
+    mode_confident_mistakes: value["modeConfidentMistakes"],
     input_tokens: value["inputTokens"],
     cached_input_tokens: value["cachedInputTokens"],
     cache_write_input_tokens: value["cacheWriteInputTokens"],

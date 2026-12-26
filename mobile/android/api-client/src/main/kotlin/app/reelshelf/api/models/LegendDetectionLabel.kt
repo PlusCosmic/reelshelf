@@ -31,6 +31,11 @@ import kotlinx.serialization.encoding.Encoder
  * @param playerLegend 
  * @param teammateLegends 
  * @param labelledAt 
+ * @param legendLabelled 
+ * @param apexMap 
+ * @param apexMapLabelledAt 
+ * @param apexMode 
+ * @param apexModeLabelledAt 
  */
 @Serializable
 
@@ -43,7 +48,22 @@ data class LegendDetectionLabel (
     val teammateLegends: kotlin.collections.List<kotlin.String>,
 
     @Contextual @SerialName(value = "labelled_at")
-    val labelledAt: java.time.OffsetDateTime
+    val labelledAt: java.time.OffsetDateTime,
+
+    @SerialName(value = "legend_labelled")
+    val legendLabelled: kotlin.Boolean? = true,
+
+    @SerialName(value = "apex_map")
+    val apexMap: kotlin.String? = null,
+
+    @Contextual @SerialName(value = "apex_map_labelled_at")
+    val apexMapLabelledAt: java.time.OffsetDateTime? = null,
+
+    @SerialName(value = "apex_mode")
+    val apexMode: kotlin.String? = null,
+
+    @Contextual @SerialName(value = "apex_mode_labelled_at")
+    val apexModeLabelledAt: java.time.OffsetDateTime? = null
 
 ) {
 

@@ -106,7 +106,21 @@ function LegendReview() {
         const run = selected?.latestRun;
         if (!selected || run?.status !== "succeeded") return;
         const detected = labelFromRun(run);
-        mutateLabel({ clipId: selected.clipId, ...detected });
+        mutateLabel({
+          clipId: selected.clipId,
+          playerLegend: detected.playerLegend,
+          teammateLegends: detected.teammateLegends,
+          apexMap:
+            detected.apexMap ??
+            (selected.label?.apexMapLabelledAt
+              ? (selected.label.apexMap ?? null)
+              : null),
+          apexMode:
+            detected.apexMode ??
+            (selected.label?.apexModeLabelledAt
+              ? (selected.label.apexMode ?? null)
+              : null),
+        });
       }
       const next = visible[index + (event.key === "k" ? -1 : 1)];
       if (next) {

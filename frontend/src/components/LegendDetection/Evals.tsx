@@ -16,6 +16,7 @@ import {
   useSetLegendModelPrice,
 } from "@/hooks/queries";
 import type {
+  ApexField,
   LegendEval,
   LegendModelPrice,
 } from "@/shared/services/legendDetection";
@@ -25,6 +26,7 @@ import {
   confusionPairs,
   costPerThousand,
   estimateEval,
+  evalMetricCounts,
   evalName,
   formatSeconds,
   formatUsd,
@@ -97,13 +99,15 @@ export function EvalForm({
   );
 }
 
-/** One row per eval: accuracy with its 95% range, failures, cost and speed. */
+/** One row per eval: accuracy with its 95% range, map/mode accuracy, failures, cost and speed. */
 export function EvalTable({
   evals,
+  metric = "legend",
   selectedId,
   onSelect,
 }: {
   evals: LegendEval[];
+  metric?: ApexField;
   selectedId: string | undefined;
   onSelect: (evalId: string) => void;
 }) {
@@ -111,11 +115,9 @@ export function EvalTable({
   // Every row's bar shares one scale, from just below the lowest range to 100%, so the ranges can be compared.
   const lowestRange = Math.min(
     ...evals
-      .filter((evaluation) => evaluation.scored > 0)
-      .map(
-        (evaluation) =>
-          wilsonInterval(evaluation.correct, evaluation.scored)[0],
-      ),
+      .map((evaluation) => evalMetricCounts(evaluation, metric))
+      .filter(({ scored }) => scored > 0)
+      .map(({ correct, scored }) => wilsonInterval(correct, scored)[0]),
     0.9,
   );
   const scaleFrom = Math.floor(lowestRange * 20) / 20;
@@ -131,8 +133,10 @@ export function EvalTable({
               scope="col"
               title={copy.table.scaleTitle(Math.round(scaleFrom * 100))}
             >
-              {copy.table.accuracy}
+              {copy.table.accuracyFor(metric)}
             </th>
+            <th scope="col">{copy.table.map}</th>
+            <th scope="col">{copy.table.mode}</th>
             <th scope="col">{copy.table.answered}</th>
             <th scope="col" title={copy.table.confidentWrongTitle}>
               {copy.table.confidentWrong}
@@ -150,11 +154,11 @@ export function EvalTable({
         </thead>
         <tbody>
           {evals.map((evaluation) => {
-            const share = accuracy(evaluation);
-            const [low, high] = wilsonInterval(
-              evaluation.correct,
-              evaluation.scored,
-            );
+            const counts = evalMetricCounts(evaluation, metric);
+            const share = accuracy(evaluation, metric);
+            const [low, high] = wilsonInterval(counts.correct, counts.scored);
+            const mapShare = accuracy(evaluation, "map");
+            const modeShare = accuracy(evaluation, "mode");
             const perThousand = costPerThousand(evaluation);
             const selected = evaluation.id === selectedId;
             return (
@@ -212,6 +216,29 @@ export function EvalTable({
                   )}
                 </td>
                 <td>
+                  {mapShare === null ? (
+                    "—"
+                  ) : (
+                    <>
+                      {percent((mapShare * 100).toFixed(1))}
+                      <span className="rs-meta"> ({evaluation.mapScored})</span>
+                    </>
+                  )}
+                </td>
+                <td>
+                  {modeShare === null ? (
+                    "—"
+                  ) : (
+                    <>
+                      {percent((modeShare * 100).toFixed(1))}
+                      <span className="rs-meta">
+                        {" "}
+                        ({evaluation.modeScored})
+                      </span>
+                    </>
+                  )}
+                </td>
+                <td>
                   {evaluation.succeeded} / {evaluation.runs}
                   {evaluation.failed > 0 ? (
                     <span className="rs-legend-error">
@@ -219,7 +246,7 @@ export function EvalTable({
                     </span>
                   ) : null}
                 </td>
-                <td>{evaluation.confidentMistakes}</td>
+                <td>{counts.confidentMistakes}</td>
                 <td>
                   {evaluation.costUsd === null ? (
                     evaluation.succeeded > 0 ? (
@@ -284,15 +311,17 @@ const maxCost = 100;
  */
 export function AccuracyCostChart({
   evals,
+  metric = "legend",
   selectedId,
   onSelect,
 }: {
   evals: LegendEval[];
+  metric?: ApexField;
   selectedId: string | undefined;
   onSelect: (evalId: string) => void;
 }) {
   const points = evals.flatMap((evaluation) => {
-    const share = accuracy(evaluation);
+    const share = accuracy(evaluation, metric);
     const perThousand = costPerThousand(evaluation);
     return share === null || perThousand === null || perThousand <= 0
       ? []
@@ -464,103 +493,152 @@ function PriceRow({ price }: { price: LegendModelPrice }) {
  * What an eval got wrong, beside the baseline's answer. When the model was right and the baseline wrong, one click
  * corrects the label, which re-scores every eval.
  */
-export function EvalMisses({ evaluation }: { evaluation: LegendEval }) {
-  const misses = useLegendEvalMisses(evaluation.id);
+export function EvalMisses({
+  evaluation,
+  metric = "legend",
+}: {
+  evaluation: LegendEval;
+  metric?: ApexField;
+}) {
+  const misses = useLegendEvalMisses(evaluation.id, metric);
   const names = useLegendNames();
   const legends = names.data ?? [];
   const change = useChangeBaselineLabels();
-  const pairs = confusionPairs(misses.data ?? []);
+  const counts = evalMetricCounts(evaluation, metric);
+  const pairs = confusionPairs(misses.data ?? [], metric);
 
   return (
     <section className="rs-eval-panel">
       <h2 className="rs-eval-heading">
-        {copy.misses.heading(evalName(evaluation))}
+        {copy.misses.heading(evalName(evaluation), metric)}
         <span className="rs-meta">
           {" "}
-          {copy.misses.count(
-            evaluation.scored - evaluation.correct,
-            evaluation.scored,
-          )}
+          {copy.misses.count(counts.scored - counts.correct, counts.scored)}
         </span>
       </h2>
       {misses.isLoading ? (
         <div className="rs-empty">{commonCopy.loading}</div>
       ) : (misses.data ?? []).length === 0 ? (
-        <div className="rs-empty">{copy.misses.empty}</div>
+        <div className="rs-empty">{copy.misses.emptyFor(metric)}</div>
       ) : (
         <div className="rs-eval-misses-layout">
           <div className="rs-eval-misses">
-            {misses.data!.map((miss) => (
-              <article key={miss.runId} className="rs-eval-miss">
-                {miss.frameUrls[0] ? <HudCrop src={miss.frameUrls[0]} /> : null}
-                <div className="rs-eval-miss-answers">
-                  {miss.status === "failed" ? (
-                    <div className="rs-legend-error" title={miss.error ?? ""}>
-                      {copy.misses.failed(miss.error)}
-                    </div>
-                  ) : (
-                    <div className="rs-eval-miss-said">
-                      <LegendPortrait
-                        legend={miss.playerLegend}
-                        legends={legends}
-                        size={28}
+            {misses.data!.map((miss) => {
+              const said =
+                metric === "map"
+                  ? (miss.apexMap ?? null)
+                  : metric === "mode"
+                    ? (miss.apexMode ?? null)
+                    : miss.playerLegend;
+              const baselineAnswer =
+                metric === "map"
+                  ? (miss.labelApexMap ?? null)
+                  : metric === "mode"
+                    ? (miss.labelApexMode ?? null)
+                    : miss.labelLegend;
+              const confidence =
+                metric === "map"
+                  ? (miss.apexMapConfidence ?? null)
+                  : metric === "mode"
+                    ? (miss.apexModeConfidence ?? null)
+                    : miss.confidence;
+              return (
+                <article key={miss.runId} className="rs-eval-miss">
+                  {miss.frameUrls[0] ? (
+                    metric === "legend" ? (
+                      <HudCrop src={miss.frameUrls[0]} />
+                    ) : (
+                      <img
+                        className="rs-eval-miss-frame"
+                        src={miss.frameUrls[0]}
+                        alt=""
+                        loading="lazy"
                       />
-                      <span>
-                        {copy.misses.said(
-                          <strong>{answerLabel(miss.playerLegend)}</strong>,
-                        )}
-                        {miss.confidence !== null && miss.playerLegend ? (
-                          <span className="rs-meta">
-                            {" "}
-                            {formatConfidence(miss.confidence)}
-                          </span>
+                    )
+                  ) : null}
+                  <div className="rs-eval-miss-answers">
+                    {miss.status === "failed" ? (
+                      <div className="rs-legend-error" title={miss.error ?? ""}>
+                        {copy.misses.failed(miss.error)}
+                      </div>
+                    ) : (
+                      <div className="rs-eval-miss-said">
+                        {metric === "legend" ? (
+                          <LegendPortrait
+                            legend={said}
+                            legends={legends}
+                            size={28}
+                          />
                         ) : null}
+                        <span>
+                          {copy.misses.said(
+                            <strong>{answerLabel(said, metric)}</strong>,
+                          )}
+                          {confidence !== null && said ? (
+                            <span className="rs-meta">
+                              {" "}
+                              {formatConfidence(confidence)}
+                            </span>
+                          ) : null}
+                        </span>
+                      </div>
+                    )}
+                    <div className="rs-eval-miss-said">
+                      {metric === "legend" ? (
+                        <LegendPortrait
+                          legend={baselineAnswer}
+                          legends={legends}
+                          size={28}
+                        />
+                      ) : null}
+                      <span>
+                        {copy.misses.baseline(
+                          <strong>
+                            {answerLabel(baselineAnswer, metric)}
+                          </strong>,
+                        )}
                       </span>
                     </div>
-                  )}
-                  <div className="rs-eval-miss-said">
-                    <LegendPortrait
-                      legend={miss.labelLegend}
-                      legends={legends}
-                      size={28}
-                    />
-                    <span>
-                      {copy.misses.baseline(
-                        <strong>{answerLabel(miss.labelLegend)}</strong>,
-                      )}
-                    </span>
                   </div>
-                </div>
-                <div className="rs-eval-miss-actions">
-                  <Link
-                    to="/legend-detection"
-                    search={{ clip: miss.clipId }}
-                    className="rs-meta"
-                  >
-                    {miss.title}
-                  </Link>
-                  {miss.status === "succeeded" ? (
-                    <Button
-                      size="sm"
-                      disabled={change.isPending}
-                      onClick={() =>
-                        change.mutate({
-                          set: [
-                            {
-                              clipId: miss.clipId,
-                              playerLegend: miss.playerLegend,
-                            },
-                          ],
-                          clear: [],
-                        })
-                      }
+                  <div className="rs-eval-miss-actions">
+                    <Link
+                      to="/legend-detection"
+                      search={{ clip: miss.clipId }}
+                      className="rs-meta"
                     >
-                      {copy.misses.modelIsRight}
-                    </Button>
-                  ) : null}
-                </div>
-              </article>
-            ))}
+                      {miss.title}
+                    </Link>
+                    {miss.status === "succeeded" &&
+                    (metric === "legend" || said !== null) ? (
+                      <Button
+                        size="sm"
+                        disabled={change.isPending}
+                        onClick={() =>
+                          metric === "legend"
+                            ? change.mutate({
+                                field: "legend",
+                                set: [
+                                  {
+                                    clipId: miss.clipId,
+                                    playerLegend: miss.playerLegend,
+                                  },
+                                ],
+                                clear: [],
+                              })
+                            : change.mutate({
+                                field: metric,
+                                set: [{ clipId: miss.clipId, value: said! }],
+                                clear: [],
+                              })
+                        }
+                      >
+                        {copy.misses.modelIsRight}
+                      </Button>
+                    ) : null}
+                  </div>
+                </article>
+              );
+            })}
           </div>
           {pairs.length > 0 ? (
             <aside className="rs-eval-pairs">
@@ -569,8 +647,8 @@ export function EvalMisses({ evaluation }: { evaluation: LegendEval }) {
                 {pairs.map((pair) => (
                   <li key={`${pair.label}→${pair.said}`}>
                     <span>
-                      {answerLabel(pair.label)} →{" "}
-                      <strong>{answerLabel(pair.said)}</strong>
+                      {answerLabel(pair.label, metric)} →{" "}
+                      <strong>{answerLabel(pair.said, metric)}</strong>
                     </span>
                     <span className="rs-meta">×{pair.count}</span>
                   </li>

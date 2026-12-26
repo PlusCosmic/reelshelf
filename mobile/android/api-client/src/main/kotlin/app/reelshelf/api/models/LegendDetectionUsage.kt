@@ -44,6 +44,10 @@ import kotlinx.serialization.encoding.Encoder
  * @param squadLabelled 
  * @param teammatesCorrect 
  * @param confidentMistakes 
+ * @param mapLabelled 
+ * @param mapCorrect 
+ * @param modeLabelled 
+ * @param modeCorrect 
  * @param archivedAt 
  */
 @Serializable
@@ -97,6 +101,18 @@ data class LegendDetectionUsage (
 
     @SerialName(value = "confident_mistakes")
     val confidentMistakes: kotlin.Int,
+
+    @SerialName(value = "map_labelled")
+    val mapLabelled: kotlin.Int,
+
+    @SerialName(value = "map_correct")
+    val mapCorrect: kotlin.Int,
+
+    @SerialName(value = "mode_labelled")
+    val modeLabelled: kotlin.Int,
+
+    @SerialName(value = "mode_correct")
+    val modeCorrect: kotlin.Int,
 
     @Contextual @SerialName(value = "archived_at")
     val archivedAt: java.time.OffsetDateTime?

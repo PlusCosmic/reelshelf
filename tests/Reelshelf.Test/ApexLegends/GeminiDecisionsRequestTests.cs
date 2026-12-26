@@ -54,6 +54,7 @@ public class GeminiDecisionsRequestTests
         string extraAnswers = """
             ,
             "apex_map": { "type": "choice", "choice": "kings_canyon", "confidence": 0.91 },
+            "apex_mode": { "type": "choice", "choice": "battle_royale_ranked", "probabilities": { "battle_royale_ranked": 0.96, "battle_royale_pubs": 0.04 }, "confidence": 0.8 },
             "mood_clutch": { "type": "noul", "noul": 0.87, "confidence": 0.87 },
             "highlight_score": { "type": "score", "score": 3.4, "confidence": 0.72 }
             """;
@@ -135,6 +136,10 @@ public class GeminiDecisionsRequestTests
         Assert.True(recognition.Result.HudDetected);
         Assert.Equal("Horizon", recognition.Result.Player.Legend);
         Assert.Equal(0.94, recognition.Result.Player.LegendConfidence);
+        Assert.Equal("kings_canyon", recognition.Result.ApexMap);
+        Assert.Equal(0.91, recognition.Result.ApexMapConfidence);
+        Assert.Equal("battle_royale_ranked", recognition.Result.ApexMode);
+        Assert.Equal(0.96, recognition.Result.ApexModeConfidence);
         Assert.Equal(5420, recognition.InputTokens);
         Assert.Null(recognition.CachedInputTokens);
         Assert.Equal(0, recognition.OutputTokens);
@@ -445,12 +450,32 @@ public class GeminiDecisionsRequestTests
         Assert.Equal("Horizon", sharpHud.Result.Player.Legend);
         Assert.Equal(0.997, sharpHud.Result.Player.LegendConfidence);
 
-        // Without the clip owner's own panel the legend answer is a guess, however confident, so it is dropped.
-        LegendRecognition noHud = GeminiDecisionsLegendRecognizer.Read(Response(0.399, "Wraith", 0.95));
+        // Without the clip owner's own panel the legend answer is a guess, however confident, so it is dropped,
+        // while map and mode (e.g. lobby_or_menu) are still recorded.
+        LegendRecognition noHud = GeminiDecisionsLegendRecognizer.Read(Response(0.399, "Wraith", 0.95, """
+            ,
+            "apex_map": { "type": "choice", "choice": "unknown", "probabilities": { "unknown": 0.88 } },
+            "apex_mode": { "type": "choice", "choice": "lobby_or_menu", "probabilities": { "lobby_or_menu": 0.97 } }
+            """));
         Assert.False(noHud.Result.HudDetected);
         Assert.Null(noHud.Result.Player.Legend);
         Assert.Equal(0, noHud.Result.Player.LegendConfidence);
+        Assert.Equal("unknown", noHud.Result.ApexMap);
+        Assert.Equal(0.88, noHud.Result.ApexMapConfidence);
+        Assert.Equal("lobby_or_menu", noHud.Result.ApexMode);
+        Assert.Equal(0.97, noHud.Result.ApexModeConfidence);
         Assert.Contains("\"Wraith\"", noHud.RawResponse);
+
+        // Unrecognized map/mode choices are dropped rather than persisted.
+        LegendRecognition unknownMapMode = GeminiDecisionsLegendRecognizer.Read(Response(0.9, "Ash", 0.92, """
+            ,
+            "apex_map": { "type": "choice", "choice": "not_a_map", "confidence": 0.99 },
+            "apex_mode": { "type": "choice", "choice": "not_a_mode", "confidence": 0.99 }
+            """));
+        Assert.Null(unknownMapMode.Result.ApexMap);
+        Assert.Null(unknownMapMode.Result.ApexMapConfidence);
+        Assert.Null(unknownMapMode.Result.ApexMode);
+        Assert.Null(unknownMapMode.Result.ApexModeConfidence);
 
         const string noProbabilities = """
             {

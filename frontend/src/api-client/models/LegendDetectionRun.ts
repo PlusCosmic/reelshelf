@@ -128,6 +128,30 @@ export interface LegendDetectionRun {
    * @type {string}
    * @memberof LegendDetectionRun
    */
+  apexMap: string | null;
+  /**
+   *
+   * @type {number}
+   * @memberof LegendDetectionRun
+   */
+  apexMapConfidence: number | null;
+  /**
+   *
+   * @type {string}
+   * @memberof LegendDetectionRun
+   */
+  apexMode: string | null;
+  /**
+   *
+   * @type {number}
+   * @memberof LegendDetectionRun
+   */
+  apexModeConfidence: number | null;
+  /**
+   *
+   * @type {string}
+   * @memberof LegendDetectionRun
+   */
   rawResponse: string | null;
   /**
    *
@@ -209,6 +233,18 @@ export function instanceOfLegendDetectionRun(
   )
     return false;
   if (!("teammates" in value) || value["teammates"] === undefined) return false;
+  if (!("apexMap" in value) || value["apexMap"] === undefined) return false;
+  if (
+    !("apexMapConfidence" in value) ||
+    value["apexMapConfidence"] === undefined
+  )
+    return false;
+  if (!("apexMode" in value) || value["apexMode"] === undefined) return false;
+  if (
+    !("apexModeConfidence" in value) ||
+    value["apexModeConfidence"] === undefined
+  )
+    return false;
   if (!("rawResponse" in value) || value["rawResponse"] === undefined)
     return false;
   if (!("inputTokens" in value) || value["inputTokens"] === undefined)
@@ -260,6 +296,10 @@ export function LegendDetectionRunFromJSONTyped(
       json["teammates"] == null
         ? null
         : (json["teammates"] as Array<any>).map(DetectedTeammateFromJSON),
+    apexMap: json["apex_map"],
+    apexMapConfidence: json["apex_map_confidence"],
+    apexMode: json["apex_mode"],
+    apexModeConfidence: json["apex_mode_confidence"],
     rawResponse: json["raw_response"],
     inputTokens: json["input_tokens"],
     cachedInputTokens: json["cached_input_tokens"],
@@ -304,6 +344,10 @@ export function LegendDetectionRunToJSONTyped(
       value["teammates"] == null
         ? null
         : (value["teammates"] as Array<any>).map(DetectedTeammateToJSON),
+    apex_map: value["apexMap"],
+    apex_map_confidence: value["apexMapConfidence"],
+    apex_mode: value["apexMode"],
+    apex_mode_confidence: value["apexModeConfidence"],
     raw_response: value["rawResponse"],
     input_tokens: value["inputTokens"],
     cached_input_tokens: value["cachedInputTokens"],
