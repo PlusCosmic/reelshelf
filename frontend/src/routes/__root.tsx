@@ -34,6 +34,7 @@ type RouteId = keyof FileRoutesById;
 const publicRouteIds: ReadonlySet<RouteId> = new Set<RouteId>([
   "/share/$token",
   "/sign-in",
+  "/sign-up",
   "/terms",
   "/privacy",
 ]);
@@ -54,6 +55,8 @@ const pageTitles: Record<RouteId, string | null> = {
   "/games/$slug/$clipId": null,
   "/share/$token": null,
   "/sign-in": pageTitlesCopy.signIn,
+  "/sign-up": pageTitlesCopy.signUp,
+  "/welcome": pageTitlesCopy.welcome,
   "/terms": termsCopy.title,
   "/privacy": privacyCopy.title,
   "/settings": pageTitlesCopy.settings,

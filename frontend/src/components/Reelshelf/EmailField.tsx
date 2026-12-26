@@ -53,7 +53,9 @@ export function EmailField({
     <form className="rs-form rs-email-form" onSubmit={handleSubmit}>
       <div className="rs-field">
         {labelledBy ? null : (
-          <label htmlFor="account-email">{copy.label}</label>
+          <label htmlFor="account-email" className="rs-visually-hidden">
+            {copy.label}
+          </label>
         )}
         <input
           id="account-email"

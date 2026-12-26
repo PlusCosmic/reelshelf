@@ -13,6 +13,7 @@ Reelshelf is a personal clip library for storing, organising, and sharing gamepl
 - **Account**: A Reelshelf user record that owns clips, on a **Tier**. Created on first sign-in from any provider.
 - **Linked Identity**: A Discord, Twitch, Google, or Apple login attached to an **Account** (at least one, at most one per provider; a provider login belongs to one account at a time).
 - **Primary Identity**: The oldest **Linked Identity** on an **Account**; unlinking promotes the next-oldest.
+- **Username**: The **Account**'s public name. Its owner confirms or changes a suggested one when setting the account up, and can change it in Settings; accounts set up before owners were asked follow their **Primary Identity** (Discord or Twitch). A chosen one can't match another account's.
 - **Account Email**: User-owned email for account mail; suggested from a provider on first sign-in and never overwritten by providers.
 - **Twitch Clip Import**: Server-side copy of a clip from the user's own Twitch channel into their **Library**, filed like an upload. _Avoid_: calling an import an "upload" in UI copy; nothing leaves the user's machine.
 - **Clip Source**: External origin of an imported **Clip** (provider + provider clip id); unique per owner.

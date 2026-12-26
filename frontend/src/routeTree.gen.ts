@@ -18,8 +18,10 @@ import { Route as PlanRouteImport } from './routes/plan'
 import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as SignInRouteImport } from './routes/sign-in'
+import { Route as SignUpRouteImport } from './routes/sign-up'
 import { Route as TermsRouteImport } from './routes/terms'
 import { Route as UploadRouteImport } from './routes/upload'
+import { Route as WelcomeRouteImport } from './routes/welcome'
 import { Route as LibraryIndexRouteImport } from './routes/_library/index'
 import { Route as AdminAccountsRouteImport } from './routes/admin.accounts'
 import { Route as AdminReportsRouteImport } from './routes/admin.reports'
@@ -73,6 +75,11 @@ const SignInRoute = SignInRouteImport.update({
   path: '/sign-in',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SignUpRoute = SignUpRouteImport.update({
+  id: '/sign-up',
+  path: '/sign-up',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const TermsRoute = TermsRouteImport.update({
   id: '/terms',
   path: '/terms',
@@ -81,6 +88,11 @@ const TermsRoute = TermsRouteImport.update({
 const UploadRoute = UploadRouteImport.update({
   id: '/upload',
   path: '/upload',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const WelcomeRoute = WelcomeRouteImport.update({
+  id: '/welcome',
+  path: '/welcome',
   getParentRoute: () => rootRouteImport,
 } as any)
 const LibraryIndexRoute = LibraryIndexRouteImport.update({
@@ -134,8 +146,10 @@ export interface FileRoutesByFullPath {
   '/privacy': typeof PrivacyRoute
   '/settings': typeof SettingsRoute
   '/sign-in': typeof SignInRoute
+  '/sign-up': typeof SignUpRoute
   '/terms': typeof TermsRoute
   '/upload': typeof UploadRoute
+  '/welcome': typeof WelcomeRoute
   '/admin/accounts': typeof AdminAccountsRoute
   '/admin/reports': typeof AdminReportsRoute
   '/legend-detection/baseline': typeof LegendDetectionBaselineRoute
@@ -153,8 +167,10 @@ export interface FileRoutesByTo {
   '/privacy': typeof PrivacyRoute
   '/settings': typeof SettingsRoute
   '/sign-in': typeof SignInRoute
+  '/sign-up': typeof SignUpRoute
   '/terms': typeof TermsRoute
   '/upload': typeof UploadRoute
+  '/welcome': typeof WelcomeRoute
   '/admin/accounts': typeof AdminAccountsRoute
   '/admin/reports': typeof AdminReportsRoute
   '/legend-detection/baseline': typeof LegendDetectionBaselineRoute
@@ -175,8 +191,10 @@ export interface FileRoutesById {
   '/privacy': typeof PrivacyRoute
   '/settings': typeof SettingsRoute
   '/sign-in': typeof SignInRoute
+  '/sign-up': typeof SignUpRoute
   '/terms': typeof TermsRoute
   '/upload': typeof UploadRoute
+  '/welcome': typeof WelcomeRoute
   '/admin/accounts': typeof AdminAccountsRoute
   '/admin/reports': typeof AdminReportsRoute
   '/legend-detection_/baseline': typeof LegendDetectionBaselineRoute
@@ -198,8 +216,10 @@ export interface FileRouteTypes {
     | '/privacy'
     | '/settings'
     | '/sign-in'
+    | '/sign-up'
     | '/terms'
     | '/upload'
+    | '/welcome'
     | '/admin/accounts'
     | '/admin/reports'
     | '/legend-detection/baseline'
@@ -217,8 +237,10 @@ export interface FileRouteTypes {
     | '/privacy'
     | '/settings'
     | '/sign-in'
+    | '/sign-up'
     | '/terms'
     | '/upload'
+    | '/welcome'
     | '/admin/accounts'
     | '/admin/reports'
     | '/legend-detection/baseline'
@@ -238,8 +260,10 @@ export interface FileRouteTypes {
     | '/privacy'
     | '/settings'
     | '/sign-in'
+    | '/sign-up'
     | '/terms'
     | '/upload'
+    | '/welcome'
     | '/admin/accounts'
     | '/admin/reports'
     | '/legend-detection_/baseline'
@@ -260,8 +284,10 @@ export interface RootRouteChildren {
   PrivacyRoute: typeof PrivacyRoute
   SettingsRoute: typeof SettingsRoute
   SignInRoute: typeof SignInRoute
+  SignUpRoute: typeof SignUpRoute
   TermsRoute: typeof TermsRoute
   UploadRoute: typeof UploadRoute
+  WelcomeRoute: typeof WelcomeRoute
   AdminAccountsRoute: typeof AdminAccountsRoute
   AdminReportsRoute: typeof AdminReportsRoute
   LegendDetectionBaselineRoute: typeof LegendDetectionBaselineRoute
@@ -335,6 +361,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SignInRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/sign-up': {
+      id: '/sign-up'
+      path: '/sign-up'
+      fullPath: '/sign-up'
+      preLoaderRoute: typeof SignUpRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/terms': {
       id: '/terms'
       path: '/terms'
@@ -347,6 +380,13 @@ declare module '@tanstack/react-router' {
       path: '/upload'
       fullPath: '/upload'
       preLoaderRoute: typeof UploadRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/welcome': {
+      id: '/welcome'
+      path: '/welcome'
+      fullPath: '/welcome'
+      preLoaderRoute: typeof WelcomeRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_library/': {
@@ -431,8 +471,10 @@ const rootRouteChildren: RootRouteChildren = {
   PrivacyRoute: PrivacyRoute,
   SettingsRoute: SettingsRoute,
   SignInRoute: SignInRoute,
+  SignUpRoute: SignUpRoute,
   TermsRoute: TermsRoute,
   UploadRoute: UploadRoute,
+  WelcomeRoute: WelcomeRoute,
   AdminAccountsRoute: AdminAccountsRoute,
   AdminReportsRoute: AdminReportsRoute,
   LegendDetectionBaselineRoute: LegendDetectionBaselineRoute,

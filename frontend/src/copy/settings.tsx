@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-/** The Settings page, the first-sign-in username and email steps, linked accounts and deleting the account. */
+/** The Settings page, the first-sign-in steps, linked accounts and deleting the account. */
 export const settingsCopy = {
   title: (name: string) => (
     <>
@@ -68,7 +68,7 @@ export const settingsCopy = {
     saved: "Saved.",
   },
 
-  /** The username of an account that picks its own, in Settings and on first sign-in. */
+  /** The username its owner picks, in Settings and on first sign-in. */
   username: {
     label: "Username",
     hint: "2 to 32 letters, numbers, underscores or full stops.",
@@ -76,28 +76,46 @@ export const settingsCopy = {
     saved: "Saved.",
   },
 
-  /** The first-sign-in step for a Google account, which has no username of its own. */
+  /** The first-sign-in step confirming a username, filled in from Discord, Twitch or the account's name. */
   usernameOnboarding: {
-    eyebrow: "Welcome to Reelshelf",
     title: (
       <>
         Pick a <em>username</em>.
       </>
     ),
-    copy: "Google doesn't give you one, so we made this from your name. Keep it or choose your own.",
-    submit: "Use this username",
   },
 
   /** The first-sign-in step asking for an email address. */
   onboarding: {
-    eyebrow: "One more thing",
     title: (
       <>
         Where should we <em>reach you</em>?
       </>
     ),
-    copy: "Only for things about your account, like a new sign-in being linked or a warning before any clips are deleted. No newsletters.",
-    submit: "Use this address",
+    copy: "We'll only use this address for essential messages about your account, never for marketing.",
+  },
+
+  /** /welcome, the last first-sign-in step: what linking Discord and Twitch adds. */
+  welcome: {
+    title: (
+      <>
+        Get more from your <em>shelf</em>.
+      </>
+    ),
+    offers: {
+      discord: {
+        title: "Watch together",
+        copy: "Queue clips from your shelf and watch them with friends in a Discord voice channel.",
+      },
+      twitch: {
+        title: "Bring your clips",
+        copy: "Pick clips from your Twitch channel and they copy straight to your shelf.",
+      },
+    },
+    linked: (provider: string) => `${provider} linked`,
+    notNow: "Not now",
+    later: "You can link accounts later in Settings.",
+    openShelf: "Open your shelf",
   },
 
   linkedAccounts: {

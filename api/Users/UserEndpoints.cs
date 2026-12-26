@@ -47,8 +47,7 @@ public static class UserEndpoints
             suggestedEmail = identities.Select(identity => identity.Email).FirstOrDefault(email => !string.IsNullOrEmpty(email));
         }
 
-        // Every account gives an email address, and one signed in with Google confirms its username, before the
-        // app is theirs to use.
+        // Every new account confirms its username, then gives an email address, before the app is theirs to use.
         return TypedResults.Ok(new CurrentUserResponse(
             user.Id,
             user.Username,
@@ -94,7 +93,7 @@ public static class UserEndpoints
 
     /// <summary>
     /// Sets the username of an account whose owner chooses it (<see cref="AuthenticatedUser.CanSetUsername"/>);
-    /// every other account's follows its primary sign-in, so this is a 400 for them.
+    /// an older account's can still follow its primary sign-in, so this is a 400 for those.
     /// </summary>
     private static async Task<Results<NoContent, BadRequest<string>, Conflict<string>>> SetUsername(
         AuthenticatedUser user,

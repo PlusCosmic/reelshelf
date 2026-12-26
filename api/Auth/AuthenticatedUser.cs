@@ -22,13 +22,16 @@ public record AuthenticatedUser(
     internal const string HttpContextKey = "Reelshelf.AuthenticatedUser";
 
     /// <summary>
-    /// Whether the owner sets the account's username themselves: once they have chosen one, or while the primary
-    /// identity has none to give it (Google).
+    /// Whether the owner sets the account's username themselves: once they have chosen one, while they are still
+    /// setting the account up (it has no email address yet, which is asked for after the username), or while the
+    /// primary identity has none to give it (Google, Apple). An account set up before every owner was asked keeps
+    /// following its primary identity.
     /// </summary>
     public bool CanSetUsername =>
-        UsernameChosen || (Identities.Count > 0 && !AuthProvider.ProvidesUsername(Identities[0].Provider));
+        UsernameChosen || Email is null ||
+        (Identities.Count > 0 && !AuthProvider.ProvidesUsername(Identities[0].Provider));
 
-    /// <summary>The account still has a stand-in username its owner must confirm or change before using the app.</summary>
+    /// <summary>The account still has a suggested username its owner must confirm or change before using the app.</summary>
     public bool NeedsUsername => CanSetUsername && !UsernameChosen;
 
     /// <summary>

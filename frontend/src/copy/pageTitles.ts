@@ -5,6 +5,8 @@ export const pageTitlesCopy = {
   format: (page: string | null) =>
     page ? `${page} · ${commonCopy.brand}` : commonCopy.brand,
   signIn: "Sign in",
+  signUp: "Create an account",
+  welcome: "Welcome",
   settings: "Settings",
   plan: "Plan",
   bin: "Bin",

@@ -10,11 +10,11 @@ export interface CurrentUser {
   avatar: string | null;
   email: string | null;
   suggestedEmail: string | null;
-  /** True until the account has an email address and, when it picks its own username, a confirmed one. */
+  /** True until the account has a confirmed username and an email address. */
   needsOnboarding: boolean;
-  /** The account's username is a stand-in (a Google sign-in has none) that its owner must confirm or change. */
+  /** The account's username is only a suggestion so far, which its owner must confirm or change. */
   needsUsername: boolean;
-  /** The owner sets the username here; otherwise it follows the primary sign-in. */
+  /** The owner sets the username here; an older account's can still follow its primary sign-in. */
   canSetUsername: boolean;
   isAdmin: boolean;
   /** The colour scheme the owner picked in Settings → Appearance; Stacks until they pick one. */

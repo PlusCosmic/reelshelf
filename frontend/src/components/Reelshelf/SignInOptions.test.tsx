@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  confirmPendingProvider,
   lastProviderStorageKey,
   readLastProvider,
   rememberLastProvider,
@@ -22,13 +23,15 @@ afterEach(() => {
   cleanup();
   mocks.startLogin.mockReset();
   window.localStorage.clear();
+  window.sessionStorage.clear();
+  vi.restoreAllMocks();
 });
 
 describe("SignInOptions", () => {
-  it("offers every provider as a full-width button on a first visit, Apple last", () => {
+  it("offers every provider as a full-width button when it has no last provider, Apple last", () => {
     render(<SignInOptions returnUrl={returnUrl} providers={allProviders} />);
 
-    expect(screen.getByText("Sign in or create an account")).toBeTruthy();
+    expect(screen.getByText("Sign in")).toBeTruthy();
     expect(screen.queryByText("Welcome back")).toBeNull();
     expect(screen.queryByText("Last used")).toBeNull();
     expect(
@@ -98,19 +101,19 @@ describe("SignInOptions", () => {
     ]);
   });
 
-  it("treats an unknown stored provider as a first visit", () => {
+  it("treats an unknown stored provider as none", () => {
     window.localStorage.setItem(lastProviderStorageKey, "myspace");
     render(<SignInOptions returnUrl={returnUrl} providers={allProviders} />);
 
-    expect(screen.getByText("Sign in or create an account")).toBeTruthy();
+    expect(screen.getByText("Sign in")).toBeTruthy();
     expect(screen.getAllByRole("button")).toHaveLength(4);
   });
 
-  it("hides Apple by default and falls back to first-visit mode if Apple was last used", () => {
+  it("hides Apple by default and offers every provider equally if Apple was last used", () => {
     window.localStorage.setItem(lastProviderStorageKey, "apple");
     render(<SignInOptions returnUrl={returnUrl} />);
 
-    expect(screen.getByText("Sign in or create an account")).toBeTruthy();
+    expect(screen.getByText("Sign in")).toBeTruthy();
     expect(
       screen.getAllByRole("button").map((button) => button.textContent),
     ).toEqual([
@@ -143,5 +146,25 @@ describe("last provider storage", () => {
     expect(readLastProvider()).toBe("apple");
     window.localStorage.setItem(lastProviderStorageKey, "");
     expect(readLastProvider()).toBeNull();
+  });
+
+  it("remembers a provider only once its sign-in has worked", async () => {
+    const { startLogin } = await vi.importActual<
+      typeof import("@/shared/services/auth")
+    >("@/shared/services/auth");
+    // jsdom can't leave the page; it reports the attempt instead.
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    rememberLastProvider("google");
+    startLogin("discord", returnUrl);
+    expect(readLastProvider()).toBe("google");
+
+    confirmPendingProvider();
+    expect(readLastProvider()).toBe("discord");
+
+    // Nothing is left over for a later visit to confirm.
+    rememberLastProvider("google");
+    confirmPendingProvider();
+    expect(readLastProvider()).toBe("google");
   });
 });
