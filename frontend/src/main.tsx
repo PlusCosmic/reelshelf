@@ -12,6 +12,7 @@ import "@fontsource-variable/fraunces/full-italic.css";
 // selectors and adjusts the controls where it places them.
 import "@pluscosmic/ui/styles.css";
 import "./styles/reelshelf.css";
+import "./styles/wooden-shelf.css";
 
 // After a deploy, a chunk this tab hasn't loaded yet is gone; reload into the new build instead of failing.
 reloadOnStaleChunk();

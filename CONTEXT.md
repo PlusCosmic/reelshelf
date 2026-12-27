@@ -10,6 +10,7 @@ Reelshelf is a personal clip library for storing, organising, and sharing gamepl
 - **Bulk Upload Queue**: The review workspace for local clip files before saving them as clips (used for both single-file and multi-file uploads).
 - **Game Assignment**: The selected game category for a queued file or saved clip. Inferred from filename/folder path first; a page's game is only a fallback.
 - **Gaming Session**: Clips from the same game within the same 5am-to-5am gaming day (evaluated in the viewer's local timezone), grouped client-side in the library and on a clip's "Same session" view.
+- **Night**: Every clip from one 5am-to-5am gaming day, whatever the game; the headings in the library's clip list. A **Gaming Session** is one game's part of a night.
 - **Account**: A Reelshelf user record that owns clips, on a **Tier**. Created on first sign-in from any provider.
 - **Linked Identity**: A Discord, Twitch, Google, or Apple login attached to an **Account** (at least one, at most one per provider; a provider login belongs to one account at a time).
 - **Primary Identity**: The oldest **Linked Identity** on an **Account**; unlinking promotes the next-oldest.

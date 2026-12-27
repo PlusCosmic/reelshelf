@@ -8,6 +8,8 @@ import { LibraryPage } from "./LibraryPage";
 const mocks = vi.hoisted(() => ({
   navigate: vi.fn(),
   focusShelf: vi.fn(),
+  features: [] as string[],
+  drawn: { wooden: undefined as unknown, groupBy: undefined as unknown },
   location: {
     pathname: "/",
     search: {} as Record<string, unknown>,
@@ -55,6 +57,9 @@ vi.mock("@/hooks/clips.queries", () => ({
 vi.mock("@/hooks/clipSearch.queries", () => ({
   useClipSearchAvailable: () => false,
 }));
+vi.mock("@/hooks/featureFlags.queries", () => ({
+  useFeature: (key: string) => mocks.features.includes(key),
+}));
 vi.mock("./BinToast", () => ({
   useBin: () => ({
     bin: vi.fn(),
@@ -89,7 +94,14 @@ vi.mock("./useLibraryData", () => ({
   }),
 }));
 vi.mock("./Bookcase", () => ({
-  Bookcase: ({ ref }: { ref?: Ref<{ focus: () => void }> }) => {
+  Bookcase: ({
+    ref,
+    wooden,
+  }: {
+    ref?: Ref<{ focus: () => void }>;
+    wooden?: boolean;
+  }) => {
+    mocks.drawn.wooden = wooden;
     useImperativeHandle(ref, () => ({ focus: mocks.focusShelf }));
     return null;
   },
@@ -97,7 +109,10 @@ vi.mock("./Bookcase", () => ({
 vi.mock("./GameBanner", () => ({ GameBanner: () => null }));
 vi.mock("./UploaderHint", () => ({ UploaderHint: () => null }));
 vi.mock("./ReelshelfPrimitives", () => ({
-  PagedClipGrid: () => null,
+  PagedClipGrid: ({ groupBy }: { groupBy?: string }) => {
+    mocks.drawn.groupBy = groupBy;
+    return null;
+  },
   StatLine: () => null,
 }));
 
@@ -115,6 +130,7 @@ function renderPage(selectedSlug: string | null = null) {
 beforeEach(() => {
   vi.useFakeTimers();
   mocks.location = { pathname: "/", search: {}, state: {} };
+  mocks.features = [];
 });
 
 afterEach(() => {
@@ -136,6 +152,16 @@ describe("LibraryPage", () => {
       container.querySelector<HTMLInputElement>('input[type="file"]')!;
     expect(picker.getAttribute("aria-label")).toBe("Choose clips to add");
     expect(picker.tabIndex).toBe(-1);
+  });
+
+  it("has the wooden shelf and night headings only with the library refresh on", () => {
+    renderPage();
+    expect(mocks.drawn).toEqual({ wooden: false, groupBy: "month" });
+    cleanup();
+
+    mocks.features = ["library-refresh"];
+    renderPage();
+    expect(mocks.drawn).toEqual({ wooden: true, groupBy: "night" });
   });
 
   it("shows a search typed in the bar from the list's start, and leaves the page alone for one typed above the list", () => {

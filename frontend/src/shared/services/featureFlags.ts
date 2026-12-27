@@ -20,6 +20,8 @@ export const featureFlagKeys = [
   "apple-sign-in",
   /** The iOS and Android apps: signing in to them, and Settings → Devices listing the phones signed in. */
   "mobile-app",
+  /** The refreshed library: the shelf in wood, and the clip list headed by night rather than by month. */
+  "library-refresh",
 ] as const;
 
 export type FeatureFlagKey = (typeof featureFlagKeys)[number];

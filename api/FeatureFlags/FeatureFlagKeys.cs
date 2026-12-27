@@ -53,9 +53,15 @@ public static class FeatureFlagKeys
     /// </summary>
     public const string MobileApp = "mobile-app";
 
+    /// <summary>
+    /// The refreshed library: the shelf in wood, and the clip list headed by night rather than by month. Only the
+    /// frontend checks it.
+    /// </summary>
+    public const string LibraryRefresh = "library-refresh";
+
     /// <summary>The flags <c>GET /api/me/features</c> answers about; a key PostHog has but this list lacks is ignored.</summary>
     public static readonly IReadOnlyList<string> All =
-        [PaidPlans, DesktopUploader, ClipSearch, OpsMonitor, StreamingTranscode, AppleSignIn, MobileApp];
+        [PaidPlans, DesktopUploader, ClipSearch, OpsMonitor, StreamingTranscode, AppleSignIn, MobileApp, LibraryRefresh];
 
     public static bool IsKnown(string key)
     {

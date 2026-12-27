@@ -828,7 +828,7 @@ export function ClipPlayerPage({
                 clips={more.slice(0, 12)}
                 categories={categories}
                 variant="filmstrip"
-                groupByMonth
+                groupBy="month"
                 showGame={false}
               />
             </section>

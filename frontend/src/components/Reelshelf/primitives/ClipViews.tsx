@@ -10,7 +10,12 @@ import {
 } from "@/components/AddClips/addClipsModel";
 import { useUploadForClip } from "@/components/AddClips/UploadsProvider";
 import { binCopy } from "@/copy/bin";
+import { commonCopy } from "@/copy/common";
 import { libraryCopy } from "@/copy/library";
+import {
+  gamingSessionBounds,
+  gamingSessionDate,
+} from "@/shared/utils/gamingSession";
 import {
   bookBinding,
   categoryForClip,
@@ -172,45 +177,64 @@ function ClipCard({
 }
 
 const monthFormatter = new Intl.DateTimeFormat(undefined, { month: "long" });
+const nightFormatter = new Intl.DateTimeFormat(undefined, {
+  weekday: "long",
+  day: "numeric",
+  month: "long",
+});
 
-type FilmstripItem =
-  | {
-      kind: "month";
-      key: string;
-      month: string;
-      year: number;
-      clipIds: string[];
-    }
-  | { kind: "clip"; clip: Clip };
+/** What a filmstrip in date order is headed by: each month, or each night of play (5am to 5am). */
+export type FilmstripGrouping = "month" | "night";
 
-/** Interleaves a month heading wherever the recording month changes. */
-function filmstripItems(clips: Clip[], groupByMonth: boolean): FilmstripItem[] {
-  if (!groupByMonth) return clips.map((clip) => ({ kind: "clip", clip }));
+type FilmstripHeading = {
+  kind: "heading";
+  key: string;
+  title: string;
+  year: number;
+  clipIds: string[];
+};
+type FilmstripItem = FilmstripHeading | { kind: "clip"; clip: Clip };
+
+function headingFor(clip: Clip, groupBy: FilmstripGrouping): FilmstripHeading {
+  const recorded = new Date(clip.createdAt);
+  // A clip from 2am belongs to the evening before, whose month and year it takes too.
+  const day =
+    groupBy === "night" ? gamingSessionBounds(recorded).day : recorded;
+  return {
+    kind: "heading",
+    key:
+      groupBy === "night"
+        ? gamingSessionDate(recorded)
+        : `${day.getFullYear()}-${day.getMonth()}`,
+    title: (groupBy === "night" ? nightFormatter : monthFormatter).format(day),
+    year: day.getFullYear(),
+    clipIds: [],
+  };
+}
+
+/** Interleaves a heading wherever the recording month, or night, changes. */
+function filmstripItems(
+  clips: Clip[],
+  groupBy: FilmstripGrouping | undefined,
+): FilmstripItem[] {
+  if (!groupBy) return clips.map((clip) => ({ kind: "clip", clip }));
 
   const items: FilmstripItem[] = [];
-  let lastKey = "";
+  let heading: FilmstripHeading | null = null;
   for (const clip of clips) {
-    const recorded = new Date(clip.createdAt);
-    const key = `${recorded.getFullYear()}-${recorded.getMonth()}`;
-    if (key !== lastKey) {
-      items.push({
-        kind: "month",
-        key,
-        month: monthFormatter.format(recorded),
-        year: recorded.getFullYear(),
-        clipIds: [],
-      });
-      lastKey = key;
+    const next = headingFor(clip, groupBy);
+    if (next.key !== heading?.key) {
+      heading = next;
+      items.push(heading);
     }
-    const month = items.findLast((item) => item.kind === "month");
-    if (month?.kind === "month") month.clipIds.push(clip.clipId);
+    heading.clipIds.push(clip.clipId);
     items.push({ kind: "clip", clip });
   }
   return items;
 }
 
 /**
- * Choosing clips in a filmstrip: the list's selection, and what toggling a row, a run of rows or a month does to it.
+ * Choosing clips in a filmstrip: the list's selection, and what toggling a row, a run of rows or a heading does to it.
  * Dragging from one row's check over others sets them all the way the first went.
  */
 export type ClipListChoosing = {
@@ -375,7 +399,8 @@ export function ClipGrid({
   clips,
   categories,
   variant = "poster",
-  groupByMonth = false,
+  groupBy,
+  hasMore = false,
   showGame = true,
   currentClipId,
   linkSearch,
@@ -385,8 +410,10 @@ export function ClipGrid({
   clips: Clip[];
   categories: GameCategoryResponse[];
   variant?: "poster" | "grid" | "filmstrip";
-  /** Filmstrip only: a heading before each month's clips, for lists in date order. */
-  groupByMonth?: boolean;
+  /** Filmstrip only: a heading before each month's or night's clips, for lists in date order. */
+  groupBy?: FilmstripGrouping;
+  /** Filmstrip only: there are clips still to load, so the last night's count isn't known yet. */
+  hasMore?: boolean;
   /** Filmstrip only: the game column, which a single game's list does not need. */
   showGame?: boolean;
   /** Filmstrip only: the clip being watched, marked in the list. */
@@ -420,20 +447,37 @@ export function ClipGrid({
     // The legend is only shown in one game's list (the Apex book, or more from it beside the player), never
     // beside the game column of a mixed list.
     const showLegend = !showGame && clips.some((clip) => clip.legend);
+    const items = filmstripItems(clips, groupBy);
+    const lastHeading = items.findLast((item) => item.kind === "heading");
+    const thisYear = new Date().getFullYear();
+    const showsYear = (heading: FilmstripHeading) =>
+      groupBy === "month" || heading.year !== thisYear;
     return (
       <div className="rs-filmstrip">
-        {filmstripItems(clips, groupByMonth).map((item) =>
-          item.kind === "month" ? (
-            <h3 className="rs-month" key={item.key}>
+        {items.map((item) =>
+          item.kind === "heading" ? (
+            <h3
+              className={groupBy === "night" ? "rs-month rs-night" : "rs-month"}
+              key={item.key}
+            >
               {choosing ? (
-                <MonthCheck
-                  label={binCopy.selection.month(`${item.month} ${item.year}`)}
+                <HeadingCheck
+                  label={binCopy.selection.group(
+                    showsYear(item) ? `${item.title} ${item.year}` : item.title,
+                  )}
                   clipIds={item.clipIds}
                   choosing={choosing}
                 />
               ) : null}
-              <span className="rs-display">{item.month}</span>
-              <span className="rs-month-year">{item.year}</span>
+              <span className="rs-display">{item.title}</span>
+              {showsYear(item) ? (
+                <span className="rs-month-year">{item.year}</span>
+              ) : null}
+              {groupBy === "night" && !(hasMore && item === lastHeading) ? (
+                <span className="rs-night-count">
+                  {commonCopy.clips(item.clipIds.length)}
+                </span>
+              ) : null}
             </h3>
           ) : (
             <ClipRow
@@ -468,8 +512,8 @@ export function ClipGrid({
   );
 }
 
-/** Chooses (or clears) every loaded clip from one month. */
-function MonthCheck({
+/** Chooses (or clears) every loaded clip under one heading. */
+function HeadingCheck({
   label,
   clipIds,
   choosing,
