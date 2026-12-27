@@ -1,5 +1,5 @@
 import type { CSSProperties, ReactNode } from "react";
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import {
   IconArrowRight,
@@ -21,46 +21,16 @@ import { useAuthProviders } from "@/hooks/auth.queries";
 import { useLandingShelf } from "@/hooks/landingShelf.queries";
 import { Bookcase } from "./Bookcase";
 import { LandingSideShelves } from "./LandingSideShelves";
-import { shelfCycleMs, shelfFromPopularGames } from "./landingShelf";
-import type { GameShelfItem } from "./reelshelf-model";
+import {
+  builtInShelf,
+  shelfCycleMs,
+  shelfFromPopularGames,
+} from "./landingShelf";
+import { RefreshedLandingPage } from "./RefreshedLandingPage";
 import { useShelfCycle } from "./useShelfCycle";
 
-const igdbCover = (id: string) =>
-  `https://images.igdb.com/igdb/image/upload/t_cover_big/${id}.jpg`;
-
-/**
- * Example games, bound in the cloth Reelshelf takes from each real cover. The polaroids above the shelf use their
- * colours, and the shelf falls back to them when today's popular games can't be had.
- */
-const shelfBooks: GameShelfItem[] = (
-  [
-    ["Apex Legends", 142, 31, "#b06c51", "coa93z"],
-    ["Marvel Rivals", 91, 4, "#928111", "cobxmn"],
-    ["Balatro", 23, 0, "#326295", "co9f4g"],
-    ["Slay the Spire II", 37, 2, "#2f2e57", "co82c5"],
-    ["Minecraft", 58, 0, "#5a9148", "co8fu7"],
-    ["ARC Raiders", 64, 0, "#382541", "co9rk1"],
-  ] as const
-).map(([name, clipCount, unviewedCount, clothColor, cover]) => {
-  const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-");
-  return {
-    id: slug,
-    name,
-    slug,
-    coverUrl: igdbCover(cover),
-    keyArtUrl: null,
-    gameLogoUrl: null,
-    isCustom: false,
-    clothColor,
-    clipCount,
-    unviewedCount,
-    durationSeconds: 0,
-    sizeBytes: 0,
-  };
-});
-
 const clothOf = (slug: string) =>
-  shelfBooks.find((book) => book.slug === slug)?.clothColor ?? "#1f6b45";
+  builtInShelf.find((book) => book.slug === slug)?.clothColor ?? "#1f6b45";
 
 const previewClips = [
   {
@@ -121,7 +91,7 @@ const features = (
  */
 function ShelfDemo() {
   const popular = useLandingShelf();
-  const popularGames = popular.data;
+  const popularGames = popular.data?.games;
   const fromPopular = (popularGames?.length ?? 0) > 0;
   const shelf = useMemo(
     () =>
@@ -130,7 +100,7 @@ function ShelfDemo() {
         : null,
     [popularGames],
   );
-  const books = shelf ?? (popular.isPending ? [] : shelfBooks);
+  const books = shelf ?? (popular.isPending ? [] : builtInShelf);
   const ids = useMemo(() => books.map((book) => book.id), [books]);
   const cycle = useShelfCycle(ids, shelfCycleMs);
   const selected = books.find((book) => book.id === cycle.selectedId);
@@ -200,13 +170,45 @@ function ShelfDemo() {
   );
 }
 
-export function LandingPage({
-  theme,
-  onToggleTheme,
-}: {
+type LandingPageProps = {
   theme?: "light" | "dark";
   onToggleTheme?: () => void;
-}) {
+};
+
+// How long to wait to hear which page to show before showing the one that doesn't need to know.
+const pageAnswerMs = 1500;
+
+/**
+ * Whether this visit gets the refreshed page, or null while that isn't known yet. It comes with the popular games, as a
+ * visitor has no account to look a flag up for. Once a page is up it stays, however late the answer.
+ */
+function useRefreshedPage() {
+  const { data, isError } = useLandingShelf();
+  const [waited, setWaited] = useState(false);
+  const [page, setPage] = useState<boolean | null>(null);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setWaited(true), pageAnswerMs);
+    return () => window.clearTimeout(timer);
+  }, []);
+  const settled = !!data || isError || waited;
+  // An API from before the refreshed page doesn't say, which means no.
+  const answer = settled ? !!data?.refreshedPage : null;
+  if (page === null && answer !== null) setPage(answer);
+  return page ?? answer;
+}
+
+export function LandingPage(props: LandingPageProps) {
+  const refreshed = useRefreshedPage();
+  if (refreshed === null)
+    return <div className="rs-landing rs-landing-pending" aria-busy="true" />;
+  return refreshed ? (
+    <RefreshedLandingPage {...props} />
+  ) : (
+    <ClassicLandingPage {...props} />
+  );
+}
+
+function ClassicLandingPage({ theme, onToggleTheme }: LandingPageProps) {
   const nextTheme = theme === "dark" ? "light" : "dark";
   const { data: authProviders } = useAuthProviders();
   const includeApple = authProviders?.includes("apple") ?? false;

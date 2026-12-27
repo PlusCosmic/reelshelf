@@ -71,12 +71,21 @@ describe("frontend architectural invariants", () => {
     const rootImports = staticImportSpecifiers(
       parseSource("src/routes/__root.tsx"),
     );
-    const landingImports = staticImportSpecifiers(
-      parseSource("src/components/Reelshelf/LandingPage.tsx"),
+    const landingImports = [
+      "LandingPage",
+      "RefreshedLandingPage",
+      "GameBanner",
+      "primitives/ClipRowContent",
+      "primitives/FilmstripHeadingLine",
+    ].flatMap((name) =>
+      staticImportSpecifiers(
+        parseSource(`src/components/Reelshelf/${name}.tsx`),
+      ),
     );
 
     for (const specifier of [...rootImports, ...landingImports]) {
       expect(specifier).not.toContain("AppShell");
+      expect(specifier).not.toContain("UploadsProvider");
       expect(specifier).not.toContain("s3MultipartUpload");
       expect(specifier).not.toContain("hash-wasm");
       expect(specifier).not.toContain("fileHash");

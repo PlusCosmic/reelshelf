@@ -8,11 +8,14 @@ import "@fontsource-variable/instrument-sans";
 // The full build carries Fraunces' optical size, SOFT and WONK axes, which the display type uses.
 import "@fontsource-variable/fraunces/full.css";
 import "@fontsource-variable/fraunces/full-italic.css";
+// The handwritten note on the landing page, fetched only where it is used.
+import "@fontsource/caveat/latin-500.css";
 // @pluscosmic/ui's tokens, base styles and controls first; reelshelf.css adds its own tokens under the same
 // selectors and adjusts the controls where it places them.
 import "@pluscosmic/ui/styles.css";
 import "./styles/reelshelf.css";
 import "./styles/wooden-shelf.css";
+import "./styles/landing-page.css";
 
 // After a deploy, a chunk this tab hasn't loaded yet is gone; reload into the new build instead of failing.
 reloadOnStaleChunk();

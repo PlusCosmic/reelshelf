@@ -4,7 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
 import type { Clip } from "@/api-client";
 import { emptySelection } from "../clipSelection";
-import { ClipGrid, ClipThumb } from "./ClipViews";
+import { ClipThumb } from "./ClipRowContent";
+import { ClipGrid } from "./ClipViews";
 
 vi.mock("@/components/AddClips/UploadsProvider", () => ({
   useUploadForClip: () => null,

@@ -59,9 +59,16 @@ public static class FeatureFlagKeys
     /// </summary>
     public const string LibraryRefresh = "library-refresh";
 
+    /// <summary>
+    /// The refreshed signed-out landing page, built around the wooden shelf. Visitors have no account, so only a global
+    /// rollout turns it on; <c>GET /api/landing/shelf</c> tells the page.
+    /// </summary>
+    public const string LandingRefresh = "landing-refresh";
+
     /// <summary>The flags <c>GET /api/me/features</c> answers about; a key PostHog has but this list lacks is ignored.</summary>
     public static readonly IReadOnlyList<string> All =
-        [PaidPlans, DesktopUploader, ClipSearch, OpsMonitor, StreamingTranscode, AppleSignIn, MobileApp, LibraryRefresh];
+        [PaidPlans, DesktopUploader, ClipSearch, OpsMonitor, StreamingTranscode, AppleSignIn, MobileApp, LibraryRefresh,
+            LandingRefresh];
 
     public static bool IsKnown(string key)
     {

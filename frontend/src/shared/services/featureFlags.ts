@@ -22,6 +22,8 @@ export const featureFlagKeys = [
   "mobile-app",
   /** The refreshed library: the shelf in wood, and the clip list headed by night rather than by month. */
   "library-refresh",
+  /** The refreshed landing page. Its visitors are signed out, so it goes by the landing shelf's answer, not this list. */
+  "landing-refresh",
 ] as const;
 
 export type FeatureFlagKey = (typeof featureFlagKeys)[number];

@@ -8,10 +8,13 @@ import { bookBinding, type GameShelfItem } from "./reelshelf-model";
 type GameBannerProps = {
   game: GameShelfItem;
   totals: ClipTotals;
-  onUpload: () => void;
-  onPutBack: () => void;
+  /** Left out, with `onPutBack`, where the banner is only an example. */
+  onUpload?: () => void;
+  onPutBack?: () => void;
   /** Offered only for an empty book: takes it off the shelf. */
   onRemove?: () => void;
+  /** The game's name is the page's heading, unless the page already has one. */
+  heading?: "h1" | "h2";
 };
 
 /**
@@ -24,6 +27,7 @@ export function GameBanner({
   onUpload,
   onPutBack,
   onRemove,
+  heading: Heading = "h1",
 }: GameBannerProps) {
   const binding = bookBinding(game);
   const withArt = Boolean(game.keyArtUrl);
@@ -52,9 +56,9 @@ export function GameBanner({
         <div className="rs-eyebrow">
           {libraryCopy.banner.eyebrow(game.isCustom)}
         </div>
-        <h1 id="rs-game-banner-title" className="rs-display">
+        <Heading id="rs-game-banner-title" className="rs-display">
           {game.name}
-        </h1>
+        </Heading>
         <p className="rs-game-banner-stats">
           {game.clipCount === 0 ? (
             libraryCopy.banner.empty
@@ -71,29 +75,35 @@ export function GameBanner({
           )}
         </p>
       </div>
-      <div className="rs-game-banner-actions">
-        <button type="button" className="rs-primary" onClick={onUpload}>
-          <IconPlus size={16} aria-hidden="true" />
-          {libraryCopy.banner.addClips}
-        </button>
-        <button
-          type="button"
-          className="rs-game-banner-back"
-          onClick={onPutBack}
-        >
-          {libraryCopy.banner.putBack}
-        </button>
-        {onRemove && game.clipCount === 0 ? (
-          <button
-            type="button"
-            className="rs-game-banner-back rs-game-banner-remove"
-            onClick={onRemove}
-          >
-            <IconTrash size={16} aria-hidden="true" />
-            {libraryCopy.banner.removeBook}
-          </button>
-        ) : null}
-      </div>
+      {onUpload || onPutBack ? (
+        <div className="rs-game-banner-actions">
+          {onUpload ? (
+            <button type="button" className="rs-primary" onClick={onUpload}>
+              <IconPlus size={16} aria-hidden="true" />
+              {libraryCopy.banner.addClips}
+            </button>
+          ) : null}
+          {onPutBack ? (
+            <button
+              type="button"
+              className="rs-game-banner-back"
+              onClick={onPutBack}
+            >
+              {libraryCopy.banner.putBack}
+            </button>
+          ) : null}
+          {onRemove && game.clipCount === 0 ? (
+            <button
+              type="button"
+              className="rs-game-banner-back rs-game-banner-remove"
+              onClick={onRemove}
+            >
+              <IconTrash size={16} aria-hidden="true" />
+              {libraryCopy.banner.removeBook}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
     </section>
   );
 }

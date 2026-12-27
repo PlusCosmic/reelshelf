@@ -3,11 +3,8 @@ import { LoadMore } from "@pluscosmic/ui";
 import { libraryCopy } from "@/copy/library";
 import { useClipsInfinite, type ClipsFilters } from "@/hooks/clips.queries";
 import type { ClipListSearch } from "./libraryList";
-import {
-  ClipGrid,
-  type ClipListChoosing,
-  type FilmstripGrouping,
-} from "./primitives/ClipViews";
+import { ClipGrid, type ClipListChoosing } from "./primitives/ClipViews";
+import type { FilmstripGrouping } from "./primitives/filmstripItems";
 
 /** Placeholder rows shaped like the filmstrip, shown while a page of clips is on its way. */
 function SkeletonRows({ count }: { count: number }) {

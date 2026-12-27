@@ -20,15 +20,18 @@ public class IgdbService : IPopularGameSource
     // IGDB allows 4 requests per second per application. Pace the aggregate across all users to that.
     private const int DefaultUpstreamRequestsPerSecond = 4;
     private const int UpstreamQueueLimit = 64;
+    // The landing page lists three example clips from a game, each with a screenshot for its thumbnail.
+    private const int PopularGameScreenshots = 3;
     private static readonly TimeSpan SearchCacheDuration = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan GameCacheDuration = TimeSpan.FromHours(6);
 
     private readonly IGDBClient _client;
     private readonly IMemoryCache _cache;
+    private readonly ILogger<IgdbService> _logger;
     private readonly SemaphoreSlim _upstreamCalls;
     private readonly TokenBucketRateLimiter _upstreamPacer;
 
-    public IgdbService(IConfiguration configuration, IMemoryCache cache)
+    public IgdbService(IConfiguration configuration, IMemoryCache cache, ILogger<IgdbService> logger)
     {
         // IGDB has no credentials of its own: it accepts an app token for any Twitch application, so this
         // reuses the Twitch sign-in application.
@@ -39,6 +42,7 @@ public class IgdbService : IPopularGameSource
 
         _client = new IGDBClient(clientId, clientSecret);
         _cache = cache;
+        _logger = logger;
 
         int maxConcurrent = configuration.GetValue<int?>("Igdb:MaxConcurrentUpstreamCalls") ?? DefaultMaxConcurrentUpstreamCalls;
         _upstreamCalls = new SemaphoreSlim(Math.Max(1, maxConcurrent), Math.Max(1, maxConcurrent));
@@ -102,7 +106,7 @@ public class IgdbService : IPopularGameSource
     /// <summary>
     /// The <paramref name="count"/> games ranked highest by one of IGDB's popularity primitives (a
     /// <c>popularity_types</c> id: 1 is IGDB page visits, 5 is Steam's 24-hour peak players), best first, leaving out
-    /// games without a cover. Two upstream calls: the ranking, then the games it names.
+    /// games without a cover. Three upstream calls: the ranking, the games it names, then their art.
     /// </summary>
     public async Task<IReadOnlyList<PopularGame>> GetPopularGamesAsync(int popularityType, int count)
     {
@@ -136,11 +140,59 @@ public class IgdbService : IPopularGameSource
             string? coverUrl = GetCoverUrl(game.Cover);
             if (coverUrl is null || string.IsNullOrWhiteSpace(game.Name)) continue;
 
-            popular.Add(new PopularGame(id, game.Name, game.Slug ?? "", coverUrl));
+            popular.Add(new PopularGame(id, game.Name, game.Slug ?? "", coverUrl, null, []));
             if (popular.Count == count) break;
         }
 
-        return popular;
+        return await WithArtAsync(popular);
+    }
+
+    /// <summary>
+    /// Adds each game's key art and a few screenshots, in one upstream call. The art is an extra: if it can't be had the
+    /// games are returned without it.
+    /// </summary>
+    private async Task<IReadOnlyList<PopularGame>> WithArtAsync(List<PopularGame> popular)
+    {
+        if (popular.Count == 0) return popular;
+
+        Dictionary<long, IgdbGameArt> artById;
+        try
+        {
+            artById = (await QueryUpstreamAsync<IgdbGameArt>(
+                    IGDBClient.Endpoints.Games,
+                    $"""
+                    where id = ({string.Join(",", popular.Select(game => game.IgdbId))});
+                    fields artworks.image_id,artworks.width,artworks.height,artworks.artwork_type.name,artworks.artwork_type.slug,
+                        screenshots.image_id,screenshots.width,screenshots.height;
+                    limit {popular.Count};
+                    """
+                ))
+                .Where(art => art.Id is not null)
+                .GroupBy(art => art.Id!.Value)
+                .ToDictionary(group => group.Key, group => group.First());
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Couldn't fetch art for the popular games; continuing without it");
+            return popular;
+        }
+
+        return popular.Select(game =>
+        {
+            if (!artById.TryGetValue(game.IgdbId, out IgdbGameArt? art)) return game;
+            List<IgdbImage> screenshots = art.Screenshots ?? [];
+            List<IgdbArtwork> artworks = (art.Artworks ?? []).Select(artwork => artwork.ToArtwork()).ToList();
+            return game with
+            {
+                KeyArtUrl = SelectArtworkAssets(artworks, screenshots).KeyArtUrl,
+                ScreenshotUrls = screenshots
+                    .Select(GetImageId)
+                    .OfType<string>()
+                    .Take(PopularGameScreenshots)
+                    .Select(imageId => BuildIgdbImageUrl(imageId, "screenshot_med"))
+                    .ToList()
+            };
+        }).ToList();
     }
 
     /// <summary>
@@ -360,6 +412,28 @@ public class IgdbService : IPopularGameSource
 
         [JsonProperty("summary")]
         public string? Summary { get; init; }
+    }
+
+    /// <summary>A game's art with each artwork's type written out, rather than as an id to look up.</summary>
+    private sealed class IgdbGameArt
+    {
+        [JsonProperty("id")]
+        public long? Id { get; init; }
+
+        [JsonProperty("artworks")]
+        public List<IgdbTypedArtwork>? Artworks { get; init; }
+
+        [JsonProperty("screenshots")]
+        public List<IgdbImage>? Screenshots { get; init; }
+    }
+
+    private sealed class IgdbTypedArtwork : IgdbImage
+    {
+        [JsonProperty("artwork_type")]
+        public IgdbNamedEntity? ArtworkType { get; init; }
+
+        public IgdbArtwork ToArtwork() =>
+            new() { ImageId = ImageId, Url = Url, Width = Width, Height = Height, ArtworkType = ArtworkType };
     }
 
     private sealed class IgdbPopularityPrimitive
