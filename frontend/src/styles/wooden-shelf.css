@@ -1,0 +1,169 @@
+/*
+ * The refreshed shelf (the "library-refresh" flag): a wooden plank, and cloth books with gilt lettering. Everything is
+ * under .rs-bookcase.wooden and changes only how the shelf looks; its layout and motion stay in reelshelf.css.
+ *
+ * Light mode is honey oak in every colour scheme. Dark mode has a wood for each: black walnut for Stacks and Walnut,
+ * mahogany for Oxblood, wenge for Ink and charred wood for Graphite. A wood is its colours here and its grain in
+ * wood/*.svg, which is noise drawn by the browser rather than a picture.
+ */
+
+.rs-bookcase.wooden {
+  --wood-grain: url("./wood/honey-oak.svg");
+  --wood-top: #e9bf89;
+  --wood-top-shade: #b47a47;
+  --wood-lip: #7a4a29;
+  --wood-front: #d6975b;
+  --wood-front-mid: #bb7f4e;
+  --wood-front-shade: #90532c;
+  --wood-under: #5e351f;
+  --gilt: #fbe2a9;
+  --wood-shadow: color-mix(in oklab, var(--shadow) 45%, transparent);
+}
+
+[data-theme="dark"] .rs-bookcase.wooden {
+  --wood-grain: url("./wood/walnut.svg");
+  --wood-top: #b3835a;
+  --wood-top-shade: #86593a;
+  --wood-lip: #38200f;
+  --wood-front: #9c6a45;
+  --wood-front-mid: #7a4f32;
+  --wood-front-shade: #502f1c;
+  --wood-under: #201108;
+  --wood-shadow: rgba(0, 0, 0, 0.5);
+}
+
+[data-color-scheme="oxblood"][data-theme="dark"] .rs-bookcase.wooden {
+  --wood-grain: url("./wood/mahogany.svg");
+  --wood-top: #bd6f55;
+  --wood-top-shade: #873f2f;
+  --wood-lip: #36130c;
+  --wood-front: #a04f3b;
+  --wood-front-mid: #7b3527;
+  --wood-front-shade: #501e15;
+  --wood-under: #210a07;
+}
+
+[data-color-scheme="ink"][data-theme="dark"] .rs-bookcase.wooden {
+  --wood-grain: url("./wood/wenge.svg");
+  --wood-top: #8b6d58;
+  --wood-top-shade: #5c463a;
+  --wood-lip: #1d130f;
+  --wood-front: #745a4a;
+  --wood-front-mid: #543f33;
+  --wood-front-shade: #33241c;
+  --wood-under: #110b08;
+}
+
+[data-color-scheme="graphite"][data-theme="dark"] .rs-bookcase.wooden {
+  --wood-grain: url("./wood/charred.svg");
+  --wood-top: #8a8f93;
+  --wood-top-shade: #55595d;
+  --wood-lip: #121314;
+  --wood-front: #666b6f;
+  --wood-front-mid: #43474a;
+  --wood-front-shade: #282b2d;
+  --wood-under: #0c0d0d;
+}
+
+.rs-bookcase.wooden .rs-bookcase-plank {
+  border-top: 1px solid color-mix(in oklab, var(--wood-top) 82%, white);
+  border-radius: 2px;
+  box-sizing: border-box;
+  background:
+    linear-gradient(
+      90deg,
+      rgba(0, 0, 0, 0.22),
+      transparent 24%,
+      rgba(255, 255, 255, 0.06) 50%,
+      transparent 76%,
+      rgba(0, 0, 0, 0.22)
+    ),
+    var(--wood-grain) 50% 0 / 1400px 64px,
+    /* The top edge, the lip where it turns, then the front. */
+    linear-gradient(
+        var(--wood-top),
+        var(--wood-top-shade) 21%,
+        var(--wood-lip) 23%,
+        var(--wood-front) 29%,
+        var(--wood-front-mid) 50%,
+        var(--wood-front-shade) 88%,
+        var(--wood-under) 98%
+      );
+  box-shadow:
+    0 3px 4px var(--wood-shadow),
+    0 12px 20px -8px var(--wood-shadow);
+}
+
+/* The books: rounded cloth spines, lit from the left. */
+.rs-bookcase.wooden .rs-book-spine:not(.empty, .rs-book-ghost) {
+  border: 0;
+  border-radius: 5px 5px 1px 1px;
+  box-shadow:
+    inset 0 1px 1px rgba(255, 247, 200, 0.38),
+    inset 0 3px 3px rgba(30, 14, 0, 0.25),
+    inset 0 -2px 5px rgba(16, 12, 0, 0.35),
+    1px -1px 3px rgba(39, 21, 4, 0.2);
+}
+
+.rs-bookcase.wooden .rs-book-spine:not(.empty, .rs-book-ghost)::after {
+  background-image:
+    linear-gradient(
+      90deg,
+      rgba(16, 12, 10, 0.5),
+      rgba(24, 17, 9, 0.2) 4%,
+      rgba(255, 238, 200, 0.16) 12%,
+      rgba(255, 238, 200, 0.07) 28%,
+      transparent 49%,
+      rgba(22, 13, 0, 0.16) 78%,
+      rgba(22, 13, 0, 0.33) 93%,
+      rgba(13, 10, 2, 0.5)
+    ),
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 241, 191, 0.05) 0 1px,
+      rgba(31, 16, 0, 0.07) 1px 2px
+    ),
+    repeating-linear-gradient(
+      0deg,
+      rgba(255, 243, 203, 0.04) 0 1px,
+      rgba(27, 16, 1, 0.06) 1px 2px
+    );
+}
+
+/* The cover fades out behind the bands and the count, so a logo in it never runs into either. */
+.rs-bookcase.wooden .rs-book-weave {
+  mask-image: linear-gradient(
+    transparent,
+    black 19%,
+    black 63%,
+    rgba(0, 0, 0, 0.45) 81%,
+    transparent 90%
+  );
+}
+
+/* Gilt on dark cloth; pale cloth keeps its dark ink. */
+.rs-bookcase.wooden
+  .rs-book-spine:not(.empty, .light, .rs-book-ghost)
+  :is(.rs-book-bands, .rs-book-foot) {
+  color: var(--gilt);
+}
+
+.rs-bookcase.wooden .rs-book-bands,
+.rs-bookcase.wooden .rs-book-rule {
+  box-sizing: border-box;
+  width: 74%;
+  height: 6px;
+  border: 0 solid currentColor;
+  border-width: 2px 0 1px;
+  background: none;
+  opacity: 0.77;
+}
+
+.rs-bookcase.wooden .rs-book-bands::before,
+.rs-bookcase.wooden .rs-book-bands::after {
+  content: none;
+}
+
+.rs-bookcase.wooden .rs-book-rule {
+  border-width: 1px 0 2px;
+}

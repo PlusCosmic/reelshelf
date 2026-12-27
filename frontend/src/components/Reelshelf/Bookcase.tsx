@@ -72,6 +72,8 @@ type BookcaseProps = {
   /** A move finished: the shelf's books, left to right. */
   onReorder?: (ids: string[]) => void;
   onRemoveBook?: (game: GameShelfItem) => void;
+  /** Built of wood, with gilt on the books: the refreshed shelf (styles/wooden-shelf.css). */
+  wooden?: boolean;
 };
 
 const igdbUrl = "https://www.igdb.com";
@@ -383,6 +385,7 @@ export function Bookcase({
   arranging = false,
   onReorder,
   onRemoveBook,
+  wooden = false,
 }: BookcaseProps) {
   const caseRef = useRef<HTMLDivElement>(null);
   const backRef = useRef<HTMLDivElement>(null);
@@ -912,7 +915,7 @@ export function Bookcase({
 
   return (
     <div
-      className={`rs-bookcase${arranging ? " arranging" : ""}`}
+      className={`rs-bookcase${wooden ? " wooden" : ""}${arranging ? " arranging" : ""}`}
       ref={caseRef}
       // The case stands as tall as the tallest book there can be, not the tallest one spine-out right
       // now, so pulling a book out never changes its height.

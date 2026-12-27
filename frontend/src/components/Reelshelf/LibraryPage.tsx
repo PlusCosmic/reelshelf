@@ -46,6 +46,7 @@ import {
   dataTransferHasFiles,
 } from "@/utils/bulkUploadDrop";
 import { useClipSearchAvailable } from "@/hooks/clipSearch.queries";
+import { useFeature } from "@/hooks/featureFlags.queries";
 import { Bookcase, type BookcaseHandle } from "./Bookcase";
 import { ClipSearchForm, ClipSearchResults } from "./ClipSearch";
 import {
@@ -158,6 +159,7 @@ export function LibraryPage({ selectedSlug }: { selectedSlug: string | null }) {
   const [selection, select] = useClipSelection();
   // Searching by description covers the whole library, so it is offered on the library's own page, not a book's.
   const describeAvailable = useClipSearchAvailable();
+  const refreshed = useFeature("library-refresh");
   const [describe, setDescribeState] = useState<ClipSearchState | null>(
     loadClipSearch,
   );
@@ -650,6 +652,7 @@ export function LibraryPage({ selectedSlug }: { selectedSlug: string | null }) {
             endDrag();
             void readDrop(data).then((inputs) => addGhost(ghost, inputs));
           }}
+          wooden={refreshed}
           footer={shelfFooter}
           arranging={arranging && canArrange}
           onReorder={reorderShelf}
@@ -805,7 +808,7 @@ export function LibraryPage({ selectedSlug }: { selectedSlug: string | null }) {
               filters={filters}
               categories={categories}
               variant="filmstrip"
-              groupByMonth
+              groupBy={refreshed ? "night" : "month"}
               showGame={!selected}
               linkSearch={linkSearch}
               choosing={{

@@ -70,7 +70,7 @@ export const binCopy = {
   selection: {
     start: "Select clips",
     toggle: (title: string) => `Select ${title}`,
-    month: (month: string) => `Select every clip from ${month}`,
+    group: (heading: string) => `Select every clip from ${heading}`,
     selected: (count: number) => `${count.toLocaleString()} selected`,
     allMatching: (count: number) => `All ${commonCopy.clips(count)} that match`,
     selectAll: (count: number) => `Select all ${count.toLocaleString()}`,

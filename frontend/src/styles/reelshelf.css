@@ -5348,6 +5348,22 @@ html:has(.rs-library-route) {
   font-weight: 500;
 }
 
+/* A night's clips: these headings come closer together than months do, so they are smaller. */
+.rs-month.rs-night {
+  margin: 22px 0 4px;
+  font-size: 16px;
+}
+
+.rs-month.rs-night:first-child {
+  margin-top: 0;
+}
+
+.rs-night-count {
+  color: var(--fg-soft);
+  font-size: 13px;
+  font-weight: 500;
+}
+
 .rs-row-skeleton {
   pointer-events: none;
 }
