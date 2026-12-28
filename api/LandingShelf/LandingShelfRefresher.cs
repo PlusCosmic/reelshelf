@@ -35,7 +35,8 @@ public class LandingShelfRefresher(
         {
             cancellationToken.ThrowIfCancellationRequested();
             string? cloth = await coverColors.TryGetClothColorAsync(game.CoverUrl, cancellationToken);
-            games.Add(new LandingShelfGame(game.IgdbId, game.Name, game.Slug, game.CoverUrl, cloth));
+            games.Add(new LandingShelfGame(
+                game.IgdbId, game.Name, game.Slug, game.CoverUrl, cloth, game.KeyArtUrl, game.ScreenshotUrls));
         }
 
         cache.Set(new LandingShelfResponse(games, timeProvider.GetUtcNow()));

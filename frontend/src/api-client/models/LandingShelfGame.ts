@@ -49,6 +49,18 @@ export interface LandingShelfGame {
    * @memberof LandingShelfGame
    */
   clothColor: string | null;
+  /**
+   *
+   * @type {string}
+   * @memberof LandingShelfGame
+   */
+  keyArtUrl: string | null;
+  /**
+   *
+   * @type {Array<string>}
+   * @memberof LandingShelfGame
+   */
+  screenshotUrls: Array<string>;
 }
 
 /**
@@ -62,6 +74,9 @@ export function instanceOfLandingShelfGame(
   if (!("slug" in value) || value["slug"] === undefined) return false;
   if (!("coverUrl" in value) || value["coverUrl"] === undefined) return false;
   if (!("clothColor" in value) || value["clothColor"] === undefined)
+    return false;
+  if (!("keyArtUrl" in value) || value["keyArtUrl"] === undefined) return false;
+  if (!("screenshotUrls" in value) || value["screenshotUrls"] === undefined)
     return false;
   return true;
 }
@@ -83,6 +98,8 @@ export function LandingShelfGameFromJSONTyped(
     slug: json["slug"],
     coverUrl: json["cover_url"],
     clothColor: json["cloth_color"],
+    keyArtUrl: json["key_art_url"],
+    screenshotUrls: json["screenshot_urls"],
   };
 }
 
@@ -104,5 +121,7 @@ export function LandingShelfGameToJSONTyped(
     slug: value["slug"],
     cover_url: value["coverUrl"],
     cloth_color: value["clothColor"],
+    key_art_url: value["keyArtUrl"],
+    screenshot_urls: value["screenshotUrls"],
   };
 }

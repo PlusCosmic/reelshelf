@@ -1,7 +1,10 @@
 namespace Reelshelf.LandingShelf;
 
-/// <summary>A game ranked by IGDB's popularity data, with its IGDB cover.</summary>
-public sealed record PopularGame(long IgdbId, string Name, string Slug, string CoverUrl);
+/// <summary>
+/// A game ranked by IGDB's popularity data, with its IGDB cover, and its key art and a few screenshots where IGDB has them.
+/// </summary>
+public sealed record PopularGame(
+    long IgdbId, string Name, string Slug, string CoverUrl, string? KeyArtUrl, IReadOnlyList<string> ScreenshotUrls);
 
 /// <summary>Where the landing page's popular games come from; <see cref="Games.IgdbService"/> in production.</summary>
 public interface IPopularGameSource
@@ -10,13 +13,23 @@ public interface IPopularGameSource
 }
 
 /// <summary>One book on the landing page's example shelf.</summary>
-public sealed record LandingShelfGame(long IgdbId, string Name, string Slug, string CoverUrl, string? ClothColor);
+public sealed record LandingShelfGame(
+    long IgdbId,
+    string Name,
+    string Slug,
+    string CoverUrl,
+    string? ClothColor,
+    string? KeyArtUrl,
+    IReadOnlyList<string> ScreenshotUrls);
 
 /// <summary>
 /// The games the signed-out landing page fills its example shelf from, most popular first. Empty until the first
 /// refresh lands (or when IGDB can't be reached), and the page then keeps its built-in shelf.
+/// <paramref name="RefreshedPage"/> is whether visitors get the refreshed landing page
+/// (<see cref="FeatureFlags.FeatureFlagKeys.LandingRefresh"/>).
 /// </summary>
-public sealed record LandingShelfResponse(List<LandingShelfGame> Games, DateTimeOffset? UpdatedAt);
+public sealed record LandingShelfResponse(
+    List<LandingShelfGame> Games, DateTimeOffset? UpdatedAt, bool RefreshedPage = false);
 
 /// <summary><c>LandingShelf</c> configuration.</summary>
 public sealed class LandingShelfOptions

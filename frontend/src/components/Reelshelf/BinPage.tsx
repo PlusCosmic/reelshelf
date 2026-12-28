@@ -21,7 +21,7 @@ import { binDaysLeft } from "./binModel";
 import { useBin } from "./BinToast";
 import { chosenCount, isChosen, useClipSelection } from "./clipSelection";
 import { Dialog } from "@pluscosmic/ui";
-import { ClipThumb } from "./primitives/ClipViews";
+import { ClipThumb } from "./primitives/ClipRowContent";
 import { categoryForClip, formatDate } from "./reelshelf-model";
 import { useLibraryData } from "./useLibraryData";
 

@@ -7249,7 +7249,9 @@
           "name",
           "slug",
           "cover_url",
-          "cloth_color"
+          "cloth_color",
+          "key_art_url",
+          "screenshot_urls"
         ],
         "type": "object",
         "properties": {
@@ -7271,6 +7273,18 @@
               "null",
               "string"
             ]
+          },
+          "key_art_url": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "screenshot_urls": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         }
       },
@@ -7293,6 +7307,10 @@
               "string"
             ],
             "format": "date-time"
+          },
+          "refreshed_page": {
+            "type": "boolean",
+            "default": false
           }
         }
       },

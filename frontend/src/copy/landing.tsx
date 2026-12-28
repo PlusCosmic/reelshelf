@@ -16,6 +16,51 @@ export const landingCopy = {
     fineprint: (includeApple: boolean) =>
       `Free for up to ${formatCount(planLimits.free.minutes)} min of clips. Sign in with ${includeApple ? "Discord, Twitch, Google or Apple" : "Discord, Twitch or Google"}.`,
   },
+  /** The refreshed page (the "landing-refresh" flag), in the order it reads. */
+  refreshed: {
+    title: (
+      <>
+        Every clip, <em>on one shelf.</em>
+      </>
+    ),
+    copy: "Your gameplay clips, sorted by game and by night.",
+    free: `${formatCount(planLimits.free.minutes)} minutes free`,
+    /** Handwritten beside the shelf, with an arrow to it. */
+    hint: "Pick a game",
+    how: {
+      title: "How it works",
+      folder: {
+        title: "Drop in a folder",
+        copy: "Or import clips straight from Twitch.",
+      },
+      link: {
+        title: "Send a link",
+        copy: "Friends can watch without signing in.",
+      },
+      discord: {
+        title: "Watch on Discord",
+        copy: "Play clips in sync in a voice channel.",
+      },
+    },
+    copyright: (year: number) => `© ${year} Reelshelf`,
+  },
+  /** The example clips under the refreshed page's shelf. Any game may be on it, so these suit all of them. */
+  example: {
+    label: "Example clips",
+    clips: [
+      { title: "One more go", tags: ["story"] },
+      { title: "Last one standing", tags: ["clutch", "squad"] },
+      { title: "Wrong door", tags: ["fail"] },
+      { title: "That should not have worked", tags: ["clutch"] },
+      { title: "Nobody saw that", tags: ["fail"] },
+      { title: "So close", tags: ["fail"] },
+      { title: "Clean getaway", tags: ["highlight"] },
+      { title: "Second time lucky", tags: ["clutch"] },
+      { title: "We had a plan", tags: ["squad", "fail"] },
+      { title: "The long way round", tags: ["story"] },
+      { title: "Right place, right time", tags: ["highlight"] },
+    ],
+  },
   /** Tags on the example clips floating over the hero, by the example game's slug. */
   previewTags: {
     "arc-raiders": "clutch",

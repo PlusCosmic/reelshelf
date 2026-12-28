@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { LandingShelfGame } from "@/api-client";
-import { nextBookId, shelfFromPopularGames } from "./landingShelf";
+import {
+  builtInShelf,
+  exampleClips,
+  middleBook,
+  nextBookId,
+  shelfFromPopularGames,
+  withNewClips,
+} from "./landingShelf";
 import { bookSize } from "./reelshelf-model";
 
 const game = (igdbId: number, name: string): LandingShelfGame => ({
@@ -9,6 +16,11 @@ const game = (igdbId: number, name: string): LandingShelfGame => ({
   slug: name.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
   coverUrl: `https://images.igdb.com/igdb/image/upload/t_cover_big/co${igdbId}.jpg`,
   clothColor: igdbId % 2 ? "#b06c51" : null,
+  keyArtUrl: `https://images.igdb.com/igdb/image/upload/t_1080p/ar${igdbId}.jpg`,
+  screenshotUrls: [1, 2, 3].map(
+    (shot) =>
+      `https://images.igdb.com/igdb/image/upload/t_screenshot_med/sc${igdbId}-${shot}.jpg`,
+  ),
 });
 
 const popular = Array.from({ length: 36 }, (_, index) =>
@@ -90,5 +102,35 @@ describe("nextBookId", () => {
     expect(nextBookId(ids, null)).toBe("a");
     expect(nextBookId(ids, "gone")).toBe("a");
     expect(nextBookId([], null)).toBeNull();
+  });
+});
+
+describe("the example clips", () => {
+  const now = new Date(2026, 11, 20, 15);
+  const shelf = withNewClips(shelfFromPopularGames(popular, 12, seeded(4)));
+  const opening = middleBook(shelf)!;
+  const nights = (clips: { createdAt: Date }[]) =>
+    clips.map((clip) => clip.createdAt.getDate());
+
+  it("are a pulled-out book's last night, newest first, with its screenshots and its new clips marked", () => {
+    const clips = exampleClips(shelf, opening.id, now);
+    expect(nights(clips)).toEqual([19, 19, 19]);
+    expect(clips[0].createdAt > clips[1].createdAt).toBe(true);
+    expect(clips.map((clip) => clip.video.thumbnailUrl)).toEqual(
+      opening.screenshotUrls,
+    );
+    expect(clips.map((clip) => clip.isViewed)).toEqual([false, false, true]);
+  });
+
+  it("are two nights across several games with no book out, never two of the same name", () => {
+    const clips = exampleClips(shelf, null, now);
+    expect(nights(clips)).toEqual([19, 19, 17, 17]);
+    expect(new Set(clips.map((clip) => clip.categorySlug)).size).toBe(4);
+    expect(new Set(clips.map((clip) => clip.video.title)).size).toBe(4);
+  });
+
+  it("do without pictures on the built-in shelf", () => {
+    const [clip] = exampleClips(builtInShelf, builtInShelf[0].id, now);
+    expect(clip.video.thumbnailUrl).toBeNull();
   });
 });

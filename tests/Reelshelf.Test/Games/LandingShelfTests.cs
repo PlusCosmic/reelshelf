@@ -1,8 +1,11 @@
 using System.Net;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Reelshelf.FeatureFlags;
 using Reelshelf.Games;
 using Reelshelf.LandingShelf;
+using Reelshelf.Test.FeatureFlags;
 using Xunit;
 
 namespace Reelshelf.Test.Games;
@@ -28,13 +31,37 @@ public class LandingShelfTests
         Assert.Equal(Now, cache.Current.UpdatedAt);
         Assert.All(cache.Current.Games, g => Assert.Null(g.ClothColor));
         Assert.Equal("https://images.igdb.com/igdb/image/upload/t_cover_big/co1.jpg", cache.Current.Games[0].CoverUrl);
+        Assert.Equal("https://images.igdb.com/igdb/image/upload/t_1080p/ar1.jpg", cache.Current.Games[0].KeyArtUrl);
+        Assert.Equal(["https://images.igdb.com/igdb/image/upload/t_screenshot_med/sc1.jpg"],
+            cache.Current.Games[0].ScreenshotUrls);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Endpoint_SaysWhetherTheRefreshedPageIsOn_AndLeavesTheCacheAlone(bool on)
+    {
+        LandingShelfCache cache = new();
+        cache.Set(new LandingShelfResponse(
+            [new LandingShelfGame(1, "Minecraft", "minecraft", "https://x", "#5a9148", null, [])], Now));
+        FeatureFlagService flags = FeatureFlagServiceTests.Service(
+            new FeatureFlagServiceTests.FakeEvaluator { Enabled = on ? [FeatureFlagKeys.LandingRefresh] : [] });
+        DefaultHttpContext http = new();
+
+        LandingShelfResponse answer =
+            (await LandingShelfEndpoints.GetLandingShelf(cache, flags, http, CancellationToken.None)).Value!;
+
+        Assert.Equal(on, answer.RefreshedPage);
+        Assert.Same(cache.Current.Games, answer.Games);
+        Assert.False(cache.Current.RefreshedPage);
+        Assert.Equal("public, max-age=300", http.Response.Headers.CacheControl);
     }
 
     [Fact]
     public async Task Refresh_KeepsThePreviousShelf_WhenIgdbReturnsNothing()
     {
         LandingShelfCache cache = new();
-        LandingShelfResponse previous = new([new LandingShelfGame(1, "Minecraft", "minecraft", "https://x", "#5a9148")], Now);
+        LandingShelfResponse previous = new([new LandingShelfGame(1, "Minecraft", "minecraft", "https://x", "#5a9148", null, [])], Now);
         cache.Set(previous);
 
         bool refreshed = await Refresher(new FakeSource([]), cache).RefreshAsync(CancellationToken.None);
@@ -45,7 +72,9 @@ public class LandingShelfTests
 
     private static PopularGame Game(long id, string name) =>
         new(id, name, name.ToLowerInvariant().Replace(' ', '-'),
-            $"https://images.igdb.com/igdb/image/upload/t_cover_big/co{id}.jpg");
+            $"https://images.igdb.com/igdb/image/upload/t_cover_big/co{id}.jpg",
+            $"https://images.igdb.com/igdb/image/upload/t_1080p/ar{id}.jpg",
+            [$"https://images.igdb.com/igdb/image/upload/t_screenshot_med/sc{id}.jpg"]);
 
     private static LandingShelfRefresher Refresher(
         IPopularGameSource source, LandingShelfCache cache, LandingShelfOptions? options = null) =>

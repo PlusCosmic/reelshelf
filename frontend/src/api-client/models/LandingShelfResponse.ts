@@ -39,6 +39,12 @@ export interface LandingShelfResponse {
    * @memberof LandingShelfResponse
    */
   updatedAt: Date | null;
+  /**
+   *
+   * @type {boolean}
+   * @memberof LandingShelfResponse
+   */
+  refreshedPage?: boolean;
 }
 
 /**
@@ -66,6 +72,8 @@ export function LandingShelfResponseFromJSONTyped(
   return {
     games: (json["games"] as Array<any>).map(LandingShelfGameFromJSON),
     updatedAt: json["updated_at"] == null ? null : new Date(json["updated_at"]),
+    refreshedPage:
+      json["refreshed_page"] == null ? undefined : json["refreshed_page"],
   };
 }
 
@@ -87,5 +95,6 @@ export function LandingShelfResponseToJSONTyped(
       value["updatedAt"] == null
         ? value["updatedAt"]
         : value["updatedAt"].toISOString(),
+    refreshed_page: value["refreshedPage"],
   };
 }

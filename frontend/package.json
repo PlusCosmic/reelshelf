@@ -17,6 +17,7 @@
     "@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@dec1ca9",
     "@fontsource-variable/fraunces": "^5.3.0",
     "@fontsource-variable/instrument-sans": "^5.3.0",
+    "@fontsource/caveat": "^5.3.1",
     "@microsoft/signalr": "^10.0.11",
     "@pluscosmic/ui": "https://github.com/PlusCosmic/ui-foundation/releases/download/ui-v0.1.4/pluscosmic-ui-0.1.4.tgz",
     "@tabler/icons-react": "^3.47.0",

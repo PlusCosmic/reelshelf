@@ -33,6 +33,8 @@ import kotlinx.serialization.encoding.Encoder
  * @param slug 
  * @param coverUrl 
  * @param clothColor 
+ * @param keyArtUrl 
+ * @param screenshotUrls 
  */
 @Serializable
 
@@ -51,7 +53,13 @@ data class LandingShelfGame (
     val coverUrl: kotlin.String,
 
     @SerialName(value = "cloth_color")
-    val clothColor: kotlin.String?
+    val clothColor: kotlin.String?,
+
+    @SerialName(value = "key_art_url")
+    val keyArtUrl: kotlin.String?,
+
+    @SerialName(value = "screenshot_urls")
+    val screenshotUrls: kotlin.collections.List<kotlin.String>
 
 ) {
 
