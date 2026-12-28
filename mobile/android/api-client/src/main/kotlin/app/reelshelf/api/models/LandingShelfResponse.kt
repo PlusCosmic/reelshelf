@@ -31,6 +31,7 @@ import kotlinx.serialization.encoding.Encoder
  *
  * @param games 
  * @param updatedAt 
+ * @param refreshedPage 
  */
 @Serializable
 
@@ -40,7 +41,10 @@ data class LandingShelfResponse (
     val games: kotlin.collections.List<LandingShelfGame>,
 
     @Contextual @SerialName(value = "updated_at")
-    val updatedAt: java.time.OffsetDateTime?
+    val updatedAt: java.time.OffsetDateTime?,
+
+    @SerialName(value = "refreshed_page")
+    val refreshedPage: kotlin.Boolean? = false
 
 ) {
 
