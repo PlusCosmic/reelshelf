@@ -13,6 +13,7 @@ import { pageTitlesCopy } from "@/copy/pageTitles";
 import { privacyCopy } from "@/copy/privacy";
 import { shellCopy } from "@/copy/shell";
 import { termsCopy } from "@/copy/terms";
+import { FlagPreviewPill } from "@/components/Reelshelf/FlagPreviewPill";
 import { LandingPage } from "@/components/Reelshelf/LandingPage";
 import {
   InsideApp,
@@ -65,6 +66,7 @@ const pageTitles: Record<RouteId, string | null> = {
   "/upload": pageTitlesCopy.addClips,
   "/device": pageTitlesCopy.device,
   "/admin/accounts": pageTitlesCopy.accounts,
+  "/admin/flags": pageTitlesCopy.flags,
   "/admin/reports": pageTitlesCopy.reports,
   "/legend-detection": pageTitlesCopy.legendDetection,
   "/legend-detection_/baseline": pageTitlesCopy.legendBaseline,
@@ -105,6 +107,7 @@ function RootComponent() {
   return (
     <AppearanceProvider>
       <RootShell />
+      <FlagPreviewPill />
     </AppearanceProvider>
   );
 }

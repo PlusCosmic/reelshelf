@@ -1253,6 +1253,67 @@
         }
       }
     },
+    "/api/flag-preview": {
+      "get": {
+        "tags": [
+          "FeatureFlagPreviewEndpoints"
+        ],
+        "operationId": "GetFlagPreview",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlagPreviewResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "FeatureFlagPreviewEndpoints"
+        ],
+        "operationId": "ClearFlagPreview",
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
+    "/api/admin/flag-preview": {
+      "put": {
+        "tags": [
+          "FeatureFlagPreviewEndpoints"
+        ],
+        "operationId": "SetFlagPreview",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetFlagPreviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlagPreviewResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/plans": {
       "get": {
         "tags": [
@@ -7066,6 +7127,39 @@
           }
         }
       },
+      "FlagPreviewResponse": {
+        "required": [
+          "active",
+          "device",
+          "overrides",
+          "expires_at"
+        ],
+        "type": "object",
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "device": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "overrides": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "boolean"
+            }
+          },
+          "expires_at": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
       "GameCategoryResponse": {
         "required": [
           "id",
@@ -10318,6 +10412,27 @@
           }
         }
       },
+      "SetFlagPreviewRequest": {
+        "required": [
+          "overrides",
+          "device"
+        ],
+        "type": "object",
+        "properties": {
+          "overrides": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "boolean"
+            }
+          },
+          "device": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "SetGrantedTierRequest": {
         "required": [
           "tier",
@@ -10771,6 +10886,9 @@
     },
     {
       "name": "UserEndpoints"
+    },
+    {
+      "name": "FeatureFlagPreviewEndpoints"
     },
     {
       "name": "PlanEndpoints"

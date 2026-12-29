@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using PostHog;
 using PostHog.Config;
 
@@ -93,6 +94,11 @@ public static class FeatureFlagSetup
         builder.Services.Configure<FeatureFlagOptions>(builder.Configuration.GetSection(FeatureFlagOptions.SectionName));
         builder.Services.AddScoped<IFeatureFlagSubjects, FeatureFlagSubjects>();
         builder.Services.AddScoped<FeatureFlagService>();
+        // Admins previewing flags in one browser: a cookie, read on each request that checks a flag.
+        builder.Services.AddHttpContextAccessor();
+        builder.Services.TryAddSingleton(TimeProvider.System);
+        builder.Services.AddSingleton<FeatureFlagPreviewCookie>();
+        builder.Services.AddScoped<IFeatureFlagPreview, FeatureFlagPreview>();
         builder.Services.AddSingleton<PostHogPersonSyncSignal>();
 
         IConfigurationSection posthog = builder.Configuration.GetSection("PostHog");

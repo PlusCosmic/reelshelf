@@ -16,6 +16,7 @@ using Microsoft.Extensions.Options;
 using Reelshelf.Auth;
 using Reelshelf.Billing;
 using Reelshelf.FeatureFlags;
+using Reelshelf.Test.FeatureFlags;
 using EventUtility = Stripe.EventUtility;
 using Xunit;
 
@@ -215,6 +216,7 @@ public class BillingWebhookEndpointTests
             builder.Services.AddSingleton<IFeatureFlagEvaluator, NoFeatureFlagEvaluator>();
             builder.Services.AddSingleton<IFeatureFlagSubjects, StubSubjects>();
             builder.Services.AddSingleton<IOptionsMonitor<FeatureFlagOptions>>(flagOptions);
+            builder.Services.AddSingleton<IFeatureFlagPreview, FeatureFlagServiceTests.NoPreview>();
             builder.Services.AddScoped<FeatureFlagService>();
 
             if (billingOn)

@@ -1,6 +1,7 @@
 import { Link, Navigate, Outlet, useRouterState } from "@tanstack/react-router";
 import {
   IconFlag,
+  IconToggleRight,
   IconLogout,
   IconScan,
   IconMicrophone,
@@ -52,6 +53,11 @@ export function AppShell({ user }: { user: CurrentUser }) {
       to: "/admin/accounts",
       icon: <IconUserShield size={16} />,
       label: shellCopy.profileMenu.accounts,
+    },
+    {
+      to: "/admin/flags",
+      icon: <IconToggleRight size={16} />,
+      label: shellCopy.profileMenu.flags,
     },
     {
       to: "/admin/reports",

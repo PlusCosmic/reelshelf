@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { plural } from "./plural";
 
-/** The admin pages: accounts and content reports, each in the order it reads. */
+/** The admin pages: accounts, flags and content reports, each in the order it reads. */
 export const adminCopy = {
   accounts: {
     adminsOnly: "Accounts are only available to admins.",
@@ -56,6 +56,35 @@ export const adminCopy = {
         `${field}: ${from} → ${to}`,
       none: "none",
     },
+  },
+  flags: {
+    adminsOnly: "Flags are only available to admins.",
+    eyebrow: "Flags",
+    title: "Preview flags in this browser.",
+    intro:
+      "Turn a flag on or off for this browser alone; nobody else sees a change. The preview lasts 7 days and stays when you sign out, so you can look at the front page and sign-in page with it.",
+    loadFailed: "This browser's preview didn't load. Reload the page.",
+    active: (date: string) => `Previewing in this browser until ${date}.`,
+    columns: {
+      flag: "Flag",
+      now: "For you now",
+      preview: "In this browser",
+    },
+    choices: {
+      default: "Default",
+      on: "On",
+      off: "Off",
+    },
+    unknown: "—",
+    choose: (flag: string) => `Preview ${flag}`,
+    device: {
+      label: "Device name (optional)",
+      hint: "Target this browser while it's signed out, with preview_device in the flag's conditions.",
+      placeholder: "laptop",
+    },
+    apply: "Apply preview",
+    applying: "Applying…",
+    clear: "Clear preview",
   },
   reports: {
     adminsOnly: "Reports are only available to admins.",

@@ -13,7 +13,9 @@ public sealed record FeatureFlagSubject(
     UserRole Role,
     AccountTier Tier,
     AccountTier? GrantedTier,
-    bool IsAnonymous = false)
+    bool IsAnonymous = false,
+    Guid? PreviewDeviceId = null,
+    string? PreviewDevice = null)
 {
     /// <summary>
     /// Subject for flags evaluated before sign-in (such as showing a new sign-in provider). Carries no person
@@ -22,14 +24,29 @@ public sealed record FeatureFlagSubject(
     public static readonly FeatureFlagSubject Anonymous =
         new(Guid.Empty, UserRole.Viewer, AccountTier.Free, GrantedTier: null, IsAnonymous: true);
 
-    public string DistinctId => IsAnonymous ? "anonymous" : AccountId.ToString();
+    /// <summary>
+    /// A signed-out browser an admin set up to preview flags, which conditions can target by <c>preview_device</c>.
+    /// Every other visitor is <see cref="Anonymous"/>.
+    /// </summary>
+    public static FeatureFlagSubject ForPreview(FeatureFlagPreviewState preview) =>
+        Anonymous with { PreviewDeviceId = preview.DeviceId, PreviewDevice = preview.Device };
+
+    public string DistinctId => !IsAnonymous ? AccountId.ToString()
+        : PreviewDeviceId is { } deviceId ? $"preview:{deviceId}"
+        : "anonymous";
 
     /// <summary>The person properties PostHog evaluates conditions against, in lower case like the rest of the API.</summary>
     public Dictionary<string, object?> PersonProperties()
     {
         if (IsAnonymous)
         {
-            return new Dictionary<string, object?>(StringComparer.Ordinal);
+            Dictionary<string, object?> anonymous = new(StringComparer.Ordinal);
+            if (PreviewDevice is not null)
+            {
+                anonymous["preview_device"] = PreviewDevice;
+            }
+
+            return anonymous;
         }
 
         return new Dictionary<string, object?>(StringComparer.Ordinal)

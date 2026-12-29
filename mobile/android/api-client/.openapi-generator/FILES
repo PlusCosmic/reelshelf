@@ -11,6 +11,7 @@ src/main/kotlin/app/reelshelf/api/apis/ContentReportEndpointsApi.kt
 src/main/kotlin/app/reelshelf/api/apis/DeviceEndpointsApi.kt
 src/main/kotlin/app/reelshelf/api/apis/DiscordActivityEndpointsApi.kt
 src/main/kotlin/app/reelshelf/api/apis/FFmpegEndpointsApi.kt
+src/main/kotlin/app/reelshelf/api/apis/FeatureFlagPreviewEndpointsApi.kt
 src/main/kotlin/app/reelshelf/api/apis/GameCategoryEndpointsApi.kt
 src/main/kotlin/app/reelshelf/api/apis/LandingShelfEndpointsApi.kt
 src/main/kotlin/app/reelshelf/api/apis/LegendDetectionEndpointsApi.kt
@@ -125,6 +126,7 @@ src/main/kotlin/app/reelshelf/api/models/DeviceTokenResponse.kt
 src/main/kotlin/app/reelshelf/api/models/FeatureFlagsResponse.kt
 src/main/kotlin/app/reelshelf/api/models/FindDuplicateVideosRequest.kt
 src/main/kotlin/app/reelshelf/api/models/FindDuplicateVideosResponse.kt
+src/main/kotlin/app/reelshelf/api/models/FlagPreviewResponse.kt
 src/main/kotlin/app/reelshelf/api/models/GameCategoryResponse.kt
 src/main/kotlin/app/reelshelf/api/models/GameSearchResult.kt
 src/main/kotlin/app/reelshelf/api/models/HttpValidationProblemDetails.kt
@@ -210,6 +212,7 @@ src/main/kotlin/app/reelshelf/api/models/SetApexContextLabelsRequest.kt
 src/main/kotlin/app/reelshelf/api/models/SetClipKeptRequest.kt
 src/main/kotlin/app/reelshelf/api/models/SetColorSchemeRequest.kt
 src/main/kotlin/app/reelshelf/api/models/SetEmailRequest.kt
+src/main/kotlin/app/reelshelf/api/models/SetFlagPreviewRequest.kt
 src/main/kotlin/app/reelshelf/api/models/SetGrantedTierRequest.kt
 src/main/kotlin/app/reelshelf/api/models/SetLegendDetectionLabelRequest.kt
 src/main/kotlin/app/reelshelf/api/models/SetLegendDetectionPlayerLabelsRequest.kt

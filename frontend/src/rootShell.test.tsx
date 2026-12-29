@@ -65,6 +65,10 @@ vi.mock("@/components/Reelshelf/AppShell", async () => {
   };
 });
 
+vi.mock("@/components/Reelshelf/FlagPreviewPill", () => ({
+  FlagPreviewPill: () => null,
+}));
+
 vi.mock("@/components/Reelshelf/LandingPage", () => ({
   LandingPage: () => <div>front page</div>,
 }));

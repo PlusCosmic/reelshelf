@@ -376,6 +376,10 @@ public static class AuthEndpoints
         await emailSender.SendAsync(AccountEmails.IdentityLinked(user.Email, providerLabel, identity.Username, settingsUrl));
     }
 
+    /// <summary>
+    /// Ends the session alone. An admin's flag preview (<see cref="FeatureFlagPreviewCookie"/>) stays, so they can sign
+    /// out and see the signed-out pages with it.
+    /// </summary>
     public static async Task Logout(HttpContext ctx)
     {
         await ctx.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);

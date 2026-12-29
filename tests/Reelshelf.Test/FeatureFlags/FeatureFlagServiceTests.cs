@@ -121,10 +121,11 @@ public class FeatureFlagServiceTests
     }
 
     internal static FeatureFlagService Service(IFeatureFlagEvaluator evaluator,
-        Dictionary<string, bool>? overrides = null, IFeatureFlagSubjects? subjects = null)
+        Dictionary<string, bool>? overrides = null, IFeatureFlagSubjects? subjects = null,
+        IFeatureFlagPreview? preview = null)
     {
         FeatureFlagOptions options = new() { Overrides = overrides ?? [] };
-        return new FeatureFlagService(evaluator, subjects ?? new FakeSubjects(),
+        return new FeatureFlagService(evaluator, subjects ?? new FakeSubjects(), preview ?? new NoPreview(),
             new StaticOptionsMonitor(options), NullLogger<FeatureFlagService>.Instance);
     }
 
@@ -171,6 +172,11 @@ public class FeatureFlagServiceTests
                 ? null
                 : new FeatureFlagSubject(accountId, UserRole.Editor, AccountTier.Free, null));
         }
+    }
+
+    internal sealed class NoPreview : IFeatureFlagPreview
+    {
+        public FeatureFlagPreviewState? Current => null;
     }
 
     private sealed class StaticOptionsMonitor(FeatureFlagOptions value) : IOptionsMonitor<FeatureFlagOptions>

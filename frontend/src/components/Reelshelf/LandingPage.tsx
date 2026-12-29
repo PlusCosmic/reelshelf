@@ -180,7 +180,8 @@ const pageAnswerMs = 1500;
 
 /**
  * Whether this visit gets the refreshed page, or null while that isn't known yet. It comes with the popular games, as a
- * visitor has no account to look a flag up for. Once a page is up it stays, however late the answer.
+ * visitor has no account to look a flag up for. A page put up without an answer stays, however late the answer; only the
+ * answer itself changing, as the flag is turned on or off, swaps it.
  */
 function useRefreshedPage() {
   const { data, isError } = useLandingShelf();
@@ -192,7 +193,13 @@ function useRefreshedPage() {
   }, []);
   const settled = !!data || isError || waited;
   // An API from before the refreshed page doesn't say, which means no.
-  const answer = settled ? !!data?.refreshedPage : null;
+  const told = data ? !!data.refreshedPage : null;
+  const [lastTold, setLastTold] = useState(told);
+  if (told !== lastTold) {
+    setLastTold(told);
+    if (told !== null && lastTold !== null) setPage(told);
+  }
+  const answer = settled ? !!told : null;
   if (page === null && answer !== null) setPage(answer);
   return page ?? answer;
 }

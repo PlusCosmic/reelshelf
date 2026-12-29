@@ -61,7 +61,7 @@ public static class FeatureFlagKeys
 
     /// <summary>
     /// The refreshed signed-out landing page, built around the wooden shelf. Visitors have no account, so only a global
-    /// rollout turns it on; <c>GET /api/landing/shelf</c> tells the page.
+    /// rollout or an admin's preview turns it on; <c>GET /api/landing/shelf</c> tells the page.
     /// </summary>
     public const string LandingRefresh = "landing-refresh";
 

@@ -8,8 +8,8 @@ import {
 export const featuresQueryKey = ["user", "me", "features"] as const;
 
 /**
- * The flags on for the signed-in account. Only for the signed-in app, never the landing page. A change in PostHog
- * reaches the API within its 5-minute poll, so a minute's staleness here adds little.
+ * The flags on for the signed-in account. Only for the signed-in app, never the landing page. A change of flag
+ * shows on returning to the tab, as soon as the API has it.
  */
 export function useFeatures(enabled = true) {
   return useQuery({
@@ -17,7 +17,8 @@ export function useFeatures(enabled = true) {
     queryFn: fetchFeatures,
     enabled,
     retry: false,
-    staleTime: 60_000,
+    staleTime: 0,
+    refetchOnWindowFocus: "always",
   });
 }
 
