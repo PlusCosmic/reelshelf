@@ -7,7 +7,7 @@ namespace Reelshelf.FeatureFlags;
 /// The one place code asks whether a flag is on (ADR-0009). A flag is for rolling a feature out, never for access: a
 /// Pro-only feature still checks the tier, and an admin page its permission. An override in
 /// <c>FeatureFlags:Overrides</c> wins, then one in the browser's preview (<see cref="IFeatureFlagPreview"/>); anything
-/// else goes to the evaluator (PostHog in prod, off without a key), and an evaluator that fails leaves the flag off.
+/// else goes to the evaluator (FeatBit or PostHog, off without either), and an evaluator that fails leaves the flag off.
 /// Scoped, so a request works out its subject once however many flags it checks.
 /// </summary>
 public sealed class FeatureFlagService(
