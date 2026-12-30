@@ -14,6 +14,7 @@ export const pageTitlesCopy = {
   device: "Sign in a device",
   notFound: "Page not found",
   accounts: "Accounts",
+  flags: "Flags",
   reports: "Reports",
   legendDetection: "Legend detection",
   legendBaseline: "Legend detection baseline",

@@ -6,13 +6,14 @@ namespace Reelshelf.FeatureFlags;
 /// <summary>
 /// The one place code asks whether a flag is on (ADR-0009). A flag is for rolling a feature out, never for access: a
 /// Pro-only feature still checks the tier, and an admin page its permission. An override in
-/// <c>FeatureFlags:Overrides</c> wins; anything else goes to the evaluator (PostHog in prod, off without a key), and
-/// an evaluator that fails leaves the flag off. Scoped, so a request works out its subject once however many flags
-/// it checks.
+/// <c>FeatureFlags:Overrides</c> wins, then one in the browser's preview (<see cref="IFeatureFlagPreview"/>); anything
+/// else goes to the evaluator (PostHog in prod, off without a key), and an evaluator that fails leaves the flag off.
+/// Scoped, so a request works out its subject once however many flags it checks.
 /// </summary>
 public sealed class FeatureFlagService(
     IFeatureFlagEvaluator evaluator,
     IFeatureFlagSubjects subjects,
+    IFeatureFlagPreview preview,
     IOptionsMonitor<FeatureFlagOptions> options,
     ILogger<FeatureFlagService> logger)
 {
@@ -30,11 +31,17 @@ public sealed class FeatureFlagService(
         return (await GetEnabledAsync([key], () => SubjectFor(accountId), cancellationToken)).Contains(key);
     }
 
-    /// <summary>For anonymous flows before sign-in: true only under an override or a global (untargeted) rollout.</summary>
+    /// <summary>
+    /// For anonymous flows before sign-in: true only under an override, a global (untargeted) rollout, or a rollout to
+    /// the browser's preview device.
+    /// </summary>
     public async Task<bool> IsEnabledForAnonymousAsync(string key, CancellationToken cancellationToken = default)
     {
-        return (await GetEnabledAsync([key], () => Task.FromResult<FeatureFlagSubject?>(FeatureFlagSubject.Anonymous),
-            cancellationToken)).Contains(key);
+        FeatureFlagSubject subject = preview.Current is { } current
+            ? FeatureFlagSubject.ForPreview(current)
+            : FeatureFlagSubject.Anonymous;
+        return (await GetEnabledAsync([key], () => Task.FromResult<FeatureFlagSubject?>(subject), cancellationToken))
+            .Contains(key);
     }
 
     /// <summary>Every known flag that is on for the user, in <see cref="FeatureFlagKeys.All"/> order.</summary>
@@ -49,8 +56,21 @@ public sealed class FeatureFlagService(
         Func<Task<FeatureFlagSubject?>> subject, CancellationToken cancellationToken)
     {
         Dictionary<string, bool> overrides = options.CurrentValue.Overrides;
-        HashSet<string> enabled = keys.Where(key => overrides.GetValueOrDefault(key)).ToHashSet(StringComparer.Ordinal);
-        List<string> toEvaluate = keys.Where(key => !overrides.ContainsKey(key)).ToList();
+        IReadOnlyDictionary<string, bool>? previewed = preview.Current?.Overrides;
+        HashSet<string> enabled = new(StringComparer.Ordinal);
+        List<string> toEvaluate = [];
+        foreach (string key in keys)
+        {
+            if (!overrides.TryGetValue(key, out bool on) && previewed?.TryGetValue(key, out on) != true)
+            {
+                toEvaluate.Add(key);
+            }
+            else if (on)
+            {
+                enabled.Add(key);
+            }
+        }
+
         if (toEvaluate.Count == 0)
         {
             return enabled;

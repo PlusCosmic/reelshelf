@@ -7,6 +7,7 @@ import {
 } from "@tanstack/react-query";
 import { ApiError } from "@/shared/services/apiError";
 import { fetchAuthProviders, logout } from "@/shared/services/auth";
+import { flagPreviewQueryKey } from "@/shared/services/flagPreview";
 import {
   changePlan,
   keepPlan,
@@ -42,13 +43,16 @@ export const authProvidersQueryKey = ["auth", "providers"] as const;
 /**
  * Forgets the signed-in account. `clear()` alone removes the queries without telling their
  * observers, so the root shell would keep showing the app until a reload; setting the current user
- * to null re-renders it as signed out, and everything else the account owned is then dropped.
+ * to null re-renders it as signed out, and everything else the account owned is then dropped. The flag preview is the
+ * browser's rather than the account's, and outlasts the session.
  */
 function forgetSignedInUser(queryClient: QueryClient) {
   queryClient.setQueryData(currentUserQueryKey, null);
-  const currentUserHash = hashKey(currentUserQueryKey);
+  const kept = [currentUserQueryKey, flagPreviewQueryKey].map((key) =>
+    hashKey(key),
+  );
   queryClient.removeQueries({
-    predicate: (query) => query.queryHash !== currentUserHash,
+    predicate: (query) => !kept.includes(query.queryHash),
   });
 }
 
@@ -61,13 +65,17 @@ export function useCurrentUser() {
   });
 }
 
-/** Providers offered on the anonymous sign-in page; defaults to the always-on providers while loading. */
+/**
+ * Providers offered on the anonymous sign-in page; defaults to the always-on providers while loading. Asked again on
+ * returning to the tab, since Apple is behind a flag.
+ */
 export function useAuthProviders() {
   return useQuery({
     queryKey: authProvidersQueryKey,
     queryFn: fetchAuthProviders,
     retry: false,
-    staleTime: 60_000,
+    staleTime: 0,
+    refetchOnWindowFocus: "always",
   });
 }
 

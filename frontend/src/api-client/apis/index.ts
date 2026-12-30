@@ -13,6 +13,7 @@ export * from "./ContentReportEndpointsApi";
 export * from "./DeviceEndpointsApi";
 export * from "./DiscordActivityEndpointsApi";
 export * from "./FFmpegEndpointsApi";
+export * from "./FeatureFlagPreviewEndpointsApi";
 export * from "./GameCategoryEndpointsApi";
 export * from "./LandingShelfEndpointsApi";
 export * from "./LegendDetectionEndpointsApi";

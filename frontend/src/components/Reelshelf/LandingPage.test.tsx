@@ -119,6 +119,17 @@ describe("LandingPage", () => {
     expect(classic()).toBeTruthy();
     expect(refreshed()).toBeNull();
   });
+
+  it("swaps the page when the flag is turned on or off while it is open", () => {
+    mocks.shelf = answer(true, ["Rust"]);
+    const view = render(<LandingPage />);
+    expect(refreshed()).toBeTruthy();
+
+    mocks.shelf = answer(false, ["Rust"]);
+    view.rerender(<LandingPage />);
+    expect(classic()).toBeTruthy();
+    expect(refreshed()).toBeNull();
+  });
 });
 
 describe("the refreshed landing page", () => {

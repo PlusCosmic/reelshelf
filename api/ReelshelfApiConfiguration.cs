@@ -127,6 +127,7 @@ internal static class ReelshelfApiConfiguration
         apiGroup.MapClipSummaryEndpoints();
         apiGroup.MapUserEndpoints();
         apiGroup.MapAdminAccountEndpoints();
+        apiGroup.MapFeatureFlagPreviewEndpoints();
         apiGroup.MapOpsEndpoints();
         apiGroup.MapBillingEndpoints();
         apiGroup.MapPlanEndpoints();

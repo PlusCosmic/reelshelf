@@ -32,7 +32,7 @@ public static class AuthorizationPolicies
 
     /// <summary>
     /// The site cookie alone, for what only the website does: billing, approving a device sign-in, linking a sign-in
-    /// through the browser, and the admin pages outside <c>/admin/</c>. An app session or device token gets 401, and a
+    /// through the browser, the admin pages outside <c>/admin/</c>, and setting a flag preview's cookie. An app session or device token gets 401, and a
     /// principal carrying either is refused all the same.
     /// </summary>
     public const string CookieOnly = "CookieOnly";

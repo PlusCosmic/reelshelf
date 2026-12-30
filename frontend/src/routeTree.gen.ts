@@ -24,6 +24,7 @@ import { Route as UploadRouteImport } from './routes/upload'
 import { Route as WelcomeRouteImport } from './routes/welcome'
 import { Route as LibraryIndexRouteImport } from './routes/_library/index'
 import { Route as AdminAccountsRouteImport } from './routes/admin.accounts'
+import { Route as AdminFlagsRouteImport } from './routes/admin.flags'
 import { Route as AdminReportsRouteImport } from './routes/admin.reports'
 import { Route as LegendDetectionBaselineRouteImport } from './routes/legend-detection_.baseline'
 import { Route as LegendDetectionEvalsRouteImport } from './routes/legend-detection_.evals'
@@ -105,6 +106,11 @@ const AdminAccountsRoute = AdminAccountsRouteImport.update({
   path: '/admin/accounts',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AdminFlagsRoute = AdminFlagsRouteImport.update({
+  id: '/admin/flags',
+  path: '/admin/flags',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AdminReportsRoute = AdminReportsRouteImport.update({
   id: '/admin/reports',
   path: '/admin/reports',
@@ -151,6 +157,7 @@ export interface FileRoutesByFullPath {
   '/upload': typeof UploadRoute
   '/welcome': typeof WelcomeRoute
   '/admin/accounts': typeof AdminAccountsRoute
+  '/admin/flags': typeof AdminFlagsRoute
   '/admin/reports': typeof AdminReportsRoute
   '/legend-detection/baseline': typeof LegendDetectionBaselineRoute
   '/legend-detection/evals': typeof LegendDetectionEvalsRoute
@@ -172,6 +179,7 @@ export interface FileRoutesByTo {
   '/upload': typeof UploadRoute
   '/welcome': typeof WelcomeRoute
   '/admin/accounts': typeof AdminAccountsRoute
+  '/admin/flags': typeof AdminFlagsRoute
   '/admin/reports': typeof AdminReportsRoute
   '/legend-detection/baseline': typeof LegendDetectionBaselineRoute
   '/legend-detection/evals': typeof LegendDetectionEvalsRoute
@@ -196,6 +204,7 @@ export interface FileRoutesById {
   '/upload': typeof UploadRoute
   '/welcome': typeof WelcomeRoute
   '/admin/accounts': typeof AdminAccountsRoute
+  '/admin/flags': typeof AdminFlagsRoute
   '/admin/reports': typeof AdminReportsRoute
   '/legend-detection_/baseline': typeof LegendDetectionBaselineRoute
   '/legend-detection_/evals': typeof LegendDetectionEvalsRoute
@@ -221,6 +230,7 @@ export interface FileRouteTypes {
     | '/upload'
     | '/welcome'
     | '/admin/accounts'
+    | '/admin/flags'
     | '/admin/reports'
     | '/legend-detection/baseline'
     | '/legend-detection/evals'
@@ -242,6 +252,7 @@ export interface FileRouteTypes {
     | '/upload'
     | '/welcome'
     | '/admin/accounts'
+    | '/admin/flags'
     | '/admin/reports'
     | '/legend-detection/baseline'
     | '/legend-detection/evals'
@@ -265,6 +276,7 @@ export interface FileRouteTypes {
     | '/upload'
     | '/welcome'
     | '/admin/accounts'
+    | '/admin/flags'
     | '/admin/reports'
     | '/legend-detection_/baseline'
     | '/legend-detection_/evals'
@@ -289,6 +301,7 @@ export interface RootRouteChildren {
   UploadRoute: typeof UploadRoute
   WelcomeRoute: typeof WelcomeRoute
   AdminAccountsRoute: typeof AdminAccountsRoute
+  AdminFlagsRoute: typeof AdminFlagsRoute
   AdminReportsRoute: typeof AdminReportsRoute
   LegendDetectionBaselineRoute: typeof LegendDetectionBaselineRoute
   LegendDetectionEvalsRoute: typeof LegendDetectionEvalsRoute
@@ -403,6 +416,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminAccountsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/admin/flags': {
+      id: '/admin/flags'
+      path: '/admin/flags'
+      fullPath: '/admin/flags'
+      preLoaderRoute: typeof AdminFlagsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/admin/reports': {
       id: '/admin/reports'
       path: '/admin/reports'
@@ -476,6 +496,7 @@ const rootRouteChildren: RootRouteChildren = {
   UploadRoute: UploadRoute,
   WelcomeRoute: WelcomeRoute,
   AdminAccountsRoute: AdminAccountsRoute,
+  AdminFlagsRoute: AdminFlagsRoute,
   AdminReportsRoute: AdminReportsRoute,
   LegendDetectionBaselineRoute: LegendDetectionBaselineRoute,
   LegendDetectionEvalsRoute: LegendDetectionEvalsRoute,

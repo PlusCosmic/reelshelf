@@ -11,6 +11,7 @@ import {
   DeviceEndpointsApi,
   Configuration as ClipsConfiguration,
   DiscordActivityEndpointsApi,
+  FeatureFlagPreviewEndpointsApi,
   UserEndpointsApi,
   GameCategoryEndpointsApi,
   LandingShelfEndpointsApi,
@@ -57,6 +58,12 @@ export function createLandingShelfApi() {
 
 export function createUserApi() {
   return new UserEndpointsApi(new ClipsConfiguration(clientOptions));
+}
+
+export function createFlagPreviewApi() {
+  return new FeatureFlagPreviewEndpointsApi(
+    new ClipsConfiguration(clientOptions),
+  );
 }
 
 export function createAuthApi() {

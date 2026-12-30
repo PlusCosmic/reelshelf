@@ -31,6 +31,9 @@ public class AppSessionPolicyTests
     /// <summary>Anonymous routes under those prefixes, which authenticate some other way.</summary>
     public static readonly string[] AnonymousRestricted = ["/api/billing/webhook"];
 
+    /// <summary>Admin routes for the website alone: this one sets a cookie, which the monitor app has no use for.</summary>
+    private static readonly string[] CookieOnlyAdmin = ["/api/admin/flag-preview"];
+
     public static bool IsRestricted(string path) =>
         RestrictedPrefixes.Any(prefix => path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) ||
         path.Equals("/auth/{provider}/link", StringComparison.OrdinalIgnoreCase);
@@ -124,7 +127,8 @@ public class AppSessionPolicyTests
                 CookieAuthenticationDefaults.AuthenticationScheme), path);
             Assert.False(await Accepts(endpoint, policies, authorization, DevicePrincipal(DeviceClients.Uploader),
                 DeviceTokenAuthentication.SchemeName), path);
-            bool admin = path.StartsWith("/api/admin/", StringComparison.OrdinalIgnoreCase);
+            bool admin = path.StartsWith("/api/admin/", StringComparison.OrdinalIgnoreCase) &&
+                         !CookieOnlyAdmin.Contains(path);
             Assert.True(admin == await Accepts(endpoint, policies, authorization, DevicePrincipal(DeviceClients.Monitor),
                 DeviceTokenAuthentication.SchemeName), path);
         }

@@ -54,7 +54,7 @@ public class LandingShelfTests
         Assert.Equal(on, answer.RefreshedPage);
         Assert.Same(cache.Current.Games, answer.Games);
         Assert.False(cache.Current.RefreshedPage);
-        Assert.Equal("public, max-age=300", http.Response.Headers.CacheControl);
+        Assert.Equal("public, max-age=30", http.Response.Headers.CacheControl);
     }
 
     [Fact]
