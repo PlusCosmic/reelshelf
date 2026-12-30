@@ -13,6 +13,9 @@ public class FeatBitHealthCheckTests
     [InlineData(FbClientStatus.Ready, true, false, HealthStatus.Healthy)]
     // Lost FeatBit while running: the flags are still in memory.
     [InlineData(FbClientStatus.Stale, true, false, HealthStatus.Healthy)]
+    // Closed for good after a sync: still in memory, so it mustn't take running instances out of service.
+    [InlineData(FbClientStatus.Closed, true, false, HealthStatus.Degraded)]
+    [InlineData(FbClientStatus.Closed, true, true, HealthStatus.Degraded)]
     [InlineData(FbClientStatus.NotReady, false, true, HealthStatus.Degraded)]
     [InlineData(FbClientStatus.NotReady, false, false, HealthStatus.Unhealthy)]
     // Refused before the first sync, which the SDK never retries, so a snapshot mustn't let the deploy through.

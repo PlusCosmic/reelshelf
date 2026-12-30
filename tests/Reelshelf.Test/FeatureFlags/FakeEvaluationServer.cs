@@ -14,6 +14,7 @@ internal sealed class FakeEvaluationServer : IAsyncDisposable
 {
     private readonly WebApplication _app;
     private readonly ConcurrentBag<WebSocket> _connections = [];
+    private int _refusals;
 
     private FakeEvaluationServer(WebApplication app)
     {
@@ -24,7 +25,10 @@ internal sealed class FakeEvaluationServer : IAsyncDisposable
     public required string Flags { get; set; }
 
     /// <summary>Refuses connections as FeatBit does for a wrong secret.</summary>
-    public bool RefusesSecret { get; init; }
+    public bool RefusesSecret { get; private set; }
+
+    /// <summary>New connections refused, not counting the ones already open when it began refusing.</summary>
+    public int Refusals => _refusals;
 
     public string? SeenAuthorization { get; private set; }
 
@@ -60,6 +64,16 @@ internal sealed class FakeEvaluationServer : IAsyncDisposable
         }
     }
 
+    /// <summary>Starts refusing the secret, on the connections already open too.</summary>
+    public async Task RefuseSecretAsync()
+    {
+        RefusesSecret = true;
+        foreach (WebSocket connection in _connections)
+        {
+            await Refuse(connection);
+        }
+    }
+
     public async ValueTask DisposeAsync() => await _app.DisposeAsync();
 
     private async Task Stream(HttpContext http)
@@ -67,8 +81,8 @@ internal sealed class FakeEvaluationServer : IAsyncDisposable
         using WebSocket connection = await http.WebSockets.AcceptWebSocketAsync();
         if (RefusesSecret)
         {
-            await connection.CloseAsync((WebSocketCloseStatus)4003, "invalid request, close by server",
-                http.RequestAborted);
+            await Refuse(connection);
+            Interlocked.Increment(ref _refusals);
             return;
         }
 
@@ -98,6 +112,9 @@ internal sealed class FakeEvaluationServer : IAsyncDisposable
             // Stopped, or the client went away without closing.
         }
     }
+
+    private static Task Refuse(WebSocket connection) => connection.CloseOutputAsync((WebSocketCloseStatus)4003,
+        "invalid request, close by server", CancellationToken.None);
 
     private Task SendFlags(WebSocket connection) => connection.SendAsync(Encoding.UTF8.GetBytes(Flags),
         WebSocketMessageType.Text, endOfMessage: true, CancellationToken.None);

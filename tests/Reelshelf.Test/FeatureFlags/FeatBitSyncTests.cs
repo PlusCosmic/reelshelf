@@ -76,6 +76,29 @@ public sealed class FeatBitSyncTests : IDisposable
         Assert.Equal(HealthStatus.Unhealthy, await Health(app));
     }
 
+    [Fact]
+    public async Task ASecretRefusedAfterTheFirstSync_AndShuttingDown_KeepTheFlagsAndStayInService()
+    {
+        await using FakeEvaluationServer server = await FakeEvaluationServer.StartAsync(
+            Json(Flag(FeatureFlagKeys.PaidPlans, rollout: 1)));
+        await using WebApplication app = await StartAppAsync(server);
+        IFbClient client = app.Services.GetRequiredService<IFbClient>();
+        Assert.Equal(FbClientStatus.Ready, client.Status);
+
+        // The SDK takes a refusal after a sync as passing, and keeps retrying instead of closing.
+        await server.RefuseSecretAsync();
+        await Eventually(() => client.Status == FbClientStatus.Stale && server.Refusals > 1);
+        Assert.Equal(FbClientStatus.Stale, client.Status);
+        Assert.Equal(HealthStatus.Healthy, await Health(app));
+        Assert.True(await IsOn(app, FeatureFlagKeys.PaidPlans));
+
+        // Stopping closes the client; taking the instance out of service is the shutdown drain's job.
+        await app.StopAsync();
+        Assert.Equal(FbClientStatus.Closed, client.Status);
+        Assert.Equal(HealthStatus.Degraded, await Health(app));
+        Assert.True(await IsOn(app, FeatureFlagKeys.PaidPlans));
+    }
+
     /// <summary>Without a server, at an address nothing listens on.</summary>
     private async Task<WebApplication> StartAppAsync(FakeEvaluationServer? server)
     {
