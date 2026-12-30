@@ -10,7 +10,7 @@ public interface IFeatureFlagEvaluator
         CancellationToken cancellationToken);
 }
 
-/// <summary>Used without a PostHog key (dev, local runs, tests): every flag is off unless overridden.</summary>
+/// <summary>Used without FeatBit or PostHog configured (dev, local runs, tests): every flag is off unless overridden.</summary>
 public sealed class NoFeatureFlagEvaluator : IFeatureFlagEvaluator
 {
     public Task<IReadOnlySet<string>> GetEnabledAsync(FeatureFlagSubject subject, IReadOnlyCollection<string> keys,

@@ -308,7 +308,7 @@ internal static class ReelshelfApiConfiguration
         builder.Services.AddScoped<IClipLimitWarningStore>(sp => sp.GetRequiredService<UserStatements>());
         builder.Services.AddScoped<ClipLimitWarningService>();
         builder.AddBilling();
-        // Feature flags (ADR-0009): PostHog in prod, off elsewhere unless FeatureFlags:Overrides turns one on.
+        // Feature flags (ADR-0009): FeatBit or PostHog where configured, off elsewhere unless FeatureFlags:Overrides turns one on.
         builder.AddFeatureFlags();
         builder.Services.AddSingleton<AccountDeletionSignal>();
         builder.Services.AddScoped<IAccountDeletionStore, AccountDeletionStatements>();

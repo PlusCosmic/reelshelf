@@ -1,3 +1,4 @@
+using FeatBit.Sdk.Server.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using PostHog;
 using PostHog.Config;
@@ -85,9 +86,10 @@ public static class FeatureFlagSetup
     public static readonly TimeSpan DefaultPollInterval = TimeSpan.FromMinutes(5);
 
     /// <summary>
-    /// Registers the flag service. PostHog only where <c>PostHog:ProjectToken</c> is set, which is prod alone (one
-    /// project on the free plan); anywhere else every flag is off unless <c>FeatureFlags:Overrides</c> turns it on, and
-    /// nothing is sent to PostHog.
+    /// Registers the flag service. FeatBit where <c>FeatBit:EnvSecret</c> is set, whatever PostHog's settings say;
+    /// otherwise PostHog where <c>PostHog:ProjectToken</c> is, which is prod alone (one project on the free plan).
+    /// Anywhere else every flag is off unless <c>FeatureFlags:Overrides</c> turns it on. Nothing is sent to PostHog
+    /// unless it is the one in use.
     /// </summary>
     public static void AddFeatureFlags(this WebApplicationBuilder builder)
     {
@@ -101,17 +103,43 @@ public static class FeatureFlagSetup
         builder.Services.AddScoped<IFeatureFlagPreview, FeatureFlagPreview>();
         builder.Services.AddSingleton<PostHogPersonSyncSignal>();
 
+        // Generating the OpenAPI document needs no flags, whatever is configured.
+        bool generatingOpenApi = builder.Environment.IsEnvironment("OpenApi");
         IConfigurationSection posthog = builder.Configuration.GetSection("PostHog");
-        PostHogSettings? settings = builder.Environment.IsEnvironment("OpenApi")
-            ? null
-            : PostHogSettings.FromConfiguration(posthog);
-        if (settings is null)
+        if (!generatingOpenApi &&
+            FeatBitSettings.FromConfiguration(builder.Configuration.GetSection(FeatBitSettings.SectionName)) is
+                { } featbit)
+        {
+            builder.AddFeatBitFlags(featbit);
+        }
+        else if (!generatingOpenApi && PostHogSettings.FromConfiguration(posthog) is { } settings)
+        {
+            builder.AddPostHogFlags(settings, posthog);
+        }
+        else
         {
             builder.Services.AddSingleton<IFeatureFlagEvaluator, NoFeatureFlagEvaluator>();
             builder.Services.AddSingleton<IPostHogPeople, NoPostHogPeople>();
-            return;
         }
+    }
 
+    private static void AddFeatBitFlags(this WebApplicationBuilder builder, FeatBitSettings settings)
+    {
+        builder.Services.AddSingleton(settings);
+        // Connects as the host starts, waiting up to FeatBit:StartWaitTime, and closes as it stops.
+        builder.Services.AddFeatBit(settings.ToOptions());
+        builder.Services.AddSingleton<FeatBitSnapshotStore>();
+        builder.Services.AddHttpClient(FeatBitSnapshotSyncService.HttpClientName,
+            client => client.Timeout = TimeSpan.FromSeconds(10));
+        builder.Services.AddHostedService<FeatBitSnapshotSyncService>();
+        builder.Services.AddSingleton<IFeatureFlagEvaluator, FeatBitFeatureFlagEvaluator>();
+        builder.Services.AddSingleton<IPostHogPeople, NoPostHogPeople>();
+        builder.Services.AddHealthChecks().AddCheck<FeatBitHealthCheck>("featbit");
+    }
+
+    private static void AddPostHogFlags(this WebApplicationBuilder builder, PostHogSettings settings,
+        IConfigurationSection posthog)
+    {
         builder.Services.AddSingleton(settings);
         builder.Services.AddPostHog(options => options
             .UseConfigurationSection(posthog)

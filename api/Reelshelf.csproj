@@ -31,6 +31,7 @@
         <PackageReference Include="AWSSDK.ECS" Version="4.1.1.2" />
         <PackageReference Include="AWSSDK.S3" Version="4.1.4" />
         <PackageReference Include="Dapper" Version="2.1.89" />
+        <PackageReference Include="FeatBit.ServerSdk" Version="2.2.1" />
         <PackageReference Include="FFMpegCore" Version="5.5.0" />
         <PackageReference Include="Google.Cloud.Batch.V1" Version="2.16.0" />
         <PackageReference Include="IGDB" Version="6.1.0" />
