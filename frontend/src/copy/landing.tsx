@@ -1,6 +1,11 @@
 import { commonCopy } from "./common";
 import { formatCount, planLimits } from "./planLimits";
 
+const providers = (includeApple: boolean) =>
+  includeApple
+    ? "Discord, Twitch, Google or Apple"
+    : "Discord, Twitch or Google";
+
 /** The signed-out front page, in the order it reads. */
 export const landingCopy = {
   signIn: "Sign in",
@@ -14,7 +19,7 @@ export const landingCopy = {
     copy: "Your gameplay clips, sorted by game and by night. Share one with a link, or watch them back with friends on Discord.",
     cta: "Start your shelf",
     fineprint: (includeApple: boolean) =>
-      `Free for up to ${formatCount(planLimits.free.minutes)} min of clips. Sign in with ${includeApple ? "Discord, Twitch, Google or Apple" : "Discord, Twitch or Google"}.`,
+      `Free for up to ${formatCount(planLimits.free.minutes)} min of clips. Sign in with ${providers(includeApple)}.`,
   },
   /** The refreshed page (the "landing-refresh" flag), in the order it reads. */
   refreshed: {
@@ -24,24 +29,32 @@ export const landingCopy = {
       </>
     ),
     copy: "Your gameplay clips, sorted by game and by night.",
-    free: `${formatCount(planLimits.free.minutes)} minutes free`,
+    free: `Keep up to ${formatCount(planLimits.free.minutes)} minutes of clips for free.`,
+    noCard: "No card needed.",
     /** Handwritten beside the shelf, with an arrow to it. */
     hint: "Pick a game",
     how: {
-      title: "How it works",
+      title: "For the clips you go back to",
       folder: {
-        title: "Drop in a folder",
-        copy: "Or import clips straight from Twitch.",
+        title: "Bring your clips",
+        copy: "Add a folder or import from Twitch. Download your clips any time.",
       },
       link: {
-        title: "Send a link",
-        copy: "Friends can watch without signing in.",
+        title: "Send a favourite",
+        copy: "Share one clip with a link. Friends can watch without signing in.",
       },
       discord: {
         title: "Watch on Discord",
-        copy: "Play clips in sync in a voice channel.",
+        copy: (
+          <>
+            Queue clips from your shelf and watch together with the{" "}
+            <span>Reelshelf Discord Activity</span>.
+          </>
+        ),
       },
     },
+    signInWith: (includeApple: boolean) =>
+      `Sign in with ${providers(includeApple)}.`,
     copyright: (year: number) => `© ${year} Reelshelf`,
   },
   /** The example clips under the refreshed page's shelf. Any game may be on it, so these suit all of them. */
@@ -122,7 +135,7 @@ export const landingCopy = {
     items: (includeApple: boolean) => [
       {
         title: "Sign in",
-        copy: `With ${includeApple ? "Discord, Twitch, Google or Apple" : "Discord, Twitch or Google"}. No card needed.`,
+        copy: `With ${providers(includeApple)}. No card needed.`,
       },
       {
         title: "Drop your clips",

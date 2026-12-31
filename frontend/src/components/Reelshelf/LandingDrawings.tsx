@@ -1,5 +1,5 @@
 /*
- * The drawings beside "How it works". They take the page's colours: --ink for lines, --wash for shade, --sheet for
+ * The drawings below the example clips. They take the page's colours: --ink for lines, --wash for shade, --sheet for
  * paper and --gold for the one bright spot in each.
  */
 

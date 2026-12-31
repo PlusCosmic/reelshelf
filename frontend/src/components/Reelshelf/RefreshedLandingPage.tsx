@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { IconArrowRight, IconMoon, IconSun } from "@tabler/icons-react";
 import { commonCopy } from "@/copy/common";
 import { landingCopy } from "@/copy/landing";
+import { useAuthProviders } from "@/hooks/auth.queries";
 import { useLandingShelf } from "@/hooks/landingShelf.queries";
 import { Bookcase } from "./Bookcase";
 import { BrandLogo } from "./BrandLogo";
@@ -26,6 +27,23 @@ import { filmstripItems } from "./primitives/filmstripItems";
 import { categoryForClip } from "./reelshelf-model";
 
 const copy = landingCopy.refreshed;
+
+function StartShelfLink() {
+  return (
+    <Link to="/sign-up" className="rs-landing-cta-button">
+      {landingCopy.hero.cta}
+      <IconArrowRight size={18} aria-hidden="true" />
+    </Link>
+  );
+}
+
+function FreeOffer() {
+  return (
+    <p className="rs-front-free">
+      {copy.free} <span>{copy.noCard}</span>
+    </p>
+  );
+}
 
 const ways: Array<{
   key: Exclude<keyof typeof copy.how, "title">;
@@ -96,6 +114,7 @@ export function RefreshedLandingPage({
   onToggleTheme?: () => void;
 }) {
   const nextTheme = theme === "dark" ? "light" : "dark";
+  const { data: authProviders } = useAuthProviders();
   const { data } = useLandingShelf();
   const [shelf] = useState(() => {
     const popular = shelfFromPopularGames(data?.games ?? []);
@@ -145,11 +164,8 @@ export function RefreshedLandingPage({
           <section className="rs-front-intro">
             <h1 className="rs-display">{copy.title}</h1>
             <p className="rs-front-copy">{copy.copy}</p>
-            <Link to="/sign-up" className="rs-landing-cta-button">
-              {landingCopy.hero.cta}
-              <IconArrowRight size={18} aria-hidden="true" />
-            </Link>
-            <p className="rs-front-free">{copy.free}</p>
+            <StartShelfLink />
+            <FreeOffer />
           </section>
           <div className="rs-front-shelf">
             {picked ? null : <ShelfHint />}
@@ -197,6 +213,20 @@ export function RefreshedLandingPage({
             </ul>
           </section>
         </div>
+
+        <section
+          className="rs-front-closing"
+          aria-labelledby="rs-front-closing"
+        >
+          <h2 className="rs-display" id="rs-front-closing">
+            {landingCopy.closing.title}
+          </h2>
+          <FreeOffer />
+          <StartShelfLink />
+          <p className="rs-front-providers">
+            {copy.signInWith(authProviders?.includes("apple") ?? false)}
+          </p>
+        </section>
       </main>
 
       <footer className="rs-front-footer">
