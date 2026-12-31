@@ -6,6 +6,7 @@ import {
   fireEvent,
   render,
   screen,
+  within,
 } from "@testing-library/react";
 import {
   afterEach,
@@ -25,13 +26,16 @@ type Shelf = {
   isError: boolean;
   isPending: boolean;
 };
-const mocks = vi.hoisted(() => ({ shelf: {} as unknown }));
+const mocks = vi.hoisted(() => ({
+  shelf: {} as unknown,
+  providers: vi.fn<() => string[] | undefined>(),
+}));
 
 vi.mock("@/hooks/landingShelf.queries", () => ({
   useLandingShelf: () => mocks.shelf,
 }));
 vi.mock("@/hooks/auth.queries", () => ({
-  useAuthProviders: () => ({ data: undefined }),
+  useAuthProviders: () => ({ data: mocks.providers() }),
 }));
 vi.mock("@tanstack/react-router", () => ({
   Link: ({ children, to }: { children: ReactNode; to: string }) => (
@@ -81,6 +85,7 @@ beforeAll(() => {
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => {
   cleanup();
+  mocks.providers.mockReset();
   vi.useRealTimers();
 });
 
@@ -129,11 +134,42 @@ describe("LandingPage", () => {
     view.rerender(<LandingPage />);
     expect(classic()).toBeTruthy();
     expect(refreshed()).toBeNull();
+    expect(screen.queryByText(landingCopy.refreshed.free)).toBeNull();
   });
 });
 
 describe("the refreshed landing page", () => {
   const heading = (name: string) => screen.queryByRole("heading", { name });
+
+  it("offers the same free plan and sign-up link in the hero and closing invitation", () => {
+    mocks.shelf = answer(true, ["Rust"]);
+    render(<LandingPage />);
+    const links = screen.getAllByRole("link", { name: landingCopy.hero.cta });
+    expect(links).toHaveLength(2);
+    for (const link of links) {
+      expect(link.getAttribute("href")).toBe("/sign-up");
+      const section = within(link.closest("section")!);
+      expect(section.getByText(landingCopy.refreshed.free)).toBeTruthy();
+      expect(section.getByText(landingCopy.refreshed.noCard)).toBeTruthy();
+    }
+    const closing = screen.getByRole("region", {
+      name: "Your shelf is waiting.",
+    });
+    expect(closing.contains(links[1])).toBe(true);
+  });
+
+  it("mentions Apple in the invitation only when offered at sign-up", () => {
+    mocks.shelf = answer(true, ["Rust"]);
+    const view = render(<LandingPage />);
+    expect(
+      screen.getByText("Sign in with Discord, Twitch or Google."),
+    ).toBeTruthy();
+    mocks.providers.mockReturnValue(["discord", "twitch", "google", "apple"]);
+    view.rerender(<LandingPage />);
+    expect(
+      screen.getByText("Sign in with Discord, Twitch, Google or Apple."),
+    ).toBeTruthy();
+  });
 
   it("opens on a book, and follows the shelf as books are picked and put back", () => {
     mocks.shelf = answer(true, ["Rust", "Celeste", "Tunic"]);
