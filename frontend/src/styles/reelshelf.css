@@ -1308,6 +1308,11 @@ a {
   fill: #f6f5ef;
 }
 
+/* Without its dark tile background, the shelf plank needs the theme's foreground to stay visible in light mode. */
+.rs-brand-logo-mark.bare .shelf {
+  fill: var(--fg);
+}
+
 .rs-brand-logo-word {
   font-family: var(--font-display);
   font-size: 27px;

@@ -231,4 +231,23 @@ describe("ShelfBar", () => {
       `${(1189).toLocaleString()} clips`,
     );
   });
+
+  it("uses the Reelshelf logo mark without its tile background for All games", () => {
+    const { getByRole } = renderBar();
+    const trigger = getByRole("button", { name: /^Showing All games/ });
+    const triggerMark = trigger.querySelector("svg.rs-shelfbar-mark");
+    expect(triggerMark).not.toBeNull();
+    expect(triggerMark!.classList.contains("rs-brand-logo-mark")).toBe(true);
+    expect(triggerMark!.classList.contains("bare")).toBe(true);
+    expect(triggerMark!.querySelector(".tile")).toBeNull();
+    expect(triggerMark!.querySelector(".shelf")).not.toBeNull();
+    expect(triggerMark!.querySelectorAll(".band").length).toBeGreaterThan(0);
+
+    fireEvent.click(trigger);
+    const option = getByRole("button", { name: /^All games/ });
+    const optionMark = option.querySelector("svg.rs-shelfbar-mark");
+    expect(optionMark).not.toBeNull();
+    expect(optionMark!.classList.contains("bare")).toBe(true);
+    expect(optionMark!.querySelector(".tile")).toBeNull();
+  });
 });
