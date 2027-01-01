@@ -13,8 +13,17 @@ export interface BrandLogoRect {
 
 export const brandLogoViewBox = "0 0 512 512";
 
-export const brandLogoRects: ReadonlyArray<BrandLogoRect> = [
-  { className: "tile", width: "512", height: "512", rx: "44" },
+/** Tight viewBox around the books and shelf plank, used when the logo stands without its tile. */
+export const brandLogoBareViewBox = "58 108 394 320";
+
+export const brandLogoTileRect: BrandLogoRect = {
+  className: "tile",
+  width: "512",
+  height: "512",
+  rx: "44",
+};
+
+export const brandLogoBookRects: ReadonlyArray<BrandLogoRect> = [
   {
     className: "book-dark",
     x: "98",
@@ -37,6 +46,11 @@ export const brandLogoRects: ReadonlyArray<BrandLogoRect> = [
   { className: "band", x: "206", y: "140", width: "92", height: "8" },
   { className: "band", x: "206", y: "168", width: "92", height: "8" },
   { className: "band", x: "206", y: "350", width: "92", height: "8" },
+];
+
+export const brandLogoRects: ReadonlyArray<BrandLogoRect> = [
+  brandLogoTileRect,
+  ...brandLogoBookRects,
 ];
 
 export const brandLogoTiltedTransform = "translate(373 271) rotate(-11.3)";

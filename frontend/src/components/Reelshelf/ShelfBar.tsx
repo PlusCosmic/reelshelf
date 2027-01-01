@@ -9,6 +9,7 @@ import {
   IconX,
 } from "@tabler/icons-react";
 import { libraryCopy } from "@/copy/library";
+import { BrandLogoMark } from "./BrandLogo";
 import { bookBinding, type GameShelfItem } from "./reelshelf-model";
 import { StitchedDot } from "./StitchedDot";
 
@@ -53,24 +54,9 @@ function useTakenOver(shelfEdge: HTMLElement | null) {
   return takenOver;
 }
 
-/** Three books on a plank: the "All games" mark, standing in for a single game's cover. */
+/** The bare Reelshelf mark (without its tile) for "All games", standing in for a single game's cover. */
 function AllGamesMark() {
-  return (
-    <svg className="rs-shelfbar-mark" viewBox="0 0 26 35" aria-hidden="true">
-      <rect x="1" y="5" width="7" height="27" rx="1" fill="var(--fill)" />
-      <rect x="9.5" y="2" width="6" height="30" rx="1" fill="var(--accent)" />
-      <rect
-        x="17"
-        y="8"
-        width="6"
-        height="24"
-        rx="1"
-        fill="var(--fill)"
-        transform="rotate(8 20 32)"
-      />
-      <rect x="0" y="32" width="26" height="2.5" rx="1" fill="var(--fg)" />
-    </svg>
-  );
+  return <BrandLogoMark tile={false} className="rs-shelfbar-mark" />;
 }
 
 function GameMark({ game }: { game: GameShelfItem }) {
