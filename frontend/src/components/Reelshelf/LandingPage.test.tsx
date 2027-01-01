@@ -137,6 +137,7 @@ describe("LandingPage", () => {
     expect(classic()).toBeTruthy();
     expect(refreshed()).toBeNull();
     expect(screen.queryByText(landingCopy.refreshed.free)).toBeNull();
+    expect(screen.queryByText("Who can see my clips?")).toBeNull();
   });
 });
 
@@ -185,6 +186,28 @@ describe("the refreshed landing page", () => {
       name: "Your shelf is waiting.",
     });
     expect(closing.contains(links[1])).toBe(true);
+  });
+
+  it("opens the privacy answer first and lets visitors expand questions independently", () => {
+    mocks.shelf = answer(true, ["Rust"]);
+    render(<LandingPage />);
+    const faq = screen.getByRole("region", { name: "Before you start." });
+    const questions = Array.from(faq.querySelectorAll("details"));
+    expect(questions.map((item) => item.open)).toEqual([
+      true,
+      false,
+      false,
+      false,
+    ]);
+
+    fireEvent.click(
+      within(faq).getByText("What counts towards my 100 minutes?"),
+    );
+    expect(questions[2].open).toBe(true);
+    expect(questions[0].open).toBe(true);
+    fireEvent.click(within(faq).getByText("Who can see my clips?"));
+    expect(questions[0].open).toBe(false);
+    expect(questions[2].open).toBe(true);
   });
 
   it("mentions Apple in the invitation only when offered at sign-up", () => {
