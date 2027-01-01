@@ -47,8 +47,6 @@ type BookcaseProps = {
   ref?: Ref<BookcaseHandle>;
   shelf: GameShelfItem[];
   selectedId: string | null;
-  onSelect: (game: GameShelfItem) => void;
-  onPutBack: () => void;
   /** Leave out for a shelf that only shows games, like the landing page's example. */
   onAddGame?: () => void;
   /** Files are being dragged over the page: every book, and New book, takes a drop. */
@@ -74,7 +72,19 @@ type BookcaseProps = {
   onRemoveBook?: (game: GameShelfItem) => void;
   /** Built of wood, with gilt on the books: the refreshed shelf (styles/wooden-shelf.css). */
   wooden?: boolean;
-};
+} & (
+  | {
+      illustration?: never;
+      onSelect: (game: GameShelfItem) => void;
+      onPutBack: () => void;
+    }
+  | {
+      /** A moving illustration. The page places the footer outside the area that pauses on hover. */
+      illustration: string;
+      onSelect?: never;
+      onPutBack?: never;
+    }
+);
 
 const igdbUrl = "https://www.igdb.com";
 
@@ -315,7 +325,7 @@ function FaceOutBook({
   itemRef,
 }: {
   game: GameShelfItem;
-  onPutBack: () => void;
+  onPutBack?: () => void;
   itemRef: (element: HTMLElement | null) => void;
 }) {
   const binding = bookBinding(game);
@@ -386,6 +396,7 @@ export function Bookcase({
   onReorder,
   onRemoveBook,
   wooden = false,
+  illustration,
 }: BookcaseProps) {
   const caseRef = useRef<HTMLDivElement>(null);
   const backRef = useRef<HTMLDivElement>(null);
@@ -533,6 +544,16 @@ export function Bookcase({
       });
   }, []);
 
+  // Keep the cover centred in a narrow illustration, without scrolling the surrounding page.
+  const centreCover = useCallback((face: HTMLElement, smooth: boolean) => {
+    const back = backRef.current;
+    if (!back) return;
+    back.scrollTo({
+      left: face.offsetLeft + (face.offsetWidth - back.clientWidth) / 2,
+      behavior: smooth && !reducedMotion() ? "smooth" : "auto",
+    });
+  }, []);
+
   // Keep the pulled-out book wholly in view, on arrival and whenever another is chosen.
   const firstScroll = useRef(true);
   useLayoutEffect(() => {
@@ -540,9 +561,10 @@ export function Bookcase({
       ? items.current.get(shownSelectedId)
       : undefined;
     if (!face) return;
-    bringIntoView(face, !firstScroll.current);
+    const show = illustration ? centreCover : bringIntoView;
+    show(face, !firstScroll.current);
     firstScroll.current = false;
-  }, [shownSelectedId, bringIntoView]);
+  }, [shownSelectedId, illustration, centreCover, bringIntoView]);
 
   // What has focus is noted going into every update, because an element taken off the page takes focus
   // with it, to nowhere, and says nothing.
@@ -632,6 +654,15 @@ export function Bookcase({
   useEffect(() => {
     const back = backRef.current;
     if (!back) return;
+    if (illustration) {
+      // Only a change to the case itself should re-centre a paused shelf, not a swipe along it.
+      const observer = new ResizeObserver(() => {
+        const face = back.querySelector<HTMLElement>(".rs-book-face");
+        if (face) centreCover(face, false);
+      });
+      observer.observe(back);
+      return () => observer.disconnect();
+    }
     const measure = () => {
       const first = rowRef.current?.firstElementChild;
       const last = rowRef.current?.lastElementChild;
@@ -659,7 +690,7 @@ export function Bookcase({
       observer.disconnect();
       back.removeEventListener("scroll", measure);
     };
-  }, []);
+  }, [illustration, centreCover]);
 
   const scrollShelf = (direction: -1 | 1) => {
     const back = backRef.current;
@@ -924,13 +955,15 @@ export function Bookcase({
       <BeforeUpdate before={noteFocus} />
       <div
         className="rs-bookcase-back"
-        role="region"
-        aria-label={libraryCopy.bookcase.label}
+        role={illustration ? "img" : "region"}
+        aria-label={illustration ?? libraryCopy.bookcase.label}
+        tabIndex={illustration ? -1 : undefined}
         ref={backRef}
         onScroll={moveTip}
       >
         <div
           className="rs-bookcase-row"
+          inert={!!illustration}
           ref={rowRef}
           // The browser only scrolls to a book reached by keyboard when the case cuts it off; one standing
           // under a scroll button needs moving clear as well.
@@ -990,7 +1023,7 @@ export function Bookcase({
                 )}
                 onSelect={() => {
                   hideTip();
-                  onSelect(game);
+                  onSelect?.(game);
                 }}
                 onShowTip={showTip(game)}
                 onHideTip={hideTip}
@@ -1089,18 +1122,7 @@ export function Bookcase({
         </button>
       ) : null}
       <div className="rs-bookcase-plank" aria-hidden="true" />
-      {/* IGDB's terms ask for credit wherever its covers and data appear. The library scrolls without
-          end, so the credit sits under the shelf rather than in a footer nobody reaches. */}
-      <div className="rs-bookcase-under">
-        {footer ? <div className="rs-bookcase-footer">{footer}</div> : null}
-        <p className="rs-igdb-credit">
-          {libraryCopy.bookcase.igdbCredit(
-            <a href={igdbUrl} target="_blank" rel="noopener noreferrer">
-              {libraryCopy.bookcase.igdb}
-            </a>,
-          )}
-        </p>
-      </div>
+      {!illustration ? <BookcaseFooter>{footer}</BookcaseFooter> : null}
       <p className="rs-visually-hidden" aria-live="polite">
         {announcement}
       </p>
@@ -1191,6 +1213,22 @@ export function Bookcase({
           </span>
         </div>
       ) : null}
+    </div>
+  );
+}
+
+/** Keep the IGDB credit with the shelf wherever its covers and data appear. */
+export function BookcaseFooter({ children }: { children?: ReactNode }) {
+  return (
+    <div className="rs-bookcase-under">
+      {children ? <div className="rs-bookcase-footer">{children}</div> : null}
+      <p className="rs-igdb-credit">
+        {libraryCopy.bookcase.igdbCredit(
+          <a href={igdbUrl} target="_blank" rel="noopener noreferrer">
+            {libraryCopy.bookcase.igdb}
+          </a>,
+        )}
+      </p>
     </div>
   );
 }

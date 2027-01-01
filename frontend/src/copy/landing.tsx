@@ -31,8 +31,8 @@ export const landingCopy = {
     copy: "Your gameplay clips, sorted by game and by night.",
     free: `Keep up to ${formatCount(planLimits.free.minutes)} minutes of clips for free.`,
     noCard: "No card needed.",
-    /** Handwritten beside the shelf, with an arrow to it. */
-    hint: "Pick a game",
+    pauseShelf: "Pause shelf",
+    resumeShelf: "Resume shelf",
     how: {
       title: "For the clips you go back to",
       folder: {
@@ -56,23 +56,6 @@ export const landingCopy = {
     signInWith: (includeApple: boolean) =>
       `Sign in with ${providers(includeApple)}.`,
     copyright: (year: number) => `© ${year} Reelshelf`,
-  },
-  /** The example clips under the refreshed page's shelf. Any game may be on it, so these suit all of them. */
-  example: {
-    label: "Example clips",
-    clips: [
-      { title: "One more go", tags: ["story"] },
-      { title: "Last one standing", tags: ["clutch", "squad"] },
-      { title: "Wrong door", tags: ["fail"] },
-      { title: "That should not have worked", tags: ["clutch"] },
-      { title: "Nobody saw that", tags: ["fail"] },
-      { title: "So close", tags: ["fail"] },
-      { title: "Clean getaway", tags: ["highlight"] },
-      { title: "Second time lucky", tags: ["clutch"] },
-      { title: "We had a plan", tags: ["squad", "fail"] },
-      { title: "The long way round", tags: ["story"] },
-      { title: "Right place, right time", tags: ["highlight"] },
-    ],
   },
   /** Tags on the example clips floating over the hero, by the example game's slug. */
   previewTags: {

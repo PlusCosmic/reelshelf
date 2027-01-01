@@ -7,7 +7,8 @@ const FOCUS_CHECK_MS = 1000;
 // A finger dragged along the shelf says so many times a second; once in this long is enough to act on.
 const HANDLING_NOTE_MS = 500;
 
-function usePrefersReducedMotion() {
+/** A change in the system preference also ends any explicit opt-in to cycling. */
+function useMotionHold() {
   const query = "(prefers-reduced-motion: reduce)";
   const [reduced, setReduced] = useState(
     () => typeof window !== "undefined" && window.matchMedia(query).matches,
@@ -18,7 +19,7 @@ function usePrefersReducedMotion() {
     media.addEventListener("change", onChange);
     return () => media.removeEventListener("change", onChange);
   }, []);
-  return reduced;
+  return { held: reduced, release: () => setReduced(false) };
 }
 
 /** Whether `element` is on screen and the tab is showing, so nothing moves where nobody can see it. */
@@ -45,24 +46,35 @@ function useSeen(element: HTMLElement | null) {
 
 /**
  * Pulls the books on a shelf out one after another, every `dwellMs`, left to right. It holds still while the
- * pointer or keyboard focus is on the shelf, while the shelf is off screen, after the stop button, and always
+ * pointer or keyboard focus is on the shelf, while the shelf is off screen, after the stop button, and by default
  * for people who ask for less motion. Choosing a book (or putting it back) takes over for three turns, and so
  * does handling the shelf: a finger on it, or scrolling it sideways.
  */
-export function useShelfCycle(ids: readonly string[], dwellMs: number) {
-  // Undefined until someone (or the cycle) has chosen: the first book starts out pulled out.
+export function useShelfCycle(
+  ids: readonly string[],
+  dwellMs: number,
+  {
+    openingIndex = 0,
+    reducedMotion = "disable",
+  }: {
+    openingIndex?: number;
+    reducedMotion?: "disable" | "pause";
+  } = {},
+) {
+  // Undefined until someone (or the cycle) chooses another book.
   const [chosen, setChosen] = useState<string | null | undefined>(undefined);
   const [pointerOver, setPointerOver] = useState(false);
   const [focusInside, setFocusInside] = useState(false);
-  const [stopped, setStopped] = useState(false);
+  const [paused, setPaused] = useState(false);
   const [restingSince, setRestingSince] = useState<number | null>(null);
   const [shelfElement, setShelfElement] = useState<HTMLElement | null>(null);
-  const reducedMotion = usePrefersReducedMotion();
+  const motion = useMotionHold();
+  const stopped = paused || motion.held;
   const seen = useSeen(shelfElement);
 
   const selectedId =
     chosen === undefined || (chosen !== null && !ids.includes(chosen))
-      ? (ids[0] ?? null)
+      ? (ids[openingIndex] ?? ids[0] ?? null)
       : chosen;
 
   const moving =
@@ -71,7 +83,6 @@ export function useShelfCycle(ids: readonly string[], dwellMs: number) {
     !pointerOver &&
     !focusInside &&
     !stopped &&
-    !reducedMotion &&
     restingSince === null;
 
   useEffect(() => {
@@ -121,11 +132,14 @@ export function useShelfCycle(ids: readonly string[], dwellMs: number) {
     select: (id: string) => choose(id),
     /** Someone put the pulled-out book back. */
     putBack: () => choose(null),
-    /** Whether the stop button has stopped the shelf. */
+    /** Whether the shelf is paused until someone starts it. */
     stopped,
     /** Whether the shelf can move at all here; the stop button is pointless when it can't. */
-    canMove: ids.length > 1 && !reducedMotion,
-    toggleStopped: () => setStopped((value) => !value),
+    canMove: ids.length > 1 && (!motion.held || reducedMotion === "pause"),
+    toggleStopped: () => {
+      if (motion.held && reducedMotion === "pause") motion.release();
+      setPaused(!stopped);
+    },
     /** Spread on the element around the shelf, to pause while it's pointed at, focused or handled. */
     holdProps: {
       ref: setShelfElement,
