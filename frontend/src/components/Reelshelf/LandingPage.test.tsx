@@ -20,6 +20,7 @@ import {
 import type { LandingShelfResponse } from "@/api-client";
 import { landingCopy } from "@/copy/landing";
 import { LandingPage } from "./LandingPage";
+import { builtInShelf, shelfCycleMs } from "./landingShelf";
 
 type Shelf = {
   data?: LandingShelfResponse;
@@ -86,6 +87,7 @@ beforeEach(() => vi.useFakeTimers());
 afterEach(() => {
   cleanup();
   mocks.providers.mockReset();
+  vi.unstubAllGlobals();
   vi.useRealTimers();
 });
 
@@ -139,7 +141,34 @@ describe("LandingPage", () => {
 });
 
 describe("the refreshed landing page", () => {
-  const heading = (name: string) => screen.queryByRole("heading", { name });
+  function showShelf(reducedMotion = false) {
+    vi.stubGlobal("matchMedia", (media: string) => ({
+      matches: reducedMotion,
+      media,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        constructor(private readonly callback: IntersectionObserverCallback) {}
+        observe() {
+          this.callback(
+            [{ isIntersecting: true } as IntersectionObserverEntry],
+            this as unknown as IntersectionObserver,
+          );
+        }
+        disconnect() {}
+      },
+    );
+  }
+
+  const wait = () => act(() => vi.advanceTimersByTime(shelfCycleMs));
+  const cover = () =>
+    screen
+      .getByRole("img", { name: landingCopy.shelfDemo.label })
+      .querySelector(".rs-book-face-cover img")
+      ?.getAttribute("src");
 
   it("offers the same free plan and sign-up link in the hero and closing invitation", () => {
     mocks.shelf = answer(true, ["Rust"]);
@@ -171,47 +200,62 @@ describe("the refreshed landing page", () => {
     ).toBeTruthy();
   });
 
-  it("opens on a book, and follows the shelf as books are picked and put back", () => {
+  it("goes straight from a display shelf to the illustrated features", () => {
     mocks.shelf = answer(true, ["Rust", "Celeste", "Tunic"]);
     const { container } = render(<LandingPage />);
-    const banner = () => container.querySelector(".rs-game-banner h2");
-    const opening = banner()!.textContent!;
-    expect(screen.getByText(landingCopy.refreshed.hint)).toBeTruthy();
-    expect(container.querySelectorAll(".rs-row")).toHaveLength(3);
-
-    const other = ["Rust", "Celeste", "Tunic"].find(
-      (name) => name !== opening,
-    )!;
-    fireEvent.click(
-      screen.getByRole("button", { name: new RegExp(`^${other}`) }),
-    );
-    expect(heading(other)).toBeTruthy();
-    expect(heading(opening)).toBeNull();
-    expect(screen.queryByText(landingCopy.refreshed.hint)).toBeNull();
-
-    // Put back: every game's clips, each saying which game it is from.
-    fireEvent.click(screen.getByRole("button", { name: /Pulled out/ }));
-    expect(banner()).toBeNull();
-    expect(container.querySelectorAll(".rs-row-game").length).toBeGreaterThan(
-      1,
-    );
-  });
-
-  it("offers nothing to press in the example, only in the shelf and the ways in", () => {
-    mocks.shelf = answer(true, ["Rust", "Celeste", "Tunic"]);
-    const { container } = render(<LandingPage />);
-    const example = screen.getByRole("region", {
-      name: landingCopy.example.label,
+    const shelf = screen.getByRole("img", {
+      name: landingCopy.shelfDemo.label,
     });
-    expect(example.querySelectorAll("a, button")).toHaveLength(0);
-    expect(container.querySelector('a[href="/sign-up"]')).toBeTruthy();
+    expect(shelf.querySelector(".rs-bookcase-row")?.hasAttribute("inert")).toBe(
+      true,
+    );
+    expect(shelf.querySelectorAll(".rs-book-face")).toHaveLength(1);
+    expect(shelf.querySelectorAll(".rs-book-spine")).toHaveLength(2);
+    expect(
+      container.querySelector(".rs-game-banner, .rs-filmstrip, .rs-front-hint"),
+    ).toBeNull();
+    expect(screen.getAllByRole("heading", { level: 2 })[0]).toBe(refreshed());
+    expect(screen.getByRole("link", { name: "IGDB" })).toBeTruthy();
     expect(container.querySelector('a[href="/sign-in"]')).toBeTruthy();
     expect(container.querySelectorAll("h1")).toHaveLength(1);
   });
 
-  it("falls back to the built-in books when there are no popular games yet", () => {
+  it("cycles from the middle book and lets visitors pause and resume under the shelf", () => {
+    showShelf();
     mocks.shelf = answer(true, []);
-    const { container } = render(<LandingPage />);
-    expect(container.querySelector(".rs-game-banner.cloth")).toBeTruthy();
+    render(<LandingPage />);
+    const middle = Math.floor(builtInShelf.length / 2);
+    expect(cover()).toBe(builtInShelf[middle].coverUrl);
+    wait();
+    expect(cover()).toBe(builtInShelf[middle + 1].coverUrl);
+    fireEvent.click(screen.getByRole("button", { name: "Pause shelf" }));
+    wait();
+    expect(cover()).toBe(builtInShelf[middle + 1].coverUrl);
+    fireEvent.click(screen.getByRole("button", { name: "Resume shelf" }));
+    wait();
+    expect(cover()).toBe(builtInShelf[middle + 2].coverUrl);
+    wait();
+    expect(cover()).toBe(builtInShelf[0].coverUrl);
+  });
+
+  it("starts paused with reduced motion and cycles only on request", () => {
+    showShelf(true);
+    mocks.shelf = answer(true, ["Rust", "Celeste", "Tunic"]);
+    render(<LandingPage />);
+    const initial = cover();
+    expect(initial).toBeTruthy();
+    wait();
+    expect(cover()).toBe(initial);
+    fireEvent.click(screen.getByRole("button", { name: "Resume shelf" }));
+    wait();
+    expect(cover()).not.toBe(initial);
+  });
+
+  it("omits the motion control for a single game", () => {
+    showShelf();
+    mocks.shelf = answer(true, ["Rust"]);
+    render(<LandingPage />);
+    expect(cover()).toBe("https://images.example/Rust.jpg");
+    expect(screen.queryByRole("button", { name: "Pause shelf" })).toBeNull();
   });
 });

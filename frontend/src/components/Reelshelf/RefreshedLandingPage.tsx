@@ -1,13 +1,18 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
-import { IconArrowRight, IconMoon, IconSun } from "@tabler/icons-react";
+import {
+  IconArrowRight,
+  IconMoon,
+  IconPlayerPause,
+  IconPlayerPlay,
+  IconSun,
+} from "@tabler/icons-react";
 import { commonCopy } from "@/copy/common";
 import { landingCopy } from "@/copy/landing";
 import { useAuthProviders } from "@/hooks/auth.queries";
 import { useLandingShelf } from "@/hooks/landingShelf.queries";
-import { Bookcase } from "./Bookcase";
+import { Bookcase, BookcaseFooter } from "./Bookcase";
 import { BrandLogo } from "./BrandLogo";
-import { GameBanner } from "./GameBanner";
 import {
   FolderDrawing,
   PaperPlaneDrawing,
@@ -15,16 +20,10 @@ import {
 } from "./LandingDrawings";
 import {
   builtInShelf,
-  exampleClips,
-  middleBook,
+  shelfCycleMs,
   shelfFromPopularGames,
-  withNewClips,
-  type LandingBook,
 } from "./landingShelf";
-import { ClipRowContent } from "./primitives/ClipRowContent";
-import { FilmstripHeadingLine } from "./primitives/FilmstripHeadingLine";
-import { filmstripItems } from "./primitives/filmstripItems";
-import { categoryForClip } from "./reelshelf-model";
+import { useShelfCycle } from "./useShelfCycle";
 
 const copy = landingCopy.refreshed;
 
@@ -54,58 +53,60 @@ const ways: Array<{
   { key: "discord", drawing: <TelevisionDrawing /> },
 ];
 
-/** The clips under the shelf, set out as the library sets them out. They are examples, so nothing in them opens. */
-function ExampleClips({
-  shelf,
-  selectedId,
-}: {
-  shelf: LandingBook[];
-  selectedId: string | null;
-}) {
-  const [now] = useState(() => new Date());
-  const items = useMemo(
-    () => filmstripItems(exampleClips(shelf, selectedId, now), "night"),
-    [shelf, selectedId, now],
-  );
+/** Keep one selection of popular games for the visit, starting with the middle book facing out. */
+function LandingHero() {
+  const { data } = useLandingShelf();
+  const [shelf] = useState(() => {
+    const popular = shelfFromPopularGames(data?.games ?? []);
+    const books = popular.length > 0 ? popular : builtInShelf;
+    return books.map((book) => ({ ...book, unviewedCount: 0 }));
+  });
+  const ids = useMemo(() => shelf.map((book) => book.id), [shelf]);
+  const cycle = useShelfCycle(ids, shelfCycleMs, {
+    openingIndex: Math.floor(ids.length / 2),
+    reducedMotion: "pause",
+  });
+
   return (
-    <div className="rs-filmstrip">
-      {items.map((item) =>
-        item.kind === "heading" ? (
-          <FilmstripHeadingLine key={item.key} heading={item} />
-        ) : (
-          <div
-            key={item.clip.clipId}
-            className={`rs-row${selectedId ? " no-game" : ""}`}
+    <>
+      <div className="rs-front-hero">
+        <section className="rs-front-intro">
+          <h1 className="rs-display">{copy.title}</h1>
+          <p className="rs-front-copy">{copy.copy}</p>
+          <StartShelfLink />
+          <FreeOffer />
+        </section>
+        <div className="rs-front-shelf" {...cycle.holdProps}>
+          <Bookcase
+            wooden
+            illustration={landingCopy.shelfDemo.label}
+            shelf={shelf}
+            selectedId={cycle.selectedId}
+          />
+        </div>
+      </div>
+      <BookcaseFooter>
+        {cycle.canMove ? (
+          <button
+            type="button"
+            className="rs-front-shelf-toggle"
+            onClick={cycle.toggleStopped}
           >
-            <ClipRowContent
-              clip={item.clip}
-              category={categoryForClip(item.clip, shelf)}
-              showGame={!selectedId}
-              stage={{ kind: "ready" }}
-            />
-          </div>
-        ),
-      )}
-    </div>
+            <span aria-hidden="true">
+              {cycle.stopped ? (
+                <IconPlayerPlay size={15} />
+              ) : (
+                <IconPlayerPause size={15} />
+              )}
+            </span>
+            {cycle.stopped ? copy.resumeShelf : copy.pauseShelf}
+          </button>
+        ) : null}
+      </BookcaseFooter>
+    </>
   );
 }
 
-/** A note in the margin pointing at the shelf, until a book has been picked. */
-function ShelfHint() {
-  return (
-    <div className="rs-front-hint" aria-hidden="true">
-      <svg viewBox="0 0 70 50">
-        <path d="M65 3C48 4 25 12 23 24C21 33 39 28 35 21C30 12 10 27 5 42M3 30L4 44L16 37" />
-      </svg>
-      <span>{copy.hint}</span>
-    </div>
-  );
-}
-
-/**
- * The signed-out front page: a shelf of today's popular games to pull books from, opening on the same banner and rows
- * as the library. It picks a different dozen on each visit.
- */
 export function RefreshedLandingPage({
   theme,
   onToggleTheme,
@@ -115,21 +116,6 @@ export function RefreshedLandingPage({
 }) {
   const nextTheme = theme === "dark" ? "light" : "dark";
   const { data: authProviders } = useAuthProviders();
-  const { data } = useLandingShelf();
-  const [shelf] = useState(() => {
-    const popular = shelfFromPopularGames(data?.games ?? []);
-    return withNewClips(popular.length > 0 ? popular : builtInShelf);
-  });
-  const [selectedId, setSelectedId] = useState<string | null>(
-    () => middleBook(shelf)?.id ?? null,
-  );
-  const [picked, setPicked] = useState(false);
-  const selected = shelf.find((book) => book.id === selectedId);
-
-  const pick = (id: string | null) => {
-    setSelectedId(id);
-    setPicked(true);
-  };
 
   return (
     <div className="rs-landing rs-front">
@@ -160,59 +146,24 @@ export function RefreshedLandingPage({
       </header>
 
       <main>
-        <div className="rs-front-hero">
-          <section className="rs-front-intro">
-            <h1 className="rs-display">{copy.title}</h1>
-            <p className="rs-front-copy">{copy.copy}</p>
-            <StartShelfLink />
-            <FreeOffer />
-          </section>
-          <div className="rs-front-shelf">
-            {picked ? null : <ShelfHint />}
-            <Bookcase
-              wooden
-              shelf={shelf}
-              selectedId={selectedId}
-              onSelect={(game) => pick(game.id)}
-              onPutBack={() => pick(null)}
-            />
-          </div>
-        </div>
+        <LandingHero />
 
-        <div className="rs-front-body">
-          <section aria-label={landingCopy.example.label}>
-            {selected ? (
-              <GameBanner
-                key={selected.id}
-                heading="h2"
-                game={selected}
-                totals={{
-                  clipCount: selected.clipCount,
-                  durationSeconds: selected.durationSeconds,
-                  storageBytes: 0,
-                }}
-              />
-            ) : null}
-            <ExampleClips shelf={shelf} selectedId={selectedId} />
-          </section>
-
-          <section className="rs-front-how" aria-labelledby="rs-front-how">
-            <h2 id="rs-front-how" className="rs-display">
-              {copy.how.title}
-            </h2>
-            <ul>
-              {ways.map(({ key, drawing }) => (
-                <li key={key}>
-                  <span className="rs-front-drawing">{drawing}</span>
-                  <div>
-                    <h3 className="rs-display">{copy.how[key].title}</h3>
-                    <p>{copy.how[key].copy}</p>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </section>
-        </div>
+        <section className="rs-front-how" aria-labelledby="rs-front-how">
+          <h2 id="rs-front-how" className="rs-display">
+            {copy.how.title}
+          </h2>
+          <ul>
+            {ways.map(({ key, drawing }) => (
+              <li key={key}>
+                <span className="rs-front-drawing">{drawing}</span>
+                <div>
+                  <h3 className="rs-display">{copy.how[key].title}</h3>
+                  <p>{copy.how[key].copy}</p>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
 
         <section
           className="rs-front-closing"

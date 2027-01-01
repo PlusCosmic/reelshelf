@@ -1,7 +1,4 @@
-/*
- * The refreshed landing page (the "landing-refresh" flag). Its shelf, banner and rows are the library's own, styled in
- * reelshelf.css and wooden-shelf.css; only the page around them, and how the shelf stands in it, is here.
- */
+/* The refreshed landing page ("landing-refresh") uses the library's wooden shelf over the valley. */
 
 .rs-front {
   --paper: #fdf5e3;
@@ -157,14 +154,6 @@
   border-radius: 0;
 }
 
-/* The credit hangs below the plank, clear of the valley. */
-.rs-front-shelf .rs-bookcase-under {
-  position: absolute;
-  inset: 100% 0 auto;
-  width: var(--page);
-  margin: 0 auto;
-}
-
 /* The last book leans on the one before it: its top reaches as far left as the lean carries it. */
 .rs-front-shelf .rs-bookcase-row > .rs-book-spine:last-child {
   --lean: calc(var(--book-h) * var(--book-scale) * 0.14);
@@ -173,58 +162,48 @@
   transform-origin: left bottom;
 }
 
-.rs-front-hint {
-  position: absolute;
-  top: 0;
-  left: calc(50% + 116px);
-  z-index: 1;
-  display: flex;
-  align-items: flex-start;
-  color: var(--accent-ink);
-  rotate: 6deg;
-  pointer-events: none;
-}
-
-.rs-front-hint span {
-  font:
-    500 28px/1 Caveat,
-    cursive;
-  white-space: nowrap;
-}
-
-.rs-front-hint svg {
-  width: 62px;
-  height: 44px;
-  margin: 12px 4px 0 0;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.8;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  rotate: -8deg;
-}
-
-.rs-front-body {
+.rs-front .rs-bookcase-under {
   width: var(--page);
   margin: 0 auto;
-  padding-top: 52px;
+  padding: 6px 0;
+  min-height: 56px;
+  box-sizing: border-box;
 }
 
-.rs-front-body .rs-game-banner {
-  margin-bottom: 26px;
-}
-
-.rs-front-body .rs-game-banner + .rs-filmstrip {
-  margin-top: 0;
-}
-
-/* Nothing in the example opens, so its rows don't answer to the pointer. */
-.rs-front-body .rs-row:hover {
+.rs-front-shelf-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
   background: none;
+  color: color-mix(in srgb, var(--fg-soft) 70%, var(--fg));
+  font-size: 14px;
+  font-weight: 550;
+  cursor: pointer;
+}
+
+.rs-front-shelf-toggle span {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 1px solid color-mix(in srgb, currentColor 32%, transparent);
+  border-radius: 50%;
+}
+
+.rs-front-shelf-toggle:is(:hover, :focus-visible) {
+  color: var(--fg);
+}
+
+.rs-front-shelf-toggle:is(:hover, :focus-visible) span {
+  background: var(--line);
 }
 
 .rs-front-how {
-  margin-top: 60px;
+  width: var(--page);
+  margin: clamp(12px, 1.3vw, 22px) auto 0;
 }
 
 .rs-front-how > h2 {
@@ -364,19 +343,11 @@
   .rs-front-shelf {
     --book-scale: 1.1;
   }
-
-  .rs-front-hint {
-    left: calc(50% + 134px);
-  }
 }
 
 @media (max-width: 1100px) {
   .rs-front-shelf {
     --book-scale: 0.8;
-  }
-
-  .rs-front-hint {
-    left: calc(50% + 98px);
   }
 
   .rs-front-how li {
@@ -469,29 +440,26 @@
     --shelf-headroom: 64px;
   }
 
-  .rs-front-hint {
-    left: calc(50% - 26px);
+  .rs-front .rs-bookcase-under {
+    flex-wrap: nowrap;
+    gap: 8px;
+    min-height: 52px;
+    padding-block: 4px;
   }
 
-  .rs-front-hint span {
-    font-size: 23px;
+  .rs-front .rs-bookcase-footer {
+    flex: none;
   }
 
-  .rs-front-hint svg {
-    width: 46px;
-    height: 33px;
+  .rs-front-shelf-toggle {
+    gap: 6px;
+    font-size: 13px;
   }
 
-  .rs-front-body {
-    padding-top: 44px;
-  }
-
-  .rs-front-body .rs-game-banner {
-    margin-inline: 0;
-  }
-
-  .rs-front-how {
-    margin-top: 40px;
+  .rs-front .rs-igdb-credit {
+    text-align: right;
+    text-wrap: balance;
+    font-size: 11px;
   }
 
   .rs-front-how > h2 {
