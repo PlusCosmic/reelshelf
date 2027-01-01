@@ -16,6 +16,7 @@ import { BrandLogo } from "./BrandLogo";
 import {
   FolderDrawing,
   PaperPlaneDrawing,
+  ReferenceBookDrawing,
   TelevisionDrawing,
 } from "./LandingDrawings";
 import {
@@ -163,6 +164,25 @@ export function RefreshedLandingPage({
               </li>
             ))}
           </ul>
+        </section>
+
+        <section className="rs-front-faq" aria-labelledby="rs-front-faq">
+          <div>
+            <span className="rs-front-drawing">
+              <ReferenceBookDrawing />
+            </span>
+            <h2 id="rs-front-faq" className="rs-display">
+              {copy.faq.title}
+            </h2>
+          </div>
+          <div>
+            {copy.faq.items.map(({ question, answer }, index) => (
+              <details key={question} open={index === 0}>
+                <summary>{question}</summary>
+                <p>{answer}</p>
+              </details>
+            ))}
+          </div>
         </section>
 
         <section

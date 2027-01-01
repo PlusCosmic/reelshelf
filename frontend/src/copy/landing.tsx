@@ -53,6 +53,34 @@ export const landingCopy = {
         ),
       },
     },
+    faq: {
+      title: (
+        <>
+          Before you <em>start.</em>
+        </>
+      ),
+      items: [
+        {
+          question: "Who can see my clips?",
+          answer:
+            "Your clips are unlisted. Anyone with a link to a clip can watch it, as can friends you play it for on Discord.",
+        },
+        {
+          question: "Do I need to change how I record clips?",
+          answer:
+            "Keep using whatever you record with today. Reelshelf gives you somewhere to keep the clips you've already captured.",
+        },
+        {
+          question: `What counts towards my ${formatCount(planLimits.free.minutes)} minutes?`,
+          answer: `It's the total length of the clips you keep, including those in the bin. Clips shorter than ${planLimits.minBillableClipSeconds} seconds count as ${planLimits.minBillableClipSeconds} seconds each. Watch them as often as you like.`,
+        },
+        {
+          question: "What happens when I run out of space?",
+          answer:
+            "You can still watch, share and download everything in your library. To add more clips, make some room or upgrade your plan.",
+        },
+      ],
+    },
     signInWith: (includeApple: boolean) =>
       `Sign in with ${providers(includeApple)}.`,
     copyright: (year: number) => `© ${year} Reelshelf`,

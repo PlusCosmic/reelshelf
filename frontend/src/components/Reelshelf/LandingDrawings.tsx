@@ -1,5 +1,5 @@
 /*
- * The drawings below the example clips. They take the page's colours: --ink for lines, --wash for shade, --sheet for
+ * The drawings below the shelf. They take the page's colours: --ink for lines, --wash for shade, --sheet for
  * paper and --gold for the one bright spot in each.
  */
 
@@ -297,6 +297,110 @@ export function TelevisionDrawing() {
         fill="var(--gold)"
         stroke="none"
         d="M94 16.2Q94.8 21.4 99.6 22.4 94.8 23.4 94 28.6 93.2 23.4 88.4 22.4 93.2 21.4 94 16.2Z"
+      />
+    </svg>
+  );
+}
+
+export function ReferenceBookDrawing() {
+  return (
+    <svg
+      viewBox="0 0 128 112"
+      fill="none"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <g transform="translate(0 -4.4) rotate(-4 64 64)">
+        {/* cover boards */}
+        <path
+          d="M13.4 37.4 Q9.6 37.6 9.3 41.4 L5.8 86.6 Q5.6 90.6 9.6 90.2 C28 87.6 48 89.4 58.6 96.4 Q64 99.4 69.4 96.4 C80 89.4 100 87.6 118.4 90.2 Q122.4 90.6 122.2 86.6 L118.7 41.4 Q118.4 37.6 114.6 37.4 Z"
+          fill="var(--wash)"
+          stroke="var(--ink)"
+          strokeWidth="2.3"
+        />
+
+        {/* ribbon, tucked under the pages */}
+        <path
+          d="M58.4 84 C58.6 95 63.4 99.6 59.4 111.4 L65.8 107.6 L70.6 113 C74.6 101.4 69.6 95 69.8 84 Z"
+          fill="var(--gold)"
+          stroke="var(--ink)"
+          strokeWidth="2.3"
+        />
+
+        {/* page block */}
+        <path
+          d="M17 32.4 C34 27.2 55 29.4 64 39.6 C73 29.4 94 27.2 111 32.4 L115.6 83.6 C98 79.8 74 82.4 64 92.4 C54 82.4 30 79.8 12.4 83.6 Z"
+          fill="var(--sheet)"
+        />
+        {/* shade falling into the gutter */}
+        <path
+          d="M64 39.6 C68.4 34.6 73.4 32 79 30.6 C74.4 42 72.6 62 73.4 81.4 C69.6 83 66.4 85 64 87.4 Z"
+          fill="var(--wash)"
+        />
+        {/* edges of the pages below */}
+        <path
+          d="M12.9 78.6 C31 74.8 54 77.4 64 87.4 C74 77.4 97 74.8 115.1 78.6"
+          stroke="var(--ink)"
+          strokeWidth="1.4"
+        />
+
+        {/* left page: a plate and its caption */}
+        <path
+          d="M22.9 39.4 C32 37.2 42.4 37.4 51.2 40.4 L50.2 59.8 C41.2 56.8 30.8 56.6 21.2 58.8 Z"
+          fill="var(--wash)"
+          stroke="var(--ink)"
+          strokeWidth="1.4"
+        />
+        <path
+          d="M21.4 56.6 L30.2 46.6 L36 52.2 L40.2 48.2 L50.3 57.6 L50.2 59.8 C41.2 56.8 30.8 56.6 21.2 58.8 Z"
+          fill="var(--ink)"
+        />
+        <path
+          d="M20.6 65.2 C31 62.8 42 63.4 51.4 66.6 M20 71.2 C27 69.6 34 69.4 40.4 70.4"
+          stroke="var(--ink)"
+          strokeWidth="1.4"
+        />
+
+        {/* right page: entries */}
+        <path
+          d="M80.4 41.6 C84.4 40.2 88.4 39.4 92.4 39.2"
+          stroke="var(--ink)"
+          strokeWidth="3.2"
+        />
+        <path
+          d="M80 49 C87 46.6 95 46 102.4 47 M79.8 55 C87 52.6 95 52 102.8 53 M79.8 61 C84.4 59.4 89 58.6 93.6 58.4 M80 69.6 C87.4 67.2 96 66.6 104 67.6"
+          stroke="var(--ink)"
+          strokeWidth="1.4"
+        />
+
+        {/* thumb index */}
+        <path
+          d="M111.9 42.4 A3.6 3.6 0 0 0 112.55 49.6 Z M113 54.6 A3.6 3.6 0 0 0 113.65 61.8 Z M114.1 66.8 A3.6 3.6 0 0 0 114.75 74 Z"
+          fill="var(--ink)"
+          stroke="var(--ink)"
+          strokeWidth="1"
+        />
+
+        {/* engraved shade in the gutter */}
+        <path
+          d="M67.8 43.4 V49.4 M67.8 53.6 V74.6 M71.4 58.6 V70.6"
+          stroke="var(--ink)"
+          strokeWidth="1.4"
+        />
+
+        {/* page outlines */}
+        <path
+          d="M17 32.4 C34 27.2 55 29.4 64 39.6 C73 29.4 94 27.2 111 32.4 L115.6 83.6 C98 79.8 74 82.4 64 92.4 C54 82.4 30 79.8 12.4 83.6 Z M64 39.6 V92.4"
+          stroke="var(--ink)"
+          strokeWidth="2.3"
+        />
+      </g>
+
+      {/* glint */}
+      <path
+        d="M63.4 6.4 Q64.4 13.4 70.6 14.6 Q64.4 15.8 63.4 22.8 Q62.4 15.8 56.2 14.6 Q62.4 13.4 63.4 6.4 Z"
+        fill="var(--gold)"
       />
     </svg>
   );
